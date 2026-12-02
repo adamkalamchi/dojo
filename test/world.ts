@@ -8,11 +8,11 @@ export const HOUSEHOLD = { owner: 'Rowan Vale', partner: 'Juniper Vale', child: 
 export const PEOPLE = [
   'Rowan Vale',
   'Juniper Vale',
+  'Renée Lark',
   'Ollie Example',
   'Oliver Example',
   'Rowan Ashby',
   'Ada Quill',
-  'Léa Quill', // accented, for the plain-letter ids
   'Ann Example',
   'Ann Lee',
   'Avery Quinn',
