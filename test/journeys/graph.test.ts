@@ -193,6 +193,16 @@ test("an imported system's relations land on today's people through a shared ema
     "the owner removes, in today's names, a link an imported system wrote under its own ids",
   );
   assert.equal((await sql.query("select 1 from edges where rel = 'sibling'")).rows.length, 0);
+  await sql.query(`insert into sessions (id, provider, title) values ('granola:n1', 'granola', 'Call with Ada')`);
+  const tool = async (name: string, args: Record<string, unknown>) =>
+    ((await cl.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0].text;
+  assert.equal(await tool('add_node', { type: 'person', name: 'Renée' }), 'Added person:renee.');
+  for (let i = 0; i < 2; i++)
+    assert.equal(
+      await tool('link', { from: 'granola:n1', relation: 'mentions', to: 'person:renee' }),
+      'Linked: meeting:granola:n1 mentions person:renee.',
+      'a call becomes a node the first time something links to it, and keeps it after',
+    );
   await recordEvents(c.archive, [
     { type: 'edge.add', src: 'old-person:gone', rel: 'friend', dst: 'old-person:a', note: null, by: 'owner', at: AT },
     { type: 'node.define', id: 'note:lonely', nodeType: 'note', name: 'Lonely idea', note: null, at: AT },

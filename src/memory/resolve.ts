@@ -1,5 +1,6 @@
 import { findPeople } from '../graph/query.ts';
 import type { Sql } from '../index/db.ts';
+import { slugify } from '../topics/events.ts';
 import { topicIndex } from '../topics/route.ts';
 import { docId, FACETS, type Subject } from './facets.ts';
 
@@ -38,7 +39,7 @@ export async function resolveSubject(sql: Sql, q: string): Promise<Subject | nul
     )
   ).rows[0];
   if (node) return about(node.type, node.id, node.name);
-  const topic = (await topicIndex(sql)).get(t.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+  const topic = (await topicIndex(sql)).get(slugify(t));
   if (topic) return about('topic', `topic:${topic.slug}`, topic.name);
   const people = await findPeople(sql, t, 3);
   const person = pickPerson(t, people);

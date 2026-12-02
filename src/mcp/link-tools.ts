@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { RELS, type Rel } from '../graph/vocab.ts';
 import type { Sql } from '../index/db.ts';
+import { MEETINGS } from '../index/providers.ts';
 import { askWhich, resolveSubject } from '../memory/resolve.ts';
 import { commit } from '../topics/apply.ts';
 import { now, text, tools } from './format.ts';
@@ -58,9 +59,30 @@ export function registerLinkTool(s: McpServer, sql: Sql, archive: string) {
   );
 }
 
+/** A call becomes a node only once something links to it, so the graph doesn't hold one per meeting. */
+async function meetingNode(sql: Sql, archive: string, id: string): Promise<string | undefined> {
+  const node = `meeting:${id}`;
+  const q = `select coalesce(title, id) name, exists (select 1 from nodes where id = $3) known
+    from sessions where id = $1 and provider = any($2)`;
+  const s = (await sql.query<{ name: string; known: boolean }>(q, [id, MEETINGS, node])).rows[0];
+  if (s && !s.known)
+    await commit(sql, archive, {
+      type: 'node.define',
+      id: node,
+      nodeType: 'meeting',
+      name: s.name,
+      note: null,
+      at: now(),
+    });
+  return s && node;
+}
+
+const resolveEnd = async (sql: Sql, archive: string, q: string) =>
+  (await resolveSubject(sql, q))?.key ?? (await meetingNode(sql, archive, q.trim()));
+
 /** Record the link (or its removal) between the two resolved nodes, or ask which one was meant. */
 async function link(sql: Sql, archive: string, a: Link): Promise<string> {
-  const [src, dst] = [(await resolveSubject(sql, a.from))?.key, (await resolveSubject(sql, a.to))?.key];
+  const [src, dst] = [await resolveEnd(sql, archive, a.from), await resolveEnd(sql, archive, a.to)];
   const ref = !src ? a.from : a.to;
   if (!src || !dst)
     return askWhich(
