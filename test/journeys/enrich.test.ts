@@ -139,7 +139,7 @@ test('words found almost everywhere are dropped from the search, so enrichment s
   await sql.close();
 });
 
-test('a long meeting gets a card written with what the memory knows; messages and summaries read the card, never the whole transcript', async () => {
+test('every meeting gets a card written with what the memory knows; messages and summaries read the card, never the whole transcript', async () => {
   const { enrich } = await import('../../src/hooks/enrich.ts');
   const { batchCards, needCards } = await import('../../src/memory/records.ts');
   const { material } = await import('../../src/memory/evidence.ts');
@@ -160,11 +160,11 @@ test('a long meeting gets a card written with what the memory knows; messages an
   await deriveInto(sql, h.archive, false, quiet);
   writeFileSync(join(h.home, 'budgets.json'), JSON.stringify({ dream: { max_usd: 1, approved_at: 'x' } }));
   await sql.query(`insert into sessions (id, provider, title, last_at) values ('plaud:kiln', 'plaud', 'Kiln vendor call', now() - interval '2 hours'),
-    ('short', 'plaud', 'Hallway chat', now() - interval '2 hours'), ('event:kiln', 'calendar', 'Kiln vendor call', now() - interval '150 minutes'), ('chat', 'claude-code', 'Long chat', now() - interval '2 hours')`);
+    ('short', 'notes', 'Hallway note', now() - interval '2 hours'), ('event:kiln', 'calendar', 'Kiln vendor call', now() - interval '150 minutes'), ('chat', 'claude-code', 'Long chat', now() - interval '2 hours')`);
   await sql.query(`insert into turns (id, session_id, provider, role, at, text, text_hash) select 'k' || g, 'plaud:kiln', 'plaud', 'user', now() - (200 - g) * interval '1 minute',
     case g when 1 then 'Speaker 1: the heron kiln quote is twelve thousand' when 190 then 'Speaker 2: we can ship the heron kiln in March' else 'Speaker 1: filler talk about nothing much at all ' || g || repeat(' and so on', 10) end, 'k' || g from generate_series(1, 190) g`);
   await sql.query(
-    `insert into turns (id, session_id, provider, role, text, text_hash) values ('s1', 'short', 'plaud', 'user', 'quick hello', 's1')`,
+    `insert into turns (id, session_id, provider, role, text, text_hash) values ('s1', 'short', 'notes', 'doc', 'quick hello', 's1')`,
   );
   await sql.query(`insert into companies values ('co:heronkiln.test', 'Heron Kiln Co', 'heronkiln.test', 2, 2, now())`); // a name dojo knows from the owner's email
   await sql.query(
@@ -173,7 +173,7 @@ test('a long meeting gets a card written with what the memory knows; messages an
   assert.deepEqual(
     (await needCards(sql, 10)).map((r) => r.id),
     ['plaud:kiln'],
-    'only the long record: short ones and chats need no card',
+    'the meeting: a short note and chats need no card',
   );
   const { b, asked } = fakeBatches((p) =>
     p.startsWith('Clean one record')
@@ -255,6 +255,17 @@ test('a long meeting gets a card written with what the memory knows; messages an
     m[0].text,
     /^Record card: Rowan Vale quoted/,
     'a summary reads the card, not the ends of the transcript',
+  );
+  await sql.query(
+    `insert into sessions (id, provider, title, last_at) values ('granola:hi', 'granola', 'Quick hello', now() - interval '1 hour')`,
+  );
+  await sql.query(
+    `insert into turns (id, session_id, provider, role, text, text_hash) values ('h1', 'granola:hi', 'granola', 'doc', 'Me: hi', 'h1')`,
+  );
+  assert.deepEqual(
+    (await needCards(sql, 10)).map((r) => r.id),
+    ['granola:hi'],
+    'a meeting of any length gets a card',
   );
   await sql.close();
 });

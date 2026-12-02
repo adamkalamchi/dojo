@@ -22,6 +22,7 @@ import { warmSearch } from './index/warm.ts';
 import { hasFullDiskAccess } from './macapp.ts';
 import { listen } from './mcp/http.ts';
 import { anthropicBatches, collectBatch } from './memory/batch.ts';
+import { batchCards, needCards } from './memory/records.ts';
 import { digest, nightly, understand } from './nightly.ts';
 import { watchServer } from './notify/digest.ts';
 import { mirrorIdentity } from './persona/style.ts';
@@ -124,12 +125,14 @@ async function dailyJobs(sql: Sql, p: P, log: Log) {
     );
 }
 
-/** File the summaries an Anthropic batch has finished. */
-async function fileFinishedBatch(sql: Sql, p: P, log: Log) {
+/** File the summaries an Anthropic batch has finished, and file or send the card trial's next step. */
+async function batchJobs(sql: Sql, p: P, log: Log) {
   try {
     const b = anthropicBatches();
-    const n = b ? await collectBatch({ sql, ...p }, b) : 0;
-    if (n) log(`${stamp()} batch: ${n} summaries filed`);
+    if (!b) return;
+    const n = await collectBatch({ sql, ...p }, b);
+    const cards = await batchCards({ sql, ...p }, b, await needCards(sql, 11, true));
+    if (n || cards) log(`${stamp()} batch: ${n} summaries filed${cards && `; ${cards}`}`);
   } catch (e) {
     quietOnce(log, `batch collect failed: ${(e as Error).message}`);
   }
@@ -149,7 +152,7 @@ async function serverJobs(sql: Sql, p: P, turns: number, log: Log) {
   if (DREAM)
     for (const a of apps)
       await a.server?.({ sql, home: p.home }, log).catch((e) => log(`${a.name}: ${(e as Error).message}`));
-  if (DREAM) await fileFinishedBatch(sql, p, log);
+  if (DREAM) await batchJobs(sql, p, log);
   prepareSearch(sql, log);
   // Each dream: what is new is learned, embedded and filed (nightly.ts).
   if (DREAM)
