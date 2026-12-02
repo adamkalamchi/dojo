@@ -1,9 +1,10 @@
 /** Documents: the one shape every email, calendar event and meeting becomes (email.ts, calendar.ts, meetings.ts). */
 import type { Stored } from '../../archive/types.ts';
 import { emailsIn, normEmail, normPhone } from '../../graph/identifiers.ts';
+import { MEETINGS } from '../providers.ts';
 import { EMPTY, parse, type Derived, type Ident } from '../types.ts';
 
-const MAX = 50_000;
+const MAX = 50_000; // a message past this is quoted history
 
 /**
  * Style code left in a message's text (newsletter HTML whose CSS sat outside a <style> tag): rules such as
@@ -65,7 +66,7 @@ export function doc({ session, provider, title, text, at, id = session, ids = []
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .slice(0, MAX);
+    .slice(0, MEETINGS.includes(provider) ? 200_000 : MAX); // a meeting's length is substance: a three-hour call
   if (!body) return ids.length ? { turns: [], sessions: [], ids } : EMPTY;
   return {
     turns: [{ id, session, provider, role: 'doc', text: body, at }],
@@ -86,11 +87,9 @@ export function attendees(v: unknown, session: string): Ident[] {
     }
   }
   if (!Array.isArray(list)) return [];
-  return list.flatMap((a) =>
-    typeof a === 'string'
-      ? emailsIn(a, session, 'attendee')
-      : emailsIn(a?.email ? `${a.displayName ?? a.name ?? ''} <${a.email}>` : '', session, 'attendee'),
-  );
+  const text = (a: (typeof list)[number]) =>
+    typeof a === 'string' ? a : a?.email ? `${a.displayName ?? a.name ?? ''} <${a.email}>` : '';
+  return list.flatMap((a) => emailsIn(text(a), session, 'attendee'));
 }
 
 /** Contact cards in a plain form (an export, a list kept as JSON lines): {id, name, emails, phones, org}. Each seeds a person. */

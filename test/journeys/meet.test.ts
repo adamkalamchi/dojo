@@ -16,7 +16,10 @@ const file = (id: string, name: string, modifiedTime = ago(5)) => ({
   createdTime: '2026-11-16T16:02:00Z',
   modifiedTime,
 });
-const text: Record<string, string> = { doc1: 'Lee Park: the glaze cracked at cone 6.', doc3: 'Ann: kiln two is fine.' };
+const text: Record<string, string> = {
+  doc1: 'Lee Park: the glaze cracked at cone 6.',
+  doc3: Array(3000).fill('Ann: kiln two is fine.').join(' '),
+}; // doc3 runs past an email's length
 
 function drive(pages: ReturnType<typeof file>[][]) {
   return (async (_acct: string, url: string) => {
@@ -55,9 +58,13 @@ test('Meet docs: settled ones once across accounts and pages, edits replace, an 
   const r = await sql.query<{ provider: string; text: string }>(
     "select s.provider, t.text from turns t join sessions s on s.id = t.session_id where s.id like 'meet:%' order by s.id",
   );
-  assert.deepEqual(r.rows, [
-    { provider: 'google-meet', text: text.doc1 },
-    { provider: 'google-meet', text: text.doc3 },
-  ]);
+  assert.deepEqual(
+    r.rows,
+    [
+      { provider: 'google-meet', text: text.doc1 },
+      { provider: 'google-meet', text: text.doc3 },
+    ],
+    'a long meeting keeps all its text',
+  );
   await sql.close();
 });
