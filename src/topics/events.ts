@@ -4,7 +4,7 @@ import { drainSpool, spool } from '../archive/spool.ts';
 import type { Rec } from '../archive/types.ts';
 import type { DojoEvent } from '../index/types.ts';
 
-/** Topic slugs: lowercase words joined by hyphens. Accents fold to their base letter, so Renée is renee. */
+/** Topic slugs: lowercase words joined by hyphens. Accents fold to their base letter, so é is e. */
 export const slugify = (s: string) =>
   s
     .normalize('NFKD')

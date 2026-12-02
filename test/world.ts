@@ -12,6 +12,7 @@ export const PEOPLE = [
   'Oliver Example',
   'Rowan Ashby',
   'Ada Quill',
+  'Léa Quill', // accented, for the plain-letter ids
   'Ann Example',
   'Ann Lee',
   'Avery Quinn',
