@@ -8,6 +8,7 @@ export const HOUSEHOLD = { owner: 'Rowan Vale', partner: 'Juniper Vale', child: 
 export const PEOPLE = [
   'Rowan Vale',
   'Juniper Vale',
+  'Renée Lark',
   'Ollie Example',
   'Oliver Example',
   'Rowan Ashby',

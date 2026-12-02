@@ -196,11 +196,11 @@ test("an imported system's relations land on today's people through a shared ema
   await sql.query(`insert into sessions (id, provider, title) values ('granola:n1', 'granola', 'Call with Ada')`);
   const tool = async (name: string, args: Record<string, unknown>) =>
     ((await cl.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0].text;
-  assert.equal(await tool('add_node', { type: 'person', name: 'Renée' }), 'Added person:renee.');
+  assert.equal(await tool('add_node', { type: 'person', name: 'Renée Lark' }), 'Added person:renee-lark.');
   for (let i = 0; i < 2; i++)
     assert.equal(
-      await tool('link', { from: 'granola:n1', relation: 'mentions', to: 'person:renee' }),
-      'Linked: meeting:granola:n1 mentions person:renee.',
+      await tool('link', { from: 'granola:n1', relation: 'mentions', to: 'person:renee-lark' }),
+      'Linked: meeting:granola:n1 mentions person:renee-lark.',
       'a call becomes a node the first time something links to it, and keeps it after',
     );
   await recordEvents(c.archive, [
