@@ -34,16 +34,13 @@ export async function needCards(sql: Sql, limit: number, trial = false): Promise
   return rows;
 }
 
-/** The record as one text, up to about 50k tokens (a three-hour meeting). */
+/** The record as one text, whole. */
 async function recordText(sql: Sql, id: string): Promise<string> {
   const { rows } = await sql.query<{ role: string; text: string }>(
     'select role, text from turns where session_id = $1 order by at nulls first, id',
     [id],
   );
-  return rows
-    .map((t) => (rows.length > 1 && t.role !== 'doc' ? `${t.role}: ${t.text}` : t.text))
-    .join('\n')
-    .slice(0, 200_000);
+  return rows.map((t) => (rows.length > 1 && t.role !== 'doc' ? `${t.role}: ${t.text}` : t.text)).join('\n');
 }
 
 /** What a chat reads instead of the transcript: per-message memory shows a card's first SHOWN characters, so those carry the most. */

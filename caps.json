@@ -1,5 +1,5 @@
 {
-  "core_lines": 11574,
+  "core_lines": 11571,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": "2026-12-02: core 11553 -> 11575 (+22) so a call becomes a graph node on its first link and accented names get plain-letter ids, approved by the owner. How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",

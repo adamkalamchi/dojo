@@ -19,7 +19,7 @@ const file = (id: string, name: string, modifiedTime = ago(5)) => ({
 const text: Record<string, string> = {
   doc1: 'Lee Park: the glaze cracked at cone 6.',
   doc3: Array(3000).fill('Ann: kiln two is fine.').join(' '),
-}; // doc3 runs past an email's length
+}; // doc3 runs past an email's length: a meeting keeps it all
 
 function drive(pages: ReturnType<typeof file>[][]) {
   return (async (_acct: string, url: string) => {

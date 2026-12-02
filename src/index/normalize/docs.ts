@@ -66,7 +66,7 @@ export function doc({ session, provider, title, text, at, id = session, ids = []
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
-    .slice(0, MEETINGS.includes(provider) ? 200_000 : MAX); // a meeting's length is substance: a three-hour call
+    .slice(0, MEETINGS.includes(provider) ? undefined : MAX); // a meeting is kept whole: its length is substance
   if (!body) return ids.length ? { turns: [], sessions: [], ids } : EMPTY;
   return {
     turns: [{ id, session, provider, role: 'doc', text: body, at }],
