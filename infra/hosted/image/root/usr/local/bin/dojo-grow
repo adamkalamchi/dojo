@@ -1,0 +1,14 @@
+#!/bin/bash
+# Grows the open data disk into its volume after the operator enlarged it (infra/hosted/resize.sh; disks only grow):
+# online, while dojo serves. Runs every few minutes (dojo-grow.timer); does nothing until the volume is larger.
+set -euo pipefail
+before=$(blockdev --getsize64 /dev/mapper/dojo-data)
+cryptsetup resize dojo-data # the disk was opened without the kernel keyring (dojo-unseal), so no key is asked for
+after=$(blockdev --getsize64 /dev/mapper/dojo-data)
+[ "$after" -gt "$before" ] || exit 0
+xfs_growfs -d /var/lib/dojo > /dev/null
+echo "dojo-grow: the data disk grew to $after bytes"
+# A content-free event for the operator (src/hosted/telemetry.ts), so a resize is seen to have reached the disk.
+. /run/dojo.env
+printf '{"at":"%s","from":"server","step":"disk","status":"grown","bytes":%s}' "$(date -u +%FT%T.000Z)" "$after" \
+  | aws s3 cp --quiet - "s3://$DOJO_S3_BUCKET/${DOJO_S3_PREFIX}telemetry/$(date -u +%FT%T.000Z)-server.json" --region "$AWS_REGION"

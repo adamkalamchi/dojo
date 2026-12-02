@@ -1,0 +1,129 @@
+// Every five minutes (EventBridge, join.tf): each customer's server is checked from outside, and the owner hears on
+// Telegram once it has been down 15 minutes and again when it is back (nothing of their data is read); a server left
+// stopped outside a resize is started again; the hosted workflow's runs are followed to their end (jobs.mjs). At the
+// top of each hour each server's content-free health decides a resize (rules.mjs), which the hosted workflow carries
+// out (infra/hosted/resize.sh), each customer's place in the bucket is held to its quota, and their payment is checked
+// (billing.mjs); a paid sign-up through the payment link becomes an invitation (index.mjs, invite). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
+// (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
+import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
+import { ZONE, dispatch, ec2, event, keysUnder, read, tellOwner, write } from './store.mjs';
+import { billing, paid } from './billing.mjs';
+import { followJobs } from './jobs.mjs';
+import { nextSize } from './rules.mjs';
+
+export { paid };
+
+const TEST = /^(c-test|t[0-9])/; // the hosted workflow's fictional customers: watched, but the owner is not paged
+const QUOTA_GB = 200; // a customer's place in the bucket (their sealed archive, telemetry): about $5 a month at most
+const HOUR = 3600_000;
+const ago = (now, at) => now - new Date(at ?? 0);
+
+export async function watch(invite, now = new Date()) {
+  const list = (await read('customers.json'))?.body ?? [];
+  const was = (await read('watch.json'))?.body ?? {};
+  // State only for customers still listed: one who left leaves nothing here either.
+  const keep = (m = {}) => Object.fromEntries(list.filter((c) => c.id in m).map((c) => [c.id, m[c.id]]));
+  const s = Object.fromEntries(['down', 'seen', 'alerted', 'resizing', 'capped', 'quota'].map((k) => [k, keep(was[k])]));
+  const servers = await instances();
+  const hourly = now.getUTCMinutes() < 5;
+  await Promise.all(
+    list.map((c) =>
+      bounded(c.id, async () => {
+        if (!c.suspended) await health(c, s);
+        await restart(c, servers[c.id], s, now);
+        if (!hourly) return;
+        await billing(c, servers[c.id], now);
+        if (!c.suspended) await resize(c, s, now);
+        await quota(c, s, now);
+      }),
+    ),
+  );
+  await followJobs(now);
+  await write('watch.json', s);
+  return { checked: list.length, signups: await paid(invite).catch((e) => e.message) };
+}
+
+/** One customer's work, given at most 40 seconds; a failure is logged for the owner and the others carry on. */
+const bounded = (id, work) =>
+  Promise.race([work(), new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 40_000).unref())]).catch(
+    (e) => console.error(`watch ${id}: ${e.message}`),
+  );
+
+/** Each customer's newest server by its tag: its instance, state, and when it last stopped. */
+async function instances() {
+  const r = await ec2.send(new DescribeInstancesCommand({ Filters: [{ Name: 'tag-key', Values: ['dojo-customer'] }] }));
+  const all = r.Reservations.flatMap((x) => x.Instances).filter((i) => i.State.Name !== 'terminated');
+  all.sort((a, b) => a.LaunchTime - b.LaunchTime);
+  const tag = (i) => i.Tags.find((t) => t.Key === 'dojo-customer').Value;
+  const stopped = (i) => /\((\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) GMT\)/.exec(i.StateTransitionReason ?? '')?.[1];
+  const since = (at) => at && new Date(`${at.replace(' ', 'T')}Z`);
+  return Object.fromEntries(all.map((i) => [tag(i), { id: i.InstanceId, state: i.State.Name, since: since(stopped(i)) }]));
+}
+
+/** Down 15 minutes (three checks) after it has served once: a server that never came up is a join failure instead. */
+async function health(c, s) {
+  const ok = await fetch(`https://${c.id}.dojo.${ZONE}/health`, { signal: AbortSignal.timeout(10_000) }).then(
+    (r) => r.ok,
+    () => false, // unreachable counts as down
+  );
+  s.down[c.id] = ok ? 0 : (s.down[c.id] ?? 0) + 1;
+  if (ok) s.seen[c.id] = true;
+  if (TEST.test(c.id) || !s.seen[c.id]) return;
+  if (ok && s.alerted[c.id]) {
+    delete s.alerted[c.id];
+    await tellOwner(`Hosted dojo ${c.id} is back up.`);
+  } else if (s.down[c.id] >= 3 && !s.alerted[c.id]) {
+    s.alerted[c.id] = true;
+    await tellOwner(`Hosted dojo ${c.id} has been unreachable for about 15 minutes (locked, or down).`);
+  }
+}
+
+/** A server stopped for half an hour outside a resize (a resize whose runner died between stopping and starting it) and
+ * not stopped for payment starts again, once its Mac is answering so it unlocks soon after. */
+async function restart(c, server, s, now) {
+  if (server?.state !== 'stopped' || c.suspended || ago(now, s.resizing[c.id]) < HOUR) return;
+  if (!server.since || ago(now, server.since) < HOUR / 2) return; // no stop time from AWS: left for the owner's look
+  const mac = await read(`customers/${c.id}/telemetry/mac-answering.json`);
+  if (!mac || ago(now, mac.at) > 10 * 60_000) return;
+  await ec2.send(new StartInstancesCommand({ InstanceIds: [server.id] }));
+  await event(c.id, 'restart', 'started');
+  await tellOwner(`Hosted dojo ${c.id} was left stopped outside a resize; started it again.`);
+}
+
+/** Their last three days of the server's and the operator's events, oldest first (keys start with their time); what
+ * their Mac writes is never read here, so it cannot steer a resize or swamp the watch. */
+async function recent(id, now) {
+  const Prefix = `customers/${id}/telemetry/`;
+  const { keys } = await keysUnder(Prefix, 5, Prefix + new Date(now - 3 * 86400_000).toISOString());
+  const ours = keys.map((k) => k.key).filter((k) => /-(server|operator)\.json$/.test(k));
+  return (await Promise.all(ours.slice(-500).map(read))).map((o) => o?.body).filter(Boolean);
+}
+
+/** One server's resize, decided from its health and done by the hosted workflow: at most one every two hours, and past
+ * what the price pays for (rules.mjs, AUTO) a question to the owner instead, once a day. */
+async function resize(c, s, now) {
+  if (ago(now, s.resizing[c.id]) < 2 * HOUR) return;
+  const d = nextSize(c, await recent(c.id, now));
+  if (!d || (d.alert && ago(now, s.capped[c.id]) < 24 * HOUR)) return;
+  if (d.alert) {
+    s.capped[c.id] = now.toISOString();
+    return tellOwner(`Hosted dojo ${c.id} needs more than dojo gives it on its own: ${d.alert}.`);
+  }
+  s.resizing[c.id] = now.toISOString();
+  await dispatch({ action: 'resize', customer: c.id, size: d.size }).then(
+    () => event(c.id, 'resize', 'started'),
+    (e) => event(c.id, 'resize', 'failed', e.message),
+  );
+}
+
+/** Their place in the bucket against its quota (current objects; old versions expire in 30 days): past it, or too
+ * many objects to count, the owner hears once a day. */
+async function quota(c, s, now) {
+  const { keys, whole } = await keysUnder(`customers/${c.id}/`, 50);
+  const gb = keys.reduce((n, k) => n + k.size, 0) / 2 ** 30;
+  if ((whole && gb <= QUOTA_GB) || ago(now, s.quota[c.id]) < 24 * HOUR) return;
+  s.quota[c.id] = now.toISOString();
+  const held = whole ? `${Math.round(gb)} GB` : 'more than 50,000 objects';
+  await tellOwner(`Hosted dojo ${c.id} holds ${held} in the bucket, past its ${QUOTA_GB} GB quota.`);
+}
+

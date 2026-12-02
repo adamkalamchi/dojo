@@ -1,0 +1,238 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { backupConfig } from './archive/configs.ts';
+import { dropUploaded, offsiteLag, pullSegments, pushSegments } from './archive/offsite.ts';
+import { s3Offsite } from './archive/s3.ts';
+import { withArchive } from './archive/serial.ts';
+import { drainSpool } from './archive/spool.ts';
+import { apiSteps, claudeWebSteps } from './collector/api.ts';
+import { appleSteps, collect, liveSteps } from './collector/run.ts';
+import { type paths as Paths, userConfig } from './config.ts';
+import { local } from './index/normalize/calendar.ts';
+import { rebuildPeople } from './graph/people.ts';
+import { openSql, type Sql } from './index/db.ts';
+import { deriveInto } from './index/derive.ts';
+import { takeKeys } from './hosted/keys.ts';
+import { keep, tellProgress } from './hosted/telemetry.ts';
+import { watchCerts } from './hosted/pin.ts';
+import { answerUnlocks } from './hosted/unlock.ts';
+import { refreshLexicon } from './index/lexicon.ts';
+import { warmSearch } from './index/warm.ts';
+import { hasFullDiskAccess } from './macapp.ts';
+import { listen } from './mcp/http.ts';
+import { anthropicBatches, collectBatch } from './memory/batch.ts';
+import { digest, nightly, understand } from './nightly.ts';
+import { watchServer } from './notify/digest.ts';
+import { mirrorIdentity } from './persona/style.ts';
+import { deployBucket, publishHashes } from './privacy.ts';
+import { loadSsmSecrets, ssmParam } from './secrets.ts';
+import { readKept } from './act/read.ts';
+import { apps } from './apps.ts';
+
+type P = ReturnType<typeof Paths>;
+type Log = (m: string) => void;
+const stamp = () => new Date().toISOString();
+
+const API = process.env.DOJO_API_SOURCES === '1'; // the cloud server runs the API collectors
+// A collector (a Mac) captures and pushes offsite only: no index, no MCP; the cloud is the brain.
+const COLLECTOR = process.env.DOJO_ROLE === 'collector';
+
+const reported = new Set<string>();
+const DERIVE_MS = 3 * 60 * 1000; // index at most ~3 min per tick; capture never waits on a backlog
+const PEOPLE_MIN_MS = 30 * 60 * 1000; // people rebuild at most every 30 min, when new data arrived
+const PEOPLE_MS = 24 * 60 * 60 * 1000; // and at least daily
+let peopleAt = 0;
+const DREAM = process.env.DOJO_DREAM === '1'; // the cloud server rewrites topic memories nightly
+const DREAM_HOUR = 3; // the owner's night, in their time zone (the `timezone` setting)
+const DIGEST_HOUR = 8; // and their morning
+const ranOn = new Map<string, string>(); // job -> the period (UTC day or hour) it last ran in
+
+let searchPrepared = false;
+
+/** At startup, in the background: word counts if this index has none yet, then search loaded into memory. */
+function prepareSearch(sql: Sql, log: Log) {
+  if (searchPrepared) return;
+  searchPrepared = true;
+  void (async () => {
+    if (!(await sql.query("select 1 from derive_state where k = 'lexicon_docs'")).rows.length)
+      log(`${stamp()} lexicon: ${await refreshLexicon(sql)} common words`);
+    log(`${stamp()} search warmed: ${await warmSearch(sql)}`);
+  })().catch((e) => log(`startup search prep failed: ${(e as Error).message}`));
+}
+
+const TICK_MS = Number(process.env.DOJO_TICK_MS ?? 5 * 60 * 1000);
+
+/** Bearer token for local clients, created once, mode 600, never in the repo. */
+export function serverToken(p: P): string {
+  const path = join(p.home, 'token');
+  if (!existsSync(path)) writeFileSync(path, randomBytes(32).toString('hex'), { mode: 0o600 });
+  return readFileSync(path, 'utf8').trim();
+}
+
+let reading: Promise<unknown> | null = null; // the kept-file reader's run, so ticks never overlap it
+
+/** True the first time it is asked in a period (an ISO time's prefix: its day, its hour). */
+function once(job: string, period: string): boolean {
+  if (ranOn.get(job) === period) return false;
+  ranOn.set(job, period);
+  return true;
+}
+
+/** True once per day, on the first tick in the given hour of the owner's day. */
+function daily(job: string, hour: number): boolean {
+  const [day, time] = local(new Date()).split(', ');
+  return Number(time.slice(0, 2)) === hour && once(job, day);
+}
+
+/** A message that would repeat every tick (a budget reached) is logged once per run. */
+const quietOnce = (log: Log, m: string) => {
+  if (!reported.has(m)) {
+    reported.add(m);
+    log(m);
+  }
+};
+
+/** Capture every live store (Apple's with Full Disk Access, the APIs on the server); returns how many records were added. */
+async function capture(p: P, apple: boolean, log: Log): Promise<number> {
+  const steps = [...liveSteps(), ...claudeWebSteps(), ...(apple ? appleSteps() : []), ...(API ? apiSteps() : [])];
+  const got = await collect(p.archive, steps, (m) => m.includes('skipped') && quietOnce(log, m)); // each skip reason once per run
+  return Object.values(got).reduce((x, y) => x + y, 0);
+}
+
+/** A collector Mac: mirror the owner's identity, watch the server, and run the apps' Mac jobs. */
+async function collectorJobs(p: P, apple: boolean, log: Log) {
+  const m = await mirrorIdentity(p.home).catch((e) => `mirror failed: ${(e as Error).message}`);
+  if (m !== 'mirror not due') log(m);
+  const w = await watchServer(p.home);
+  if (w !== 'server ok') log(w);
+  await answerUnlocks(log, true).catch((e) => log(`unlock failed: ${(e as Error).message}`));
+  if (userConfig().s3?.prefix && once('hosting', stamp().slice(0, 13))) {
+    log(await watchCerts(p.home, s3Offsite()!).catch((e) => `certificates: ${(e as Error).message}`));
+    await keep(p.home, 'billing.json').catch((e) => log(`billing notice: ${(e as Error).message}`));
+  }
+  if (apple) for (const a of apps) a.mac?.(p.home, log);
+}
+
+/** Once a day each: the morning digest, then the nightly pipeline in the background (capture, push and serving keep running). */
+async function dailyJobs(sql: Sql, p: P, log: Log) {
+  if (daily('digest', DIGEST_HOUR)) log(`${stamp()} digest: ${await digest(sql, p)}`);
+  if (daily('dream', DREAM_HOUR))
+    void nightly(sql, p).then(
+      (r) => log(`${stamp()} dream: ${r}`),
+      (e) => log(`dream failed: ${(e as Error).message}`),
+    );
+}
+
+/** File the summaries an Anthropic batch has finished. */
+async function fileFinishedBatch(sql: Sql, p: P, log: Log) {
+  try {
+    const b = anthropicBatches();
+    const n = b ? await collectBatch({ sql, ...p }, b) : 0;
+    if (n) log(`${stamp()} batch: ${n} summaries filed`);
+  } catch (e) {
+    quietOnce(log, `batch collect failed: ${(e as Error).message}`);
+  }
+}
+
+/** People rebuilt at most every 30 minutes when new data arrived, and at least daily. */
+async function refreshPeople(sql: Sql, turns: number, log: Log) {
+  if ((turns > 0 || Date.now() - peopleAt > PEOPLE_MS) && Date.now() - peopleAt > PEOPLE_MIN_MS) {
+    peopleAt = Date.now();
+    log(`${stamp()} people: ${await rebuildPeople(sql)}`);
+  }
+}
+
+/** The server's work after capture, in order; the model-driven jobs only where DOJO_DREAM is set. */
+async function serverJobs(sql: Sql, p: P, turns: number, log: Log) {
+  if (DREAM) await dailyJobs(sql, p, log);
+  if (DREAM)
+    for (const a of apps)
+      await a.server?.({ sql, home: p.home }, log).catch((e) => log(`${a.name}: ${(e as Error).message}`));
+  if (DREAM) await fileFinishedBatch(sql, p, log);
+  prepareSearch(sql, log);
+  // Each dream: what is new is learned, embedded and filed (nightly.ts).
+  if (DREAM)
+    void understand(sql, p).then(
+      (r) => r && log(`${stamp()} ${r}`),
+      (e) => quietOnce(log, `understand skipped: ${(e as Error).message}`),
+    );
+  // Kept originals read once by a model, in the background, one run at a time.
+  if (DREAM && !reading)
+    reading = readKept(p.home, p.archive)
+      .then(
+        (r) => r && log(`${stamp()} ${r}`),
+        (e) => quietOnce(log, `read skipped: ${(e as Error).message}`),
+      )
+      .finally(() => (reading = null));
+  // Summaries are rewritten nightly, not by day: same-day material reaches answers through search.
+  await refreshPeople(sql, turns, log);
+}
+
+/** Capture every live store, then index what is new. Errors are logged, never fatal. */
+export async function tick(sql: Sql | null, p: P, log = console.log) {
+  const t = Date.now();
+  try {
+    if (API) await loadSsmSecrets(); // settings and keys changed in Parameter Store apply within a tick, no restart
+    await drainSpool(p.home, p.archive).catch((e) => log(`spool drain failed: ${(e as Error).message}`)); // anything a crash left behind
+    const apple = process.env.DOJO_APPLE !== '0' && process.platform === 'darwin' && hasFullDiskAccess();
+    if (!apple && process.platform === 'darwin')
+      quietOnce(log, 'Apple sources off: grant Full Disk Access to Dojo.app');
+    const added = await capture(p, apple, log);
+    const offsite = await syncOffsite(p).catch((e) => `OFFSITE FAILED: ${(e as Error).message}`);
+    const turns = sql ? await deriveInto(sql, p.archive, false, () => {}, DERIVE_MS) : 0;
+    if (COLLECTOR) await collectorJobs(p, apple, log);
+    if (sql) await serverJobs(sql, p, turns, log);
+    if (sql && process.env.DOJO_S3_PREFIX)
+      await tellProgress(p.home, sql).catch((e) => log(`telemetry not sent: ${(e as Error).message}`));
+    log(`${stamp()} tick: +${added} records, ${offsite}, ${turns} turns indexed (${Date.now() - t}ms)`);
+  } catch (e) {
+    log(`${stamp()} tick failed: ${(e as Error).message}`);
+  }
+}
+
+/** Push our sealed segments offsite; a collector then drops its uploaded copies, the server pulls other machines'. Failures are reported every tick. */
+async function syncOffsite(p: P): Promise<string> {
+  const o = s3Offsite();
+  if (!o) return 'offsite not configured';
+  return withArchive(p.archive, async (a) => {
+    try {
+      // Pull first: a push that fails (a restore drill's read-only role) must not stop the pull.
+      const pulled = !COLLECTOR ? await pullSegments(a, o, () => {}) : 0;
+      const pushed = await pushSegments(a, o, () => {}, COLLECTOR);
+      if (COLLECTOR) await dropUploaded(a, o);
+      const config = !COLLECTOR ? await backupConfig(o, p.home) : 0;
+      if (!COLLECTOR && process.env.DOJO_S3_PREFIX) await takeKeys(o, join(p.home, 'key.tmp'));
+      return `offsite +${pushed.uploaded} up, +${pulled} down${config ? `, ${config} config saved` : ''}`;
+    } catch (e) {
+      return `OFFSITE FAILED (${offsiteLag(a)} segments waiting): ${(e as Error).message}`;
+    }
+  });
+}
+
+export async function serve(p: P, port = Number(process.env.DOJO_PORT ?? 4370)) {
+  if (API) console.log(`loaded ${await loadSsmSecrets()} secrets from SSM`);
+  const sql = COLLECTOR ? null : await openSql(p.pg);
+  if (sql) {
+    const kept = process.env.DOJO_TOKEN_PARAM && (await ssmParam(process.env.DOJO_TOKEN_PARAM));
+    await listen(sql, p, { port, host: '127.0.0.1', token: () => kept || serverToken(p) });
+    console.log(`dojo serving MCP on http://127.0.0.1:${port}/mcp`);
+    // Each deploy republishes CI's private-name list, so changes show at once, not overnight.
+    if (DREAM)
+      void publishHashes(sql, deployBucket()).then(
+        (n) => console.log(`private names: ${n}`),
+        (e) => console.log(`private names failed: ${(e as Error).message}`),
+      );
+  } else {
+    console.log('dojo collector: capturing and pushing offsite');
+  }
+  let running: Promise<void> | null = null; // a slow tick is never overlapped by the next
+  const loop = () =>
+    (running ??= tick(sql, p).finally(() => {
+      running = null;
+    }));
+  await loop();
+  setInterval(loop, TICK_MS);
+  // A hosted server that restarted (a release, a resize) waits locked for its Mac, so the Mac looks every minute.
+  if (COLLECTOR) setInterval(() => answerUnlocks(console.log).catch((e) => console.log(`unlock failed: ${e}`)), 60_000);
+}

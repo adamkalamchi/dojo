@@ -1,0 +1,9 @@
+#!/bin/sh
+# Fast gates on every commit: formatting, size caps, the privacy check over the whole tree (SPEC.md, Layers), secrets,
+# product map. Journeys run in CI.
+set -e
+node_modules/.bin/prettier --check --log-level warn src test ci
+node ci/caps.ts >/dev/null
+node ci/pii.ts >/dev/null
+if command -v gitleaks >/dev/null; then gitleaks git --pre-commit --staged --redact --no-banner; else echo "gitleaks not installed: secrets are checked in CI only" >&2; fi
+node ci/map.ts --check >/dev/null

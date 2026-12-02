@@ -1,0 +1,9 @@
+{
+  "builder_image": "al2023-ami-2023.12.20261127.0-kernel-6.18-arm64",
+  "node": "v25.8.2",
+  "node_sha256": "b7e8e0c9d48b6d9a43cf6e8d3960127473db001d60e964cb5e955e95603666eb",
+  "caddy": "2.10.2",
+  "caddy_sha512": "6ce061a690312ab38367df3c5d5f89a2e4a263e7300d300d87356211bb81e79b15933e6d6203e03fbf26f15cc0311f264805f336147dbdd24938d84b57a4421c",
+  "pgvector": "778dacf20c07caf904557a88705142631818d8cb",
+  "coldsnap": "0.12.0"
+}

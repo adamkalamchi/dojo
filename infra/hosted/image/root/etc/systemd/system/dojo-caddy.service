@@ -1,0 +1,13 @@
+[Unit]
+Description=HTTPS for the customer's dojo; its certificate lives on their encrypted disk
+Requires=dojo-unseal.service
+After=dojo-unseal.service
+
+[Service]
+EnvironmentFile=/run/dojo-caddy.env
+Environment=XDG_DATA_HOME=/var/lib/dojo/caddy
+ExecStart=/usr/local/bin/caddy run --config /etc/dojo/Caddyfile --adapter caddyfile
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

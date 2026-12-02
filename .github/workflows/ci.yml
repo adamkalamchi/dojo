@@ -1,0 +1,151 @@
+name: ci
+# Every push is tested with main merged in; when green it becomes main and is deployed. No pull requests.
+# One machine does the merge, gates and push, because GitHub bills each job rounded up to a whole minute.
+# Gates run per branch, so parallel sessions never cancel each other. If main moves first, the push
+# merges it and re-runs the gates. Deploys queue in one line and always ship the latest main, so a
+# newer deploy may replace a waiting one without losing anything. Only a push runs it (which needs write access to this
+# repo), never a pull request: its jobs hold the ship environment's AWS role (id-token), which code from a fork or a
+# read-only collaborator (every hosted customer is one) must never get.
+on: push
+concurrency: ${{ github.workflow }}-${{ github.ref }}
+env:
+  CAPS_BASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'HEAD~1' || 'origin/main' }}
+jobs:
+  gates:
+    runs-on: ubuntu-latest
+    environment: ship # its AWS role reads the private-name list
+    permissions:
+      contents: write
+      id-token: write
+    outputs:
+      infra: ${{ steps.changes.outputs.infra }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: entity resolution scorer (Splink, pinned)
+        run: python -m venv "$HOME/.dojo/py" && "$HOME/.dojo/py/bin/pip" install -q -r er/requirements.txt
+      - name: merge main in
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: |
+          git config user.name dojo-ship && git config user.email dojo-ship@users.noreply.github.com
+          git fetch origin main
+          # MAP.md is generated: when it is the only conflict, generate it again from the merged code.
+          git merge --no-edit origin/main || { [ "$(git diff --name-only --diff-filter=U)" = MAP.md ] && node ci/map.ts && git add MAP.md && git commit --no-edit; }
+      - run: npm ci
+      - name: gates (typecheck, size caps, pii, product map, journeys)
+        run: npm run ci
+      - name: no secret in the tree (gitleaks, pinned and checksummed)
+        run: |
+          V=8.28.0 SUM=a65b5253807a68ac0cafa4414031fd740aeb55f54fb7e55f386acb52e6a840eb
+          curl -fsSL -o "$RUNNER_TEMP/gl.tgz" "https://github.com/gitleaks/gitleaks/releases/download/v$V/gitleaks_${V}_linux_x64.tar.gz"
+          echo "$SUM  $RUNNER_TEMP/gl.tgz" | sha256sum -c - && tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+          "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner
+      - uses: aws-actions/configure-aws-credentials@v4
+        if: github.event_name == 'push'
+        with:
+          role-to-assume: ${{ vars.DOJO_DEPLOY_ROLE }}
+          aws-region: us-east-1
+      - name: no private name or term anywhere in the tree (the owner's lists, in configuration; SPEC.md, Layers)
+        if: github.event_name == 'push'
+        run: | # a hit blocks; a list AWS cannot give right now warns and ships
+          p() { aws ssm get-parameter --name "/dojo/secret/$1" --with-decryption --query Parameter.Value --output text; }
+          aws s3 cp --quiet "s3://${{ vars.DOJO_DEPLOY_BUCKET }}/ci/pii-hashes.txt" "$RUNNER_TEMP/pii-hashes.txt" && key=$(p PII_hash_key) || { echo "::warning::private-name list unavailable: not checked"; exit 0; }
+          echo "::add-mask::$key"
+          terms=$(p Dojo_private_terms 2> /dev/null) || echo "::warning::no private term list in Parameter Store"
+          while IFS= read -r t; do [ -z "$t" ] || echo "::add-mask::$t"; done <<< "$terms"
+          PII_TERMS="$terms" PII_KEY="$key" PII_HASHES_FILE="$RUNNER_TEMP/pii-hashes.txt" node ci/pii.ts
+      - name: a model reads the change for anything personal (ci/review.ts, on the server with its budget)
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          DOJO_INSTANCE_ID: ${{ vars.DOJO_INSTANCE_ID }}
+        run: |
+          # "[full review]" in the commit message reads the whole tree, as from nothing (generated files aside).
+          # A whole-tree read is an audit to triage, so its findings warn; a change's own findings block it.
+          B=origin/main FULL= && git log -1 --format=%B | grep -qF '[full review]' && B=$(git hash-object -t tree /dev/null) FULL=1
+          # Only what the change adds, headed by the invented world's names, which are fiction (SPEC.md, Layers).
+          { node -e 'import("./test/world.ts").then((w) => console.log("Invented, never real (test/world.ts): " + [...w.PEOPLE, ...w.COMPANIES, ...w.PLACES].join(", ")))'
+            git diff "$B" HEAD -- . ':!package-lock.json' ':!MAP.md' | grep -E '^(\+\+\+ |\+)' || true; } > "$RUNNER_TEMP/change.diff"
+          [ -s "$RUNNER_TEMP/change.diff" ] || { echo "nothing changed"; exit 0; }
+          K="ci/review/$GITHUB_SHA.diff" && aws s3 cp --quiet "$RUNNER_TEMP/change.diff" "s3://${{ vars.DOJO_DEPLOY_BUCKET }}/$K"
+          # The server has no AWS CLI: its own Node and SDK fetch the diff, with its role, as the service user.
+          infra/server/ssm.sh "cd /opt/dojo/current && infra/server/as-dojo.sh /opt/node/bin/node --input-type=module -e \"
+            import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'; import { writeFileSync } from 'node:fs';
+            const r = await new S3Client({ region: 'us-east-1' }).send(new GetObjectCommand({ Bucket: '${{ vars.DOJO_DEPLOY_BUCKET }}', Key: '$K' }));
+            writeFileSync('/tmp/review-$GITHUB_SHA.diff', await r.Body.transformToString());\" && infra/server/as-dojo.sh DOJO_SSM_SECRETS=1 /opt/node/bin/node ci/review.ts /tmp/review-$GITHUB_SHA.diff" \
+            || { [ -n "$FULL" ] && echo "::warning::the whole-tree read found items to triage (above)"; }
+      - name: does this push change the infrastructure?
+        id: changes
+        if: github.event_name == 'push'
+        run: git diff --quiet origin/main HEAD -- 'infra/server/*.tf' && echo infra=false >> "$GITHUB_OUTPUT" || echo infra=true >> "$GITHUB_OUTPUT"
+      - name: ship to main, merging again and re-testing if main moved first
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        run: |
+          git push origin HEAD:main && exit 0
+          for try in 1 2 3; do
+            git fetch origin main && git merge --no-edit origin/main && npm ci && npm run ci && git push origin HEAD:main && exit 0
+          done
+          exit 1
+  infra: # Terraform applies from CI, so no Mac is needed; only a push that changes it
+    needs: gates
+    if: github.event_name == 'push' && needs.gates.outputs.infra == 'true'
+    runs-on: ubuntu-latest
+    environment: ship
+    concurrency: infra
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: the Terraform role sits beside the deploy role
+        id: role
+        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        env:
+          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: apply the infrastructure
+        working-directory: infra/server
+        run: |
+          p() { aws ssm get-parameter --name "/dojo/secret/$1" --with-decryption --query Parameter.Value --output text; }
+          CLOUDFLARE_API_TOKEN=$(p Cloudflare_API_token) && echo "::add-mask::$CLOUDFLARE_API_TOKEN"
+          TF_VAR_cloudflare_zone_id=$(p Cloudflare_zone_ID) TF_VAR_domain=$(p Dojo_domain)
+          export CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_api_token=$CLOUDFLARE_API_TOKEN TF_VAR_cloudflare_zone_id TF_VAR_domain
+          export TF_CLI_ARGS_init="-backend-config=bucket=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)" # the install's own state bucket (configuration)
+          terraform init -input=false && terraform apply -input=false -auto-approve
+  deploy:
+    needs: [gates, infra]
+    if: always() && github.event_name == 'push' && needs.gates.result == 'success' # code ships even when an infrastructure apply fails
+    runs-on: ubuntu-latest
+    environment: ship
+    concurrency: deploy
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DOJO_DEPLOY_ROLE }}
+          aws-region: us-east-1
+      - name: deploy the latest main
+        run: infra/server/deploy.sh
+        env:
+          DOJO_DEPLOY_BUCKET: ${{ vars.DOJO_DEPLOY_BUCKET }}
+          DOJO_INSTANCE_ID: ${{ vars.DOJO_INSTANCE_ID }}

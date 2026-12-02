@@ -1,0 +1,19 @@
+[Unit]
+Description=dojo's Postgres, on the customer's encrypted disk
+Requires=dojo-unseal.service
+After=dojo-unseal.service
+
+[Service]
+User=dojo
+RuntimeDirectory=dojo-pg
+ExecStartPre=/bin/sh -c '[ -d /var/lib/dojo/pg ] || initdb -D /var/lib/dojo/pg -A peer >/dev/null'
+# Its log stays on the encrypted disk (log/ in its data directory), never on the console the operator can read.
+ExecStart=/usr/bin/postgres -D /var/lib/dojo/pg -k /run/dojo-pg -c listen_addresses= -c logging_collector=on -c log_rotation_age=1d -c log_truncate_on_rotation=on -c log_filename=postgresql-%%a.log
+# The database dojo expects, made once; createdb fails harmlessly when it already exists.
+ExecStartPost=/bin/sh -c 'until pg_isready -q -h /run/dojo-pg; do sleep 1; done; createdb -h /run/dojo-pg dojo 2>/dev/null || true'
+Restart=always
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

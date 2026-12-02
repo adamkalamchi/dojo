@@ -1,0 +1,71 @@
+// A hosted customer finishes setting up in chat, never from a written guide. Install, name, keys and unlock happen on
+// their Mac (infra/hosted/join.sh, README "Get dojo"); from the first chat with dojo's hooks, each session start names
+// the first step still open, in the order that gives dojo the most soonest: the model key, their history with other
+// assistants, Google, meeting notes, the Claude apps, Claude Code's cloud sessions. A step closes when the server sees
+// its result (a landed history import sends its key), or when the customer is done with it or skips it (the "Setup done
+// <step>" key); telemetry.ts reports each step's start and finish to the operator.
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { sha256 } from '../archive/hash.ts';
+import { publicUrl } from '../config.ts';
+import { secret } from '../secrets.ts';
+
+/** A command the agent runs on the customer's Mac, in their install: `dojo` is not on their PATH, wherever it stands. */
+export const onMac = (cmd: string) =>
+  `\`cd ~/.dojo/app && ${cmd.replace(/(^|\| )dojo /g, '$1~/.dojo/node/bin/node src/cli.ts ')}\``;
+const ask = (title: string, question: string) => onMac(`infra/hosted/ask.sh "${title}" "${question}"`);
+const has = (title: string, env = '') => !!secret(env, title);
+// The hook a cloud session runs is checked against this release's own copy, so a server answering at their name in
+// its place (DNS is the operator's) cannot hand a cloud session other code; a new hook opens the cloud step again.
+const HOOK = sha256(readFileSync(new URL('../../hooks/dojo-hook.mjs', import.meta.url)));
+const mark = (step: string) => (step === 'cloud' ? HOOK : 'yes');
+const done = (step: string) =>
+  `When they have done it or want to skip it: ${onMac(`echo ${mark(step)} | dojo key "Setup done ${step}"`)}.`;
+
+const KEY = `${onMac('jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy')} puts it on their clipboard, unseen; they paste it.`;
+
+/** The first step still open, and what the agent tells them; none on the owner's own install or once all are done. */
+export function openStep(home: string): { name: string; say: string } | undefined {
+  if (!process.env.DOJO_S3_PREFIX) return undefined;
+  const url = publicUrl(),
+    at = (file: string) => existsSync(join(home, file));
+  const closed: Record<string, boolean> = {
+    model: has('Anthropic API key', 'ANTHROPIC_API_KEY') && at('budgets.json'),
+    google: has('Dojo Google accounts', 'DOJO_GOOGLE_ACCOUNTS'),
+    meetings: has('Granola API key', 'GRANOLA_API_KEY') || has('Plaud refresh token'),
+    connector: at('oauth.json'),
+  };
+  const say: Record<string, string> = {
+    model: `dojo's background work (memory, filing) runs on their own Anthropic key: ${ask('Anthropic API key', 'Your Anthropic API key')}, then the monthly budget they approve for it: ${onMac('infra/hosted/ask.sh budget')}. Optional, for search by meaning: ${ask('OpenAI API key', 'Your OpenAI API key (search embeddings)')}.`,
+    history: `their history with the assistants they used before (ChatGPT, Claude, Gemini, Grok). Exports come by email, ChatGPT's in up to 7 days, so first start one for each they use: ChatGPT, Settings, Data controls, Export data, Export; Claude, Settings, Privacy, Export data; Grok, Settings, Data Controls, Download account data. Gemini's export is not read yet. Then, for each one, they paste this into it, save the answer as a text file, and you import it: "Write out everything you know or remember about me: who I am, my work, the people in my life, my projects, my preferences and my ongoing goals. Be thorough and specific, in plain text." ${onMac('dojo collect --import <file> --source <chatgpt, claude, gemini or grok>')}. When an export's zip arrives: ${onMac('dojo collect --import <zip>')}. The step closes once one import lands.`,
+    google: `ask which Google accounts dojo should read (mail, calendar, Meet, Drive). For each: ${onMac('dojo connect --google <address>')}; Google's sign-in opens in their browser and comes back to their Mac only. The app is not yet verified by Google: they choose Advanced, then continue.`,
+    meetings: `ask whether they take meeting notes with Granola or record with Plaud. Granola: ${ask('Granola API key', 'Your Granola API key (Granola, Settings, API)')}. Plaud: they sign in with Plaud's command-line tool, then ${ask('Plaud refresh token', 'Your Plaud refresh token')}.`,
+    connector: `dojo in the Claude apps (chat, phone, voice): in Claude, Settings, Connectors, Add custom connector, named dojo, URL ${url}/mcp. It asks for their dojo key: ${KEY}. Then, so every chat and voice message is saved and answered from memory, in Claude, Settings, Profile, the personal preferences box, they paste: "In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer."`,
+    cloud: `memory in Claude Code's cloud sessions: in a cloud session, the environment menu in the title bar, Edit. Setup script (replacing an older dojo line): \`curl -fsS ${url}/hook.mjs -o /tmp/dojo-hook.mjs && echo "${HOOK}  /tmp/dojo-hook.mjs" | sha256sum -c - && DOJO_URL=${url} node /tmp/dojo-hook.mjs install-cloud || true\`. Network secret: host ${new URL(url).host}, header Authorization, value "Bearer " then their dojo key: ${KEY}`,
+  };
+  const name = Object.keys(say).find((n) => !closed[n] && secret('', `Setup done ${n}`) !== mark(n));
+  return name ? { name, say: `${say[name]} ${done(name)}` } : undefined;
+}
+
+const PACE =
+  'If list_preferences has no setup pace yet, first ask how much they want to learn: just set it up, explain as we go, or ' +
+  'teach me everything; save the answer with add_preference and keep to it. Whenever they ask how dojo works, answer ' +
+  'from about("dojo:"). Say once that setup sends the operator content-free progress (steps, timings, error kinds, ' +
+  `record counts; never their data) and that ${onMac('dojo telemetry')} shows every event sent.`;
+
+/** The first open step, as an instruction to the agent; empty when setup is done or this is not a hosted server. */
+export function setupStep(home: string): string {
+  const step = openStep(home);
+  return step ? `Setup is not finished. ${PACE}\nWalk them through this step now: ${step.say}` : '';
+}
+
+/** What the agent tells them about a resize of their server in the last six hours (resize.json, which
+ * infra/hosted/resize.sh writes); the words are built here from its fields, so the operator cannot put any in. */
+export function resizeNews(home: string): string {
+  const r = existsSync(join(home, 'resize.json')) && JSON.parse(readFileSync(join(home, 'resize.json'), 'utf8'));
+  if (!r || !(Date.now() - Date.parse(r.at) < 6 * 3600_000)) return '';
+  const what = r.type_to
+    ? `moved to a ${r.up ? 'larger' : 'smaller'} server (${/^[a-z][a-z0-9-]{1,6}\.[a-z0-9]{4,10}$/.exec(r.type_to) ?? 'a new size'}; a restart of about two minutes), because it ${r.up ? 'was short of memory or processing power' : 'had more room than it used'}`
+    : `disk grew to ${Number(r.disk_gb_to)} GB because it was filling up, with no downtime`;
+  return `Tell the user once in this session, in a sentence or two: their dojo server ${what}. Their price does not change.`;
+}

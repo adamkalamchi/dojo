@@ -1,0 +1,14 @@
+# HTTPS for the customer's dojo. The certificate's key is made here, inside the attested image, on their encrypted
+# disk, and kept across renewals (reuse_private_keys), so the key their Mac pins (dojo-pin) stays the same. One issuer
+# (Let's Encrypt): a fallback CA would make a new key.
+{
+	admin off
+	cert_issuer acme
+}
+
+{$DOMAIN} {
+	tls {
+		reuse_private_keys
+	}
+	reverse_proxy 127.0.0.1:4370
+}

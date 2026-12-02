@@ -1,0 +1,10 @@
+[Unit]
+Description=grow the customer's open data disk into an enlarged volume, online
+# Only once dojo-unseal has opened and mounted the disk; until then there is nothing to grow.
+ConditionPathIsMountPoint=/var/lib/dojo
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dojo-grow
+StandardOutput=journal+console
+StandardError=journal+console

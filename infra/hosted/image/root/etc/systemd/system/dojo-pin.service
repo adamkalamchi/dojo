@@ -1,0 +1,16 @@
+[Unit]
+Description=tell the customer's Mac which TLS key this server serves with, signed by this boot's attested key
+Requires=dojo-caddy.service
+After=dojo-caddy.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/dojo-pin
+Restart=on-failure
+RestartSec=30
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

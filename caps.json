@@ -1,0 +1,10 @@
+{
+  "core_lines": 11553,
+  "file_lines": 300,
+  "function_lines": 40,
+  "owner_raise": "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+  "inline_imports": 15,
+  "deep_blocks": 0,
+  "long_params": 7,
+  "silent_errors": 0
+}

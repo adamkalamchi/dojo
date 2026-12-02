@@ -1,0 +1,155 @@
+# dojo
+
+Personal memory over MCP. Everything is captured into an append-only archive, derived into a
+searchable index, and served to Claude Code (laptop, phone, any device) as MCP tools.
+
+## Get dojo (for the agent of someone setting it up)
+
+If your user pasted this repository's link (https://github.com/adamkalamchi/dojo) to get dojo, set it up for them on their Mac; do not work on the code. dojo
+needs a Mac: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools. Ask
+first: hosted (they signed up and got a GitHub invitation to this repo; their server is made for them) or self-host (they run all of it in their own
+AWS account)? Never ask for a secret in chat: every one goes through `infra/hosted/ask.sh`, a hidden
+macOS dialog piped straight to where it is kept. Whenever they ask how dojo works, use the dojo tool `about` with "dojo:".
+What belongs where (this public code, their own private apps repo, their configuration, their data) is SPEC.md, Layers.
+
+### Hosted
+
+1. Tell them setup sends the operator content-free progress (steps, timings, error kinds, record counts; never their
+   data), and that `cd ~/.dojo/app && ~/.dojo/node/bin/node src/cli.ts telemetry` shows every event sent.
+2. Clone this repo: a download is all they need, no copy of their own on GitHub (in the private beta they read it
+   through the GitHub invitation they accepted). Ask them to name their server: 3 to 24 lowercase letters, digits or
+   hyphens. It becomes their address; it need not be their name.
+3. Run `infra/hosted/join.sh <name>` from the clone; run it again while it exits 75. It proves who they are with a
+   GitHub sign-in that reaches nothing of theirs: show them the code it prints, which they enter at the GitHub page it
+   names. Then it waits while their server is made and until it first unlocks.
+4. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
+   `~/.dojo/app/infra/hosted/ask.sh budget`.
+5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new Claude Code
+   session: it has their memory, and dojo names each next step there (their history with other assistants, Google,
+   meeting notes, the Claude apps, cloud sessions).
+
+When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
+(`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".
+
+### Self-host
+
+They need a Mac, an AWS account, a domain on Cloudflare, 1Password and a GitHub account. Every command runs from their
+clone; `ask.sh --keep "<title>" "<question>"` stores a value in their vault and Parameter Store (`infra/server/rotate-key.sh`;
+prefix `VAULT_ONLY=1` until the server exists). Do not run any of it in someone else's AWS account.
+
+1. Fork this repo into their own GitHub account (private) and clone it.
+2. 1Password: a vault named `dojo` (another name goes in `~/.dojo/config.json` as `"vault"`) and a service account that can read it. They copy its token; you run
+   `mkdir -p ~/.dojo && (umask 077; pbpaste > ~/.dojo/op-token)`.
+3. AWS: an admin IAM user's access key, kept with `VAULT_ONLY=1 ask.sh --keep "AWS access key ID" ...` and `"AWS secret
+   access key"`. Cloudflare: `"Cloudflare API token"` (DNS edit on the zone) and `"Cloudflare zone ID"`; their server's
+   address, e.g. mcp.example.com, as `"Dojo domain"`. A new name of theirs for Terraform's state as `"Terraform state
+   bucket"` (Terraform reads it at init, `infra/server/admin.sh`), then `infra/server/admin.sh aws s3 mb s3://<that name>`.
+4. Their settings: `infra/server/owner-settings.sh deploySubject`, the subject of their repo's GitHub OIDC token for the
+   `ship` environment (the form is in `infra/server/ship.tf`).
+5. The archive: `infra/server/admin.sh terraform -chdir=infra/archive init`, then `apply`. Pipe its writer keys into the
+   vault unseen: `infra/server/admin.sh terraform -chdir=infra/archive output -raw writer_access_key_id |
+   VAULT_ONLY=1 infra/server/rotate-key.sh "Dojo archive writer AWS access key ID"`, and the same for
+   `writer_secret_access_key` as "Dojo archive writer AWS secret access key".
+6. The server, its address and HTTPS (Caddy), the deploy and Terraform roles: `infra/server/tf.sh apply`. Its MCP token:
+   `openssl rand -hex 32 | VAULT_ONLY=1 infra/server/rotate-key.sh "Dojo MCP token"`, then `infra/server/admin.sh sh -c
+   'aws ssm put-parameter --name /dojo/token --type SecureString --overwrite --value "$(op read "op://dojo/Dojo MCP
+   token/credential")" > /dev/null'`.
+7. GitHub, in their fork: an environment `ship` with variables `DOJO_DEPLOY_ROLE`, `DOJO_DEPLOY_BUCKET` and
+   `DOJO_INSTANCE_ID` (the `deploy_role`, `deploy_bucket` and `instance_id` outputs of `infra/server/tf.sh output`).
+   The first deploy: `infra/server/admin.sh infra/server/deploy.sh`; from then on every push is tested, merged to main
+   and deployed by `ci.yml`.
+8. Model work: `ask.sh --keep "Anthropic API key" "Your Anthropic API key"`, optionally `"OpenAI API key"` (search by
+   meaning), then the monthly budgets they approve, e.g. `infra/server/budget.sh dream 30 "summaries" month`, and the
+   same for `topics` and `embeddings` (`src/llm/budget.ts`: without one, paid work stays off).
+9. Google, in their own Google Cloud project: turn on the Gmail, Calendar, Drive, Docs, Sheets and Slides APIs; an
+   OAuth consent screen (External and In production, or Internal for a Workspace domain; Testing sign-ins expire in 7
+   days); a Web application client with the redirect URI `https://<domain>/auth/google/callback`. Keep `"Google OAuth
+   client ID"`, `"Google OAuth client secret"` and `"Dojo Google accounts"` (their addresses, comma separated).
+10. Meetings, if they use them: `"Granola API key"`; `"Plaud refresh token"` from Plaud's command-line sign-in.
+11. This Mac: `infra/mac/setup.sh` (the collector, Claude Code hooks, following main; it asks for the archive bucket,
+    `dojo-archive-<account id>`). Then Full Disk Access for Dojo.app, and for each Google address
+    `cd ~/.dojo/app && ~/.dojo/node/bin/node src/cli.ts connect --google <address>`.
+12. The Claude apps: Settings, Connectors, Add custom connector, named dojo, URL `https://<domain>/mcp`; they sign in with
+    one of their Google addresses. Then Settings, Profile, personal preferences, so every chat and voice message
+    is saved and answered from memory:
+    `In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer.`
+13. Claude Code cloud sessions: the environment's setup script (below) and a network secret for their domain, header
+    Authorization, value `Bearer ` and the MCP token (`op read "op://dojo/Dojo MCP token/credential" | pbcopy`).
+
+## Parts
+
+Three parts, and one way in for Claude:
+
+- **dojo-server**: the cloud machine (AWS) that builds the index from the archive, captures API sources and answers Claude.
+- **dojo-archive**: the add-only S3 bucket everything is built from. dojo's own processing never deletes from it; a hosted customer who leaves has all of it deleted.
+- **dojo-collector**: the background app on a Mac that feeds dojo-archive (chat stores, Apple data). Optional.
+- **The dojo connector**: one claude.ai connector per account, so every Claude app (chat, phone, voice, Code,
+  cloud sessions) reaches dojo-server the same way. Name it `dojo`; its tools are `mcp__dojo__*`.
+- **Hooks** add persona, goal and memory to each message in Claude Code. Cloud sessions get them from the cloud
+  environment's setup script (below), so every repo has memory and shared repos carry none of it.
+
+Computers are not parts: name them owner-plus-type (for example `rowan-laptop`).
+
+Cloud environment setup script (one line; the environment's network secret carries the key):
+
+```
+curl -fsS https://<server>/hook.mjs -o /tmp/dojo-hook.mjs && DOJO_URL=https://<server> node /tmp/dojo-hook.mjs install-cloud || true
+```
+
+## How it fits together
+
+```
+Mac (collector) ──push──▶ S3 archive (versioned, Object Lock, no deletes) ◀──push/pull── cloud server
+  Claude Code, Codex, Cursor transcripts                                     Gmail, Google Calendar, Granola
+  iMessage, Contacts, Notes, Calls                                           Postgres index + MCP over HTTPS
+                                                                             nightly topic memory (budgeted)
+```
+
+- **Archive** (`src/archive`): raw records in immutable gzip segments, content-addressed and
+  deduplicated. A segment is invisible until sealed; the index commits only after the seal; a
+  crash is salvaged on the next run. S3 holds every segment; machines exchange segments through it.
+- **Layers** (SPEC.md, Layers): code (this repo, read-only on the server), personal apps, configuration
+  (`CONFIG_FILES` in `src/config.ts`, saved beside the archive by `src/archive/configs.ts`) and data (the archive). A fresh server is Terraform plus a
+  deploy: the deploy restores configuration (`dojo restore`) and the service pulls and indexes the archive.
+- **Derived index** (`src/index`, `src/topics`, `src/graph`): Postgres (embedded PGlite locally).
+  Turns, sessions, topics, facts, preferences, people and embeddings are all rebuilt from the
+  archive with one command. Decisions (filing, facts, preferences, memory) are archive events, so a
+  rebuild keeps them.
+- **Collectors** (`src/sources`, `src/collector`): local chat stores, Apple databases through
+  `Dojo.app` (one Full Disk Access grant), and API sources on the cloud server.
+- **Graph** (`src/graph`): one graph over everything: nodes, edges and statements as views over the
+  tables, plus what the owner or a model asserts. Every table declares its role (`catalog.ts`).
+- **Memory** (`src/memory`, `src/threads`): the conversation is the record. Each node keeps the owner's
+  core facts (statements) and one summary per facet, brought up to date within minutes of new material
+  (a thread gone quiet, a batch of records) from the previous summary plus that material, each thread
+  with its goal. Each conversation carries its goal in the owner's words.
+- **MCP** (`src/mcp`): search, nodes, links, types, topics, people, preferences, goals.
+  `MAP.md` lists every tool.
+- **Hooks** (`hooks/dojo-hook.mjs`): persona, profile, the thread's goal, its topic's summary (once),
+  memory cards and cited evidence on every message; capture and a style check at every stop; the goal
+  and summary again for subagents and after compaction. Cloud sessions get the same hooks from their environment's
+  setup script (`dojo-hook.mjs install-cloud`).
+
+## Rules the code enforces
+
+1. No personal data in the repo (`ci/pii.ts`, pre-commit and CI).
+2. Size caps that only ratchet down (`caps.json`, `ci/caps.ts`).
+3. Paid model calls fail closed without an owner-approved budget (`src/llm/budget.ts`); `dojo quote`
+   prices each pass from the real data first. Embeddings are archived by model + text hash and
+   never paid for twice.
+4. Code writes every row; a model only rewrites node summaries (bounded, versioned), and
+   the newest evidence or correction wins, with no approval queue.
+5. One graph (SPEC rule 8): a table that feeds no graph view fails CI.
+
+## Commands
+
+```
+npm ci
+node src/cli.ts install            # this Mac: dojo-collector at login; Claude uses the dojo connector
+node src/cli.ts verify             # every archived record reads back
+node src/cli.ts quote              # price the paid passes (spends nothing)
+npm run ci                         # typecheck, caps, PII, map, journeys
+git push                           # CI tests it, merges it into main and deploys it
+```
+
+User data lives in `DOJO_HOME` (default `~/.dojo`), never in this repo. See `SPEC.md` and `MAP.md`.

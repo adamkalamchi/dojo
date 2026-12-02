@@ -1,0 +1,23 @@
+[Unit]
+Description=dojo for one hosted customer
+Requires=dojo-postgres.service
+After=dojo-postgres.service
+
+[Service]
+User=dojo
+WorkingDirectory=/opt/dojo/current
+EnvironmentFile=/run/dojo.env
+Environment=DOJO_HOME=/var/lib/dojo/home
+Environment=DATABASE_URL=postgresql:///dojo?host=/run/dojo-pg
+Environment=DOJO_TICK_MS=60000
+Environment=DOJO_API_SOURCES=1
+Environment=DOJO_APPLE=0
+Environment=DOJO_DREAM=1
+# A new disk takes the customer's configuration back from their sealed copy; failing that, the service starts anyway.
+ExecStartPre=-/opt/node/bin/node src/cli.ts restore
+ExecStart=/opt/node/bin/node src/cli.ts serve
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=multi-user.target

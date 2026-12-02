@@ -1,0 +1,49 @@
+#!/bin/bash
+# Deploy the committed HEAD to the dojo server: tarball -> deploy bucket -> SSM -> restart.
+# Needs admin AWS credentials in the environment. No SSH.
+set -euo pipefail
+RESTART=1; [ "${1:-}" = "--no-restart" ] && RESTART=0 # --no-restart: stage the release; the next start runs it
+cd "$(git rev-parse --show-toplevel)"
+[ -z "$(git status --porcelain)" ] || { echo "commit first: deploy ships HEAD only" >&2; exit 1; }
+SHA=$(git rev-parse --short=12 HEAD)
+BUCKET=${DOJO_DEPLOY_BUCKET:-$(terraform -chdir=infra/server output -raw deploy_bucket)} # CI passes these; a Mac reads terraform
+IID=${DOJO_INSTANCE_ID:-$(terraform -chdir=infra/server output -raw instance_id)}
+TMP=$(mktemp -d)
+git archive --format=tar.gz -o "$TMP/$SHA.tgz" HEAD
+aws s3 cp --only-show-errors "$TMP/$SHA.tgz" "s3://$BUCKET/releases/$SHA.tgz"
+rm -rf "$TMP"
+URL=$(aws s3 presign "s3://$BUCKET/releases/$SHA.tgz" --expires-in 900)
+# The owner's apps (docs/apps.md), if the owner's apps repo has shipped a bundle: installed with the release, so they start together.
+APPS=$(aws s3api head-object --bucket "$BUCKET" --key releases/apps.tgz >/dev/null 2>&1 && aws s3 presign "s3://$BUCKET/releases/apps.tgz" --expires-in 900 || true)
+SCRIPT=$(cat <<REMOTE
+set -euo pipefail
+R=/opt/dojo/releases/$SHA
+rm -rf \$R && mkdir -p \$R
+curl -fsS '$URL' | tar -xz -C \$R
+cd \$R && PATH=/opt/node/bin:\$PATH npm ci --omit=dev --no-audit --no-fund --loglevel=error
+# Python for the entity scorer: rebuilt only when er/requirements.txt changes.
+if ! cmp -s \$R/er/requirements.txt /opt/dojo/py/requirements.txt 2>/dev/null; then
+  rm -rf /opt/dojo/py && python3 -m venv /opt/dojo/py && /opt/dojo/py/bin/pip install -q -r \$R/er/requirements.txt && cp \$R/er/requirements.txt /opt/dojo/py/
+fi
+# Code is read-only to the service: everything it writes belongs in DOJO_HOME (configuration or data).
+chown -R root:root \$R
+# The machine's name (cloud-init would set it back to its IP name on reboot).
+[ "\$(hostname)" = dojo-server ] || { hostnamectl set-hostname dojo-server; echo 'preserve_hostname: true' > /etc/cloud/cloud.cfg.d/99-dojo-hostname.cfg; }
+ln -sfn \$R /opt/dojo/current
+[ -z '$APPS' ] || \$R/infra/server/apps.sh install '$APPS'
+# The service loads apps from beside the code (src/apps.ts).
+D=/etc/systemd/system/dojo.service.d
+[ -f \$D/apps.conf ] || { mkdir -p \$D && printf '[Service]\\nEnvironment=DOJO_APPS=/opt/dojo/apps\\n' > \$D/apps.conf && systemctl daemon-reload; }
+# A fresh server (restore from nothing): code from this release, configuration from the archive bucket, data
+# pulled and indexed by the service itself on its first ticks.
+[ -f /var/lib/dojo/budgets.json ] || /opt/dojo/current/infra/server/as-dojo.sh /opt/node/bin/node src/cli.ts restore
+if [ $RESTART = 1 ]; then
+  systemctl restart dojo
+  for i in \$(seq 1 30); do curl -fsS http://127.0.0.1:4370/health 2>/dev/null && break; sleep 2; done
+  systemctl is-active dojo && echo "host: \$(hostname)"
+else echo staged; fi
+REMOTE
+)
+DOJO_INSTANCE_ID=$IID infra/server/ssm.sh "$SCRIPT" # a failed deploy fails the run
+# The release the apps are tested against (their CI reads it).
+aws s3 cp --only-show-errors "s3://$BUCKET/releases/$SHA.tgz" "s3://$BUCKET/releases/core.tgz"

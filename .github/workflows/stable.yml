@@ -1,0 +1,45 @@
+name: stable
+# The release line customers follow (SPEC.md, Layers): each hour, `stable` fast-forwards to the newest main commit that
+# has run on the owner's setup for 24 hours cleanly: every main commit passed CI's gates to get there, and since this one
+# shipped the server stayed active, the latest deploy succeeded and neither server alarm fired. Never a rewrite.
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+concurrency: stable
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    environment: ship
+    permissions:
+      contents: write
+      actions: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.DOJO_DEPLOY_ROLE }}
+          aws-region: us-east-1
+      - name: the newest main commit that ran 24 hours cleanly becomes stable
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOJO_INSTANCE_ID: ${{ vars.DOJO_INSTANCE_ID }}
+        run: |
+          git rev-parse -q --verify origin/stable > /dev/null || { echo "no stable branch yet"; exit 0; }
+          C=$(git log -1 --first-parent --format=%H --before='24 hours ago' origin/main)
+          [ -n "$C" ] && ! git merge-base --is-ancestor "$C" origin/stable || { echo "stable is current"; exit 0; }
+          git merge-base --is-ancestor origin/stable "$C" || { echo "::error::main does not extend stable"; exit 1; }
+          SINCE=$(git log -1 --format=%cI "$C")
+          R=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=completed&per_page=1" --jq '.workflow_runs[0].id')
+          deploy=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$R/jobs" --jq '.jobs[] | select(.name == "deploy") | .conclusion')
+          [ "$deploy" = success ] || { echo "the latest deploy did not succeed ($deploy): waiting"; exit 0; }
+          infra/server/ssm.sh 'systemctl is-active dojo' > /dev/null || { echo "the server is not active: waiting"; exit 0; }
+          for a in dojo-recover-on-host-failure dojo-reboot-on-hang; do
+            n=$(aws cloudwatch describe-alarm-history --alarm-name "$a" --history-item-type StateUpdate --start-date "$SINCE" \
+              --query 'length(AlarmHistoryItems[?contains(HistorySummary, `to ALARM`)])' --output text)
+            [ "$n" = 0 ] || { echo "$a fired since $SINCE: waiting"; exit 0; }
+          done
+          git push origin "$C:refs/heads/stable" && echo "stable is now $(git rev-parse --short "$C"), shipped $SINCE"

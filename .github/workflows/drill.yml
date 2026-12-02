@@ -1,0 +1,94 @@
+name: drill
+# Restore from nothing: build a throwaway server from code + configuration + archive (infra/drill), watch it
+# become a working dojo, then destroy it. Run by hand; it never touches the live server. Pulling and indexing the
+# whole archive can outlast one job (GitHub stops a job at 360 minutes), so a second job keeps watching, then
+# tears the box down whatever happened before.
+on: workflow_dispatch
+concurrency: drill
+jobs:
+  drill:
+    runs-on: ubuntu-latest
+    environment: ship
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: the Terraform role sits beside the deploy role
+        id: role
+        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        env:
+          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: Terraform's state bucket (configuration)
+        run: echo "TF_CLI_ARGS_init=-backend-config=bucket=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)" >> "$GITHUB_ENV"
+      - name: a fresh server
+        working-directory: infra/drill
+        run: terraform init -input=false && terraform apply -input=false -auto-approve
+      - name: first boot done
+        run: |
+          IID=$(terraform -chdir=infra/drill output -raw instance_id) && echo "IID=$IID" >> "$GITHUB_ENV"
+          for i in $(seq 1 40); do
+            infra/drill/run.sh "$IID" infra/drill/check.sh 2>/dev/null | grep -q 'node: v' && exit 0; sleep 30
+          done; exit 1
+      - name: deploy, which restores the configuration
+        run: infra/server/deploy.sh
+        env:
+          DOJO_DEPLOY_BUCKET: ${{ vars.DOJO_DEPLOY_BUCKET }}
+          DOJO_INSTANCE_ID: ${{ env.IID }}
+      - name: watch it pull the whole archive and index it
+        continue-on-error: true # not caught up yet: the next job keeps watching
+        run: infra/drill/watch.sh "$IID" 320
+        env:
+          ROLE: ${{ steps.role.outputs.arn }}
+  finish:
+    needs: drill
+    if: always()
+    runs-on: ubuntu-latest
+    environment: ship
+    timeout-minutes: 340 # with the first job's 355, still inside the box's own deadline (main.tf)
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: the Terraform role sits beside the deploy role
+        id: role
+        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        env:
+          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: Terraform's state bucket (configuration)
+        run: echo "TF_CLI_ARGS_init=-backend-config=bucket=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)" >> "$GITHUB_ENV"
+      - name: watch until it has indexed the whole archive, then ask it a question
+        if: ${{ !cancelled() }} # this job runs even after a cancel, but only to tear down
+        run: terraform -chdir=infra/drill init -input=false && infra/drill/watch.sh "$(terraform -chdir=infra/drill output -raw instance_id)" 320
+        env:
+          ROLE: ${{ steps.role.outputs.arn }}
+      - name: fresh credentials (the role's sessions last an hour)
+        if: always()
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: tear down
+        if: always()
+        working-directory: infra/drill
+        run: terraform init -input=false && terraform destroy -input=false -auto-approve

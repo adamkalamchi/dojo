@@ -1,0 +1,82 @@
+// Journey: a paid call asks a tier, not a model. When a provider refuses (usage limit, outage) the next one in the
+// tier answers and is the one priced; a reply that does not fit is no answer; when every provider refuses, the
+// refusal reaches the caller so it can stop and ask again later.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { APICallError } from 'ai';
+import { MockLanguageModelV4 } from 'ai/test';
+import { z } from 'zod';
+import { ask, type Model } from '../../src/llm/models.ts';
+
+const usage = {
+  inputTokens: { total: 120, noCache: 120, cacheRead: 0, cacheWrite: 0 },
+  outputTokens: { total: 8, text: 8, reasoning: 0 },
+};
+const says = (text: string) =>
+  new MockLanguageModelV4({
+    doGenerate: async () =>
+      ({
+        content: [{ type: 'text', text }],
+        finishReason: { unified: 'stop', raw: 'stop' },
+        usage,
+        warnings: [],
+      }) as never,
+  });
+const refuses = () =>
+  new MockLanguageModelV4({
+    doGenerate: async () => {
+      throw new APICallError({
+        message: 'You have reached your specified API usage limits',
+        url: 'x',
+        requestBodyValues: {},
+        statusCode: 400,
+        isRetryable: false,
+      });
+    },
+  });
+const Out = z.object({ topic: z.string() });
+
+test('the next provider answers when one refuses; an unfitting reply is no answer; all refusing is thrown', async () => {
+  const tried: Model[] = [];
+  const with3 = (m: Partial<Record<Model, () => MockLanguageModelV4>>) => (id: Model) => {
+    tried.push(id);
+    return m[id]?.() ?? null;
+  };
+  const a = await ask(
+    'small',
+    Out,
+    { prompt: 'kiln?', maxTokens: 50 },
+    with3({
+      'claude-haiku-5-5': refuses,
+      'grok-4.20-0309-non-reasoning': refuses,
+      'gemini-3.8-flash': () => says('{"topic":"studio"}'),
+    }),
+  );
+  assert.deepEqual(a, {
+    object: { topic: 'studio' },
+    model: 'gemini-3.8-flash',
+    usage: { input: 120, output: 8, cacheRead: 0, cacheWrite: 0 },
+  });
+  assert.deepEqual(
+    tried,
+    ['claude-haiku-5-5', 'grok-4.20-0309-non-reasoning', 'gemini-3.8-flash'],
+    "in the owner's order, stopping at the first answer",
+  );
+  assert.equal(
+    await ask('small', Out, { prompt: 'kiln?', maxTokens: 50 }, with3({ 'claude-haiku-5-5': () => says('not json') })),
+    null,
+  );
+  await assert.rejects(
+    ask(
+      'large',
+      Out,
+      { prompt: 'kiln?', maxTokens: 50 },
+      with3({ 'claude-sonnet-5-5': refuses, 'grok-4.7': refuses, 'gemini-3.8-flash': refuses, 'gpt-5.4': refuses }),
+    ),
+    /usage limits/,
+  );
+  await assert.rejects(
+    ask('small', Out, { prompt: 'kiln?', maxTokens: 50 }, () => null),
+    /no provider/,
+  );
+});

@@ -1,0 +1,73 @@
+#!/bin/bash
+# Opens this customer's data disk, at every boot, with two shares the operator never holds:
+#   A: AWS KMS releases it only to an instance whose measured image matches the key policy (PCR4/PCR12),
+#      sealed to a key that exists only in this boot's memory.
+#   B: the customer's Mac sends it only after checking this instance's attestation against a published release.
+# The image has no SSH, SSM or user data, so nothing else runs here to read either share.
+set -euo pipefail
+trap 'echo "dojo-unseal: failed at line $LINENO"' ERR
+say() { echo "dojo-unseal: $*"; }
+T=$(curl -fsS -X PUT -H 'X-aws-ec2-metadata-token-ttl-seconds: 300' http://169.254.169.254/latest/api/token)
+imds() { curl -fsS -H "X-aws-ec2-metadata-token: $T" "http://169.254.169.254/latest/meta-data/$1"; }
+# Everything from the metadata service up front: its token expires while the Mac is being asked.
+C=$(imds tags/instance/dojo-customer) B=$(imds tags/instance/dojo-bucket) K=$(imds tags/instance/dojo-kms-key)
+DOMAIN=$(imds tags/instance/dojo-domain)
+# The operator sets the tags, so each must be exactly the shape it names before it goes anywhere: a newline or `=` in
+# one would add settings to the service's environment below.
+valid() { [[ $2 =~ $3 ]] || { say "the $1 tag is not a valid value; staying locked"; exit 1; }; }
+valid customer "$C" '^[a-z][a-z0-9-]{1,22}[a-z0-9]$'
+valid bucket "$B" '^dojo-hosted-[0-9]{12}$'
+valid kms-key "$K" '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
+valid domain "$DOMAIN" "^$C\\.dojo(\\.[a-z0-9-]{1,63}){1,4}\$"
+IID=$(imds instance-id) && export AWS_REGION=$(imds placement/region)
+BOOT=$(cat /proc/sys/kernel/random/boot_id) # a reboot keeps the instance id; each boot asks afresh, with its own key
+P="customers/$C" W=/run/dojo-unseal
+mkdir -m 700 -p $W && cd $W
+openssl genrsa -out key.pem 2048 2>/dev/null && openssl rsa -in key.pem -pubout -outform DER -out pub.der 2>/dev/null
+for i in 1 2 3 4 5; do nitro-tpm-attest --public-key pub.der > att.cbor && break; sleep 1; done
+say "attested; asking KMS for share A"
+RECIPIENT="KeyEncryptionAlgorithm=RSAES_OAEP_SHA_256,AttestationDocument=$(base64 -w0 att.cbor)"
+
+# Share A. First boot asks KMS for it: the plaintext comes back only sealed to this boot's key.
+if aws s3 cp --quiet "s3://$B/$P/share-a.enc" share-a.enc; then
+  aws kms decrypt --key-id "$K" --ciphertext-blob fileb://share-a.enc --recipient "$RECIPIENT" \
+    --query CiphertextForRecipient --output text | base64 -d > a.cms
+else
+  aws kms generate-data-key --key-id "$K" --key-spec AES_256 --recipient "$RECIPIENT" > gen.json
+  python3 -c 'import json,sys,base64; j=json.load(open("gen.json")); open("share-a.enc","wb").write(base64.b64decode(j["CiphertextBlob"])); open("a.cms","wb").write(base64.b64decode(j["CiphertextForRecipient"]))'
+  aws s3 cp --quiet share-a.enc "s3://$B/$P/share-a.enc"
+fi
+openssl cms -decrypt -inform DER -in a.cms -inkey key.pem -binary -out share-a
+
+say "share A open; asking the customer's Mac for share B"
+# Share B: ask the customer's Mac and wait for its answer, however long the Mac is away. Until then the disk stays
+# closed and nothing serves.
+aws s3 cp --quiet att.cbor "s3://$B/$P/unlock/$IID-$BOOT.cbor"
+until aws s3 cp --quiet "s3://$B/$P/unlock/$IID-$BOOT.answer" b.enc 2>/dev/null; do sleep 15; done
+openssl pkeyutl -decrypt -inkey key.pem -pkeyopt rsa_padding_mode:oaep -pkeyopt rsa_oaep_md:sha256 -in b.enc -out share-b
+
+say "share B received; opening the disk"
+# The disk: the first data volume that is not the root disk; formatted on first boot only.
+# A new server may get its disk only after it booted.
+ROOT=$(lsblk -no PKNAME "$(findmnt -no SOURCE /boot/efi)")
+until DEV=$(lsblk -dnpo NAME,TYPE | awk '$2=="disk"{print $1}' | grep -v "$ROOT" | head -1); do sleep 5; done
+cat share-a share-b | sha256sum | cut -c1-64 | tr -d '\n' > disk.key
+cryptsetup isLuks "$DEV" || { say "a new disk: formatting it" && cryptsetup luksFormat --batch-mode --key-file disk.key "$DEV" && NEW=1; }
+# Without the kernel keyring the key stays in the mapping alone, so dojo-grow can resize it online with no key.
+cryptsetup open --disable-keyring --key-file disk.key "$DEV" dojo-data
+[ -z "${NEW:-}" ] || mkfs.xfs -q /dev/mapper/dojo-data
+mkdir -p /var/lib/dojo && mount /dev/mapper/dojo-data /var/lib/dojo
+mkdir -p /var/lib/dojo/home /var/lib/dojo/caddy && chown dojo:dojo /var/lib/dojo /var/lib/dojo/home
+
+# The service's environment, in memory only: its share seals the offsite copy (src/archive/seal.ts).
+umask 077
+printf 'DOJO_SHARE_B=%s\nDOJO_S3_BUCKET=%s\nDOJO_S3_PREFIX=%s/\nAWS_REGION=%s\nDOJO_PUBLIC_URL=https://%s\n' \
+  "$(cat share-b)" "$B" "$P" "$AWS_REGION" "$DOMAIN" > /run/dojo.env
+printf 'DOMAIN=%s\n' "$DOMAIN" > /run/dojo-caddy.env
+# This boot's key stays in memory for dojo-pin, which signs the TLS key it serves with for the Mac to pin.
+mkdir -m 700 -p /run/dojo-boot && mv key.pem /run/dojo-boot/key.pem
+printf 'DOMAIN=%s\nASK=s3://%s/%s/unlock/%s-%s\nAWS_REGION=%s\n' "$DOMAIN" "$B" "$P" "$IID" "$BOOT" "$AWS_REGION" > /run/dojo-boot/env
+cd / && rm -rf $W
+say "disk open"
+# After a retry (Restart=on-failure) the services that waited on this one gave up; start them again.
+systemctl --no-block start dojo.service dojo-caddy.service dojo-pin.service

@@ -1,0 +1,431 @@
+name: hosted
+# Hosted dojo (infra/hosted), never touching the live server. Customers join on their own (docs/hosted.md): the owner
+# only runs onboard; the join service dispatches apply when an invited customer claims a name.
+#   onboard invite a customer: their email and GitHub handle (inputs), through the join service (join/index.mjs,
+#           invite): kept in the hosted bucket, never in the repo; the handle becomes a read collaborator here, so their
+#           agent can clone the repo and run infra/hosted/join.sh. A paid sign-up is invited the same way, on its own.
+#   signups what the join service reads from Stripe (read-only): checkout sessions, paid sign-ups, how many it would invite
+#   dispatch the join service starts this workflow's list action with its own token: proof it can start apply and leave
+#   resize  one customer's server to a size (input size: an m7g type, or a disk in GB); the join service dispatches this
+#           on the evidence of their health (infra/hosted/resize.sh)
+#   image   build the attested image from main and print its release line for infra/hosted/releases.json
+#   apply   bring every customer in the bucket's customers.json up on the newest release (and the join service); a
+#           running server moves onto it and keeps its data disk
+#   leave   a customer leaves and nothing of theirs is kept: disk, server, address, every version of everything in their
+#           place in the bucket, their invitation, claim and parameters; their key is scheduled for deletion (leave.sh)
+#   trial   the whole journey with a fictional customer: invite, claim through the join service, the server made by the
+#           apply it dispatches, the Mac's keys from the service, unlock, HTTPS, telemetry, a disk grown online, a larger
+#           size with the Mac answering, a reboot that it unlocks again, the privacy proof, and leaving
+#   mac     act once as a test customer's Mac (its share and token kept in Parameter Store, which a real customer's
+#           never are): push a sealed fictional transcript, answer the unlock, check HTTPS and a search
+#   reboot  restart a customer's server, then show it waiting, locked, for their Mac
+#   rebuild a new server for a customer (and a new disk when theirs was lost, filled again from the sealed copy)
+#   drop    delete a customer's data disk for good: a customer who left, or a test of a lost disk
+#   console the customer server's boot console (what dojo-unseal reports; it never prints a share)
+#   proof   with this admin role, try to read a customer's data (infra/hosted/proof.sh); every attempt must fail
+#   names   the Parameter Store names under /dojo/ (never a value), to see which keys are there
+#   list    what hosted holds in AWS, read-only: customers and invitations by kind, every server and loose disk, so a
+#           stopped trial or build leaves nothing running unseen (ids classed, never printed)
+# Customers can read this repo's run logs, so no customer id, email or handle may appear in them: the inputs are read
+# from the event inside the first step that needs them and masked there, never put in a step's env or script text,
+# which the log prints before any mask exists. A run the join service starts carries its job (join/jobs.mjs), marked
+# started and finished in the bucket so a run GitHub dropped is started again, and its lane: what changes Terraform's
+# customers (apply, leave, rebuild, drop, image) waits its turn in one lane, so a leave never deletes a disk an apply is
+# attaching; a resize waits in its customer's own (unnamed: a hash); none cancels another.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [onboard, signups, dispatch, image, apply, resize, leave, trial, mac, reboot, rebuild, drop, console, proof, names, list]
+      customer:
+        default: c-test1
+      email:
+        default: ''
+      github:
+        default: ''
+      size:
+        default: ''
+      job:
+        default: ''
+      lane:
+        default: ''
+# A trial waits for the apply the join service dispatches, so it runs beside the other actions, not before them.
+concurrency:
+  group: hosted-${{ inputs.lane || (contains('apply leave rebuild drop image', inputs.action) && 'terraform' || inputs.action) }}
+  cancel-in-progress: false
+jobs:
+  hosted:
+    runs-on: ubuntu-latest
+    environment: ship
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      TF: terraform -chdir=infra/hosted
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: the code customers run, the stable release line (SPEC.md, Layers)
+        run: |
+          git fetch -q origin stable 2> /dev/null && git checkout -q FETCH_HEAD || echo "no stable branch yet, so main"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 25
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_wrapper: false
+      - name: the Terraform role sits beside the deploy role
+        id: role
+        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        env:
+          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: terraform's inputs
+        run: |
+          input() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
+          C=$(input customer) EMAIL=$(input email) HANDLE=$(input github) SIZE=$(input size) JOB=$(input job)
+          for v in "$C" "$EMAIL" "$HANDLE" "${HANDLE,,}"; do [ -z "$v" ] || echo "::add-mask::$v"; done
+          { echo "C=$C"; echo "EMAIL=$EMAIL"; echo "HANDLE=$HANDLE"; echo "SIZE=$SIZE"; echo "JOB=$JOB"; } >> "$GITHUB_ENV"
+          p() { aws ssm get-parameter --name "/dojo/secret/$1" --with-decryption --query Parameter.Value --output text; }
+          T=$(p Cloudflare_API_token) && echo "::add-mask::$T"
+          D=$(p Dojo_domain) && echo "::add-mask::$D" && echo "::add-mask::${D#*.}"
+          E=$(p Dojo_Google_accounts | cut -d, -f1 | tr -d ' ') && echo "::add-mask::$E" # the owner's address, for cost alerts
+          { echo "CLOUDFLARE_API_TOKEN=$T"; echo "TF_VAR_cloudflare_zone_id=$(p Cloudflare_zone_ID)"; echo "TF_VAR_zone=${D#*.}"; echo "TF_VAR_alert_email=$E"; echo "TF_VAR_repo=$GITHUB_REPOSITORY"; echo "TF_VAR_customer_repo=$(infra/hosted/operator.sh repo)"; echo "TF_VAR_alert_usd=$(infra/hosted/operator.sh alert_usd_month)"; } >> "$GITHUB_ENV"
+          export TF_CLI_ARGS_init="-backend-config=bucket=$(p Terraform_state_bucket)" # the install's own state bucket
+          echo "TF_CLI_ARGS_init=$TF_CLI_ARGS_init" >> "$GITHUB_ENV"
+          # The customer list lives in the bucket (never the repo); every id in it is masked from here on.
+          B=dojo-hosted-$(aws sts get-caller-identity --query Account --output text) && echo "B=$B" >> "$GITHUB_ENV"
+          job() { aws s3 cp --quiet "s3://$B/jobs/$JOB.json" - | jq -c ". + $1" | aws s3 cp --quiet - "s3://$B/jobs/$JOB.json"; }
+          aws s3api head-object --bucket "$B" --key customers.json > /dev/null 2>&1 \
+            || echo '[]' | aws s3 cp - "s3://$B/customers.json" --content-type application/json
+          for id in $(aws s3 cp "s3://$B/customers.json" - | jq -r '.[].id'); do echo "::add-mask::$id"; done
+          $TF init -input=false
+          [ -z "$JOB" ] || job "{started: \"$(date -u +%FT%TZ)\", run: $GITHUB_RUN_ID}"
+          # A customer's server and disk, by id, for the actions below.
+          echo "I=$($TF output -json customers 2>/dev/null | jq -r --arg c "$C" '.[$c].instance // empty')" >> "$GITHUB_ENV"
+      - name: invite a customer
+        if: inputs.action == 'onboard'
+        run: |
+          jq -n '{invite: {email: env.EMAIL, github: env.HANDLE}}' > "$RUNNER_TEMP/in.json"
+          aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload "file://$RUNNER_TEMP/in.json" "$RUNNER_TEMP/out.json" > /dev/null
+          jq -r '.invited // .error' "$RUNNER_TEMP/out.json" && ! jq -e .error "$RUNNER_TEMP/out.json" > /dev/null
+      - name: the join service starts this workflow (list)
+        if: inputs.action == 'dispatch'
+        run: |
+          aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload '{"dispatch":true}' "$RUNNER_TEMP/out.json" > /dev/null
+          echo "join service: $(cat "$RUNNER_TEMP/out.json")" && jq -e .dispatched "$RUNNER_TEMP/out.json" > /dev/null
+      - name: what Stripe holds (read-only)
+        if: inputs.action == 'signups'
+        run: |
+          aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload '{"signups":true}' "$RUNNER_TEMP/out.json" > /dev/null
+          echo "Stripe, read with the restricted key: $(cat "$RUNNER_TEMP/out.json")"
+      - name: resize a customer's server
+        if: inputs.action == 'resize'
+        run: infra/hosted/resize.sh "$C" "$SIZE"
+      - name: a customer leaves, and nothing of theirs is kept
+        if: inputs.action == 'leave'
+        run: infra/hosted/leave.sh "$C"
+      - name: apply
+        if: inputs.action == 'image' || inputs.action == 'apply'
+        run: |
+          $TF apply -input=false -auto-approve -lock-timeout=60m # a leave may hold the state's lock meanwhile
+          $TF output -json customers | jq -c 'map_values({instance, disk})' # the same disk across releases
+      - name: build the image on a throwaway builder
+        if: inputs.action == 'image'
+        run: |
+          COMMIT=$(git rev-parse HEAD) SHA=$(git rev-parse --short=12 HEAD) && B=$($TF output -raw bucket) && D=${{ vars.DOJO_DEPLOY_BUCKET }}
+          git archive --format=tar.gz HEAD | aws s3 cp --only-show-errors - "s3://$D/releases/$SHA.tgz"
+          URL=$(aws s3 presign "s3://$D/releases/$SHA.tgz" --expires-in 7200)
+          AMI=$(aws ec2 describe-images --owners amazon --filters "Name=name,Values=$(jq -r .builder_image infra/hosted/image/inputs.json)" --query 'Images[0].ImageId' --output text) # pinned by name: its Amazon Linux release fixes every package
+          I=$(aws ec2 run-instances --image-id "$AMI" --instance-type r7g.xlarge --iam-instance-profile Name=dojo-hosted-builder \
+            --block-device-mappings 'DeviceName=/dev/xvda,Ebs={VolumeSize=40,VolumeType=gp3}' --instance-initiated-shutdown-behavior terminate \
+            --metadata-options HttpTokens=required --tag-specifications 'ResourceType=instance,Tags=[{Key=Name,Value=dojo-hosted-builder}]' \
+            --query 'Instances[0].InstanceId' --output text)
+          echo "BUILDER=$I" >> "$GITHUB_ENV"
+          for i in $(seq 1 30); do [ "$(aws ssm describe-instance-information --filters Key=InstanceIds,Values=$I --query 'length(InstanceInformationList)')" = 1 ] && break; sleep 20; done
+          TREE=$(git rev-parse 'HEAD^{tree}') # the build refuses files that do not hash to it
+          CID=$(infra/hosted/run-long.sh start "$I" "shutdown -h +110; curl -fsS '$URL' | tar -xzO infra/hosted/image/build.sh > /root/build.sh && bash /root/build.sh '$COMMIT' '$URL' '$B' '$TREE'")
+          { echo "CID=$CID"; echo "SHA=$SHA"; echo "BUCKET=$B"; } >> "$GITHUB_ENV"
+          infra/hosted/run-long.sh wait "$I" "$CID" 45 || [ $? = 2 ]
+      - name: fresh credentials for the rest of the build
+        if: inputs.action == 'image'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: the rest of the build, and its release line
+        if: inputs.action == 'image'
+        run: |
+          infra/hosted/run-long.sh wait "$BUILDER" "$CID" 50
+          echo "release line for infra/hosted/releases.json:" && aws s3 cp "s3://$BUCKET/images/$SHA.json" -
+      - name: fresh credentials (the role's sessions last an hour)
+        if: always()
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: end the builder
+        if: always() && env.BUILDER
+        run: aws ec2 terminate-instances --instance-ids "$BUILDER" > /dev/null
+      - name: a fictional customer joins on their own
+        if: inputs.action == 'trial'
+        run: |
+          N=t$(date +%m%d%H%M) G=dojo-trial-$GITHUB_RUN_ID K=$(openssl rand -hex 32) J=$($TF output -raw join_url)
+          # The fictional customer is masked as a real one is, so the run's log shows neither.
+          for v in "$K" "$N" "$G"; do echo "::add-mask::$v"; done
+          { echo "C=$N"; echo "G=$G"; echo "JOIN=$J"; echo "CLAIM=$K"; } >> "$GITHUB_ENV"
+          join() { aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload "$1" "$RUNNER_TEMP/out.json" > /dev/null; cat "$RUNNER_TEMP/out.json"; }
+          J0=$(aws s3 ls "s3://$B/telemetry/join/" | wc -l)
+          # A malformed request is refused on sight, before GitHub or the bucket is asked anything.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d '{"github_token":"made-up","name":"x","claim":"y"}')
+          [ "$code" = 400 ] && echo "a malformed claim: refused on sight (HTTP $code)"
+          # Identity is GitHub's word: a token GitHub does not know is refused, and so is a handle nobody invited.
+          code=$(jq -n --arg n "$N" --arg k "$K" --arg t "gho_$(openssl rand -hex 18)" '{github_token: $t, name: $n, claim: $k}' \
+            | curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d @-)
+          [ "$code" = 401 ] && echo "a token GitHub does not know: refused (HTTP $code)"
+          [ "$(aws s3 ls "s3://$B/telemetry/join/" | wc -l)" = "$J0" ] && echo "the refusals wrote nothing to the bucket"
+          join "{\"trial\":{\"github\":\"$G-uninvited\",\"name\":\"$N\",\"claim\":\"$K\"}}" | grep -o 'no invitation' | sed 's/^/an uninvited handle: /'
+          jq -n --arg g "$G" '{email: "trial@example.com", github: $g, invited_at: (now | todate)}' \
+            | aws s3 cp - "s3://$B/invites/$G.json" --content-type application/json
+          join "{\"trial\":{\"github\":\"$G\",\"name\":\"$N\",\"claim\":\"$K\"}}" | jq -e --arg n "$N" '.id == $n' > /dev/null
+          sleep 5 # the service's own account of the dispatch, as the owner reads it
+          P=$(aws s3 ls "s3://$B/customers/$N/telemetry/" | awk '{print $4}' | while read -r k; do aws s3 cp --quiet "s3://$B/customers/$N/telemetry/$k" -; done | jq -r 'select(.step == "provision") | "\(.status) \(.error // "")"')
+          echo "claimed; the join service's dispatch of apply: $P"
+          # Without the dispatch token (an owner step), the trial applies here so the rest of the journey is still tested.
+          if [[ $P == failed* ]]; then echo "NOT self-serve this run: applying from the trial"; $TF apply -input=false -auto-approve > /dev/null; fi
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$(openssl rand -hex 32)\"}")
+          [ "$code" = 403 ] && echo "keys for a wrong claim secret: refused (HTTP $code)"
+          for i in $(seq 1 90); do
+            R=$(curl -sS -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$K\"}")
+            if jq -e .key_id <<< "$R" > /dev/null; then
+              KID=$(jq -r .key_id <<< "$R") KSEC=$(jq -r .key_secret <<< "$R") && echo "::add-mask::$KSEC"
+              { echo "MAC_KEY_ID=$KID"; echo "MAC_KEY_SECRET=$KSEC"; } >> "$GITHUB_ENV"
+              sleep 20 # a new IAM key takes seconds to reach every S3 endpoint
+              echo "the Mac's S3 keys came from the join service (Google sign-in app: $(jq -r 'if .google.id then "included" else "not set yet" end' <<< "$R"))"
+              exit 0
+            fi
+            sleep 20
+          done; exit 1
+      - name: fresh credentials for the Mac's part
+        if: inputs.action == 'trial'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: the test customer's Mac answers its server
+        if: inputs.action == 'mac' || inputs.action == 'trial'
+        run: |
+          H=$(mktemp -d) && export DOJO_HOME=$H
+          kept() { # a test value made once and kept in Parameter Store; a real customer's stays on their Mac
+            local n="/dojo/hosted/$C/test-$1"
+            aws ssm get-parameter --name "$n" > /dev/null 2>&1 || aws ssm put-parameter --name "$n" --type SecureString --value "$(openssl rand -hex 32)" > /dev/null
+            aws ssm get-parameter --name "$n" --with-decryption --query Parameter.Value --output text
+          }
+          # A trial's Mac uses the keys the join service gave it; the mac action acts with this admin role.
+          if [ -n "${MAC_KEY_ID:-}" ]; then S=$(openssl rand -hex 32) T=$(openssl rand -hex 32); else S=$(kept share) && T=$(kept token); fi
+          echo "::add-mask::$S" && echo "::add-mask::$T"
+          D=$C.dojo.$TF_VAR_zone # as the server's tag names it; Terraform's output waits for its apply to end
+          printf '{"s3":{"bucket":"%s","prefix":"customers/%s/","region":"us-east-1"},"url":"https://%s"}' "$B" "$C" "$D" > "$H/config.json"
+          jq -n --arg s "$S" --arg k "${MAC_KEY_ID:-}" --arg x "${MAC_KEY_SECRET:-}" \
+            '{DOJO_SHARE_B: $s} + if $k == "" then {} else {DOJO_AWS_ACCESS_KEY_ID: $k, DOJO_AWS_SECRET_ACCESS_KEY: $x} end' > "$H/secrets.json"
+          npm ci --silent
+          if ! aws s3 ls "s3://$B/customers/$C/segments/" | grep -q .; then
+            C2=$H/mac/.claude/projects/-work-aquarium && mkdir -p "$C2" && node -e 'const l = (type, text, uuid) => JSON.stringify({ type, sessionId: "0b5e6f1a-1c2d-4e3f-8a9b-0c1d2e3f4a5b", uuid,
+              timestamp: "2026-11-01T10:00:00Z", cwd: "/work/aquarium", message: { role: type, content: type === "user" ? text : [{ type: "text", text }] } });
+              console.log(l("user", "Remember: the lobby aquarium holds seven axolotls named after jazz drummers.", "u1"));
+              console.log(l("assistant", "Noted: seven axolotls, named after jazz drummers.", "a1"))' > "$C2/0b5e6f1a-1c2d-4e3f-8a9b-0c1d2e3f4a5b.jsonl"
+            HOME=$H/mac node src/cli.ts collect && node src/cli.ts push # as a Mac captures it
+          fi
+          printf '%s' "$T" | node src/cli.ts key token
+          node src/cli.ts telemetry install finished
+          for i in $(seq 1 40); do
+            node -e 'import("./src/hosted/unlock.ts").then((m) => m.answerUnlocks(console.log))' | tee -a "$H/log"
+            grep -q 'unlocked\|refused' "$H/log" && break; sleep 30
+          done
+          grep -q unlocked "$H/log"
+          for i in $(seq 1 30); do curl -fsS "https://$D/health" && echo " <- $C serves over HTTPS" && break; sleep 20; done
+          # The server reports the TLS key it serves with, signed by the key in its attested request; the Mac pins it.
+          for i in $(seq 1 20); do
+            node -e 'import("./src/hosted/unlock.ts").then((m) => m.answerUnlocks(console.log))'
+            jq -e '.known[0]' "$H/pins.json" > /dev/null 2>&1 && break; sleep 15
+          done
+          key() { openssl x509 -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | cut -c1-64; }
+          SERVED=$(openssl s_client -connect "$D:443" -servername "$D" < /dev/null 2> /dev/null | key)
+          jq -e --arg k "$SERVED" '.known == [$k]' "$H/pins.json" > /dev/null && echo "pinned: the key the attested server reported is the one it serves with"
+          PIN=sha256//$(echo "$SERVED" | xxd -r -p | base64)
+          ! curl -sS -o /dev/null --pinnedpubkey "sha256//$(openssl rand -base64 32)" "https://$D/health" 2> /dev/null \
+            && echo "a server with another key is refused before the token is sent"
+          node -e 'import("./src/hosted/pin.ts").then(async (m) => console.log(await m.watchCerts(process.env.DOJO_HOME, null)))' \
+            | sed 's/^/certificate transparency, first look: /'
+          # A search for the fictional transcript, through MCP over HTTPS pinned, with the Mac's token; only the hit count is shown.
+          Q='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"search","arguments":{"query":"axolotls"}}}'
+          for i in $(seq 1 40); do
+            N=$(curl -sS --pinnedpubkey "$PIN" -H "authorization: Bearer $T" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+              -d "$Q" "https://$D/mcp" | grep -o 'session=' | wc -l)
+            [ "$N" -gt 0 ] && echo "search hits for the fictional transcript: $N" && break; sleep 30
+          done
+          [ "$N" -gt 0 ]
+          # Every request from the Mac goes through the pinned client: the identity mirror lands in dojo's block only.
+          mkdir "$H/user" && printf 'Their own notes.\n' > "$H/user/AGENTS.md" && printf '%s' "$T" > "$H/token" && cp "$H/pins.json" "$H/pins.real"
+          mirror() { HOME=$H/user node -e 'import("./src/persona/style.ts").then(async (m) => console.log(await m.mirrorIdentity(process.env.DOJO_HOME)))' 2>&1; }
+          mirror && grep -q '^Their own notes' "$H/user/AGENTS.md" && grep -q '/dojo identity' "$H/user/AGENTS.md" && echo "identity mirrored over the pinned client, beside the user's own text"
+          jq --arg k "$(openssl rand -hex 32)" '.known = [$k]' "$H/pins.real" > "$H/pins.json"
+          mirror | grep -q 'is not your dojo server' && echo "the mirror refuses a server whose key was never reported"
+          jq '.known = []' "$H/pins.real" > "$H/pins.json"
+          mirror | grep -q 'not pinned yet' && echo "and sends nothing before the first pin"
+          cp "$H/pins.real" "$H/pins.json"
+          # What the customer can see was sent (dojo telemetry); the server reports its setup step on its own.
+          for i in $(seq 1 10); do node src/cli.ts telemetry > "$H/sent"; grep -q '"from":"server"' "$H/sent" && break; sleep 30; done
+          cat "$H/sent" && grep -q '"from":"server"' "$H/sent"
+          echo "MACHOME=$H" >> "$GITHUB_ENV"
+      - name: the Mac stays on, answering as a customer's does
+        if: inputs.action == 'trial'
+        run: |
+          # As src/serve.ts on a Mac: unlock requests answered every minute; that it is answering, every five.
+          cat > "$MACHOME/mac.sh" << 'SH'
+          for i in $(seq 0 1000); do
+            node -e 'import("./src/hosted/unlock.ts").then((m) => m.answerUnlocks(console.log, process.argv[1] === "0"))' $((i % 5))
+            sleep 60
+          done
+          SH
+          DOJO_HOME=$MACHOME nohup bash "$MACHOME/mac.sh" > "$MACHOME/answering.log" 2>&1 &
+      - name: fresh credentials for the resize
+        if: inputs.action == 'trial'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: its disk grows online, then it moves to a larger size while the Mac answers
+        if: inputs.action == 'trial'
+        run: |
+          infra/hosted/resize.sh "$C" 60
+          infra/hosted/resize.sh "$C" m7g.large
+          echo "what their agent tells them comes from: $(aws s3 cp --quiet "s3://$B/customers/$C/telemetry/resize.json" - | jq -c '{status, type_to, up}')"
+      - name: a reboot, then the Mac unlocks it again
+        if: inputs.action == 'trial'
+        run: |
+          D=$($TF output -json customers | jq -r --arg c "$C" '.[$c].domain')
+          I=$(aws ec2 describe-instances --filters "Name=tag:dojo-customer,Values=$C" Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)
+          SEEN=$(jq '.seen | length' "$MACHOME/pins.json")
+          aws ec2 reboot-instances --instance-ids "$I" && S0=$SECONDS
+          for _ in $(seq 1 60); do curl -fsS -m 5 -o /dev/null "https://$D/health" || break; sleep 5; done
+          echo "locked $((SECONDS - S0))s after the reboot: nothing serves until its Mac answers"
+          until curl -fsS -m 5 -o /dev/null "https://$D/health"; do [ $((SECONDS - S0)) -lt 900 ] || exit 1; sleep 5; done
+          echo "serving again $((SECONDS - S0))s after the reboot: the Mac answered the new boot's request"
+          for _ in $(seq 1 20); do [ "$(jq '.seen | length' "$MACHOME/pins.json")" -gt "$SEEN" ] && break; sleep 15; done
+          echo "TLS key reports taken: $(jq '.seen | length' "$MACHOME/pins.json"); keys reported across boots and sizes: $(jq '.known | length' "$MACHOME/pins.json") (one: the key is kept)"
+      - name: what the owner sees of it (telemetry)
+        if: inputs.action == 'trial'
+        run: |
+          T=customers/$C/telemetry
+          aws s3 ls "s3://$B/$T/" | awk '{print $4}' | while read -r k; do aws s3 cp --quiet "s3://$B/$T/$k" -; echo; done > "$RUNNER_TEMP/t.jsonl"
+          echo "events by source, step and status: $(jq -sc 'group_by("\(.from) \(.step) \(.status)") | map({"\(.[0].from) \(.[0].step) \(.[0].status)": length}) | add' "$RUNNER_TEMP/t.jsonl")"
+          jq -c 'select(.step == "health") | {version, memory, cpu, disk, db_bytes}' "$RUNNER_TEMP/t.jsonl" | tail -1
+          jq -c 'select(.step == "resize" and .status == "finished") | del(.at)' "$RUNNER_TEMP/t.jsonl"
+          jq -c 'select(.step == "disk") | del(.at)' "$RUNNER_TEMP/t.jsonl"
+      - name: reboot, then the server waits locked for the Mac
+        if: inputs.action == 'reboot'
+        run: |
+          aws ec2 reboot-instances --instance-ids "$I" && sleep 240
+          aws ec2 get-console-output --instance-id "$I" --latest --query Output --output text | grep dojo-unseal | tail -4
+          D=$($TF output -json customers | jq -r --arg c "$C" '.[$c].domain')
+          ! curl -fsS -m 10 "https://$D/health" && echo "locked: nothing serves until the Mac answers"
+      - name: a new server (and a new disk when the old one is gone)
+        if: inputs.action == 'rebuild'
+        run: $TF apply -input=false -auto-approve -replace="module.customer[\"$C\"].aws_instance.server"
+      - name: drop a customer's data disk
+        if: inputs.action == 'drop'
+        run: |
+          for v in $(aws ec2 describe-volumes --filters "Name=tag:dojo-customer,Values=$C" --query 'Volumes[].VolumeId' --output text); do
+            aws ec2 detach-volume --volume-id "$v" --force > /dev/null 2>&1 || true # already detached: nothing to do
+            aws ec2 wait volume-available --volume-ids "$v" && aws ec2 delete-volume --volume-id "$v" && echo "deleted $C's disk $v"
+          done
+      - name: boot console
+        if: inputs.action == 'console'
+        run: aws ec2 get-console-output --instance-id "$I" --latest --query Output --output text | tail -120
+      - name: privacy proof
+        if: inputs.action == 'proof' || inputs.action == 'trial'
+        run: infra/hosted/proof.sh "$C"
+      - name: fresh credentials for the payment stop
+        if: inputs.action == 'trial'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: stopped for payment, it stays stopped through an apply and a resize
+        if: inputs.action == 'trial'
+        run: |
+          . infra/hosted/customers.sh
+          state() { aws ec2 describe-instances --filters "Name=tag:dojo-customer,Values=$C" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'Reservations[0].Instances[0].State.Name' --output text; }
+          edit_customers --arg c "$C" 'map(if .id == $c then . + {suspended: (now | todate)} else . end)'
+          $TF apply -input=false -auto-approve -lock-timeout=30m > /dev/null
+          echo "marked stopped for payment, then applied: $(state)" && [ "$(state)" = stopped ]
+          ! infra/hosted/resize.sh "$C" 70 && echo "a resize refuses it"
+          $TF apply -input=false -auto-approve > /dev/null && echo "applied again: $(state)" && [ "$(state)" = stopped ]
+      - name: fresh credentials for the teardown
+        if: always() && inputs.action == 'trial'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: the fictional customer leaves, and nothing of the trial stays
+        if: always() && inputs.action == 'trial' && env.G
+        run: |
+          pkill -f "$MACHOME/mac.sh" || true # a trial that stopped early never started it
+          # The dispatched apply may still be making the server: wait for its state lock first.
+          $TF plan -input=false -lock-timeout=30m > /dev/null
+          K=$($TF output -json customers | jq -r --arg c "$C" '.[$c].kms_key // empty')
+          left() { aws s3api list-object-versions --bucket "$B" --prefix "customers/$C/" --output json | jq '[.Versions[]?, .DeleteMarkers[]?] | length'; }
+          # The customer asks to leave from their Mac (about "dojo:leaving"); the join service dispatches the deletion.
+          R=$(jq -n --arg id "$C" --arg c "${CLAIM:-}" '{id: $id, claim: $c}' | curl -sS -X POST "${JOIN}leave" -d @-)
+          if jq -e .leaving <<< "$R" > /dev/null; then
+            echo "asked to leave: the join service started the deletion"
+            for i in $(seq 1 90); do [ "$(left)" = 0 ] && ! aws s3 cp "s3://$B/customers.json" - | grep -q "\"$C\"" && break; sleep 30; done
+          else
+            echo "the join service could not start it ($(jq -r .error <<< "$R")): deleting from the trial"
+            infra/hosted/leave.sh "$C"
+          fi
+          aws s3 rm --quiet "s3://$B/invites/$G.json" # unclaimed if the trial stopped early; a claimed one is gone already
+          echo "objects left in their place in the bucket, every version counted: $(left)"
+          [ -z "$K" ] || echo "their key: $(aws kms describe-key --key-id "$K" --query KeyMetadata.KeyState --output text)"
+          for f in join watch; do # the service's own logs never name who
+            n=$(aws logs filter-log-events --log-group-name "/aws/lambda/dojo-hosted-$f" --start-time $(($(date +%s) - 10800))000 --filter-pattern "\"$G\"" --query 'length(events)' --output text 2> /dev/null || echo 0)
+            echo "dojo-hosted-$f log lines naming the trial's handle: $n"
+          done
+          [ "$(left)" = 0 ]
+      - name: parameter names
+        if: inputs.action == 'names'
+        run: aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/dojo/ --query 'Parameters[].Name' --output text | tr '\t' '\n'
+      - name: what hosted holds
+        if: inputs.action == 'list'
+        run: |
+          kind='if . == "" then "-" elif test("^(c-test|t[0-9])") then "test customer" else "customer" end'
+          echo "customers: $(aws s3 cp "s3://$B/customers.json" - | jq -c "[.[].id | $kind]")"
+          echo "invitations: $(aws s3 ls "s3://$B/invites/" | wc -l), from trials: $(aws s3 ls "s3://$B/invites/" | grep -c dojo-trial- || true)"
+          tags='((.Tags // []) | map({(.Key): .Value}) | add // {})'
+          aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running,stopping,stopped | jq -r ".Reservations[].Instances[] | $tags as \$t
+            | [.InstanceId, .InstanceType, .State.Name, .LaunchTime, (\$t.Name // \"\" | if test(\"builder\") then \"builder\" elif test(\"^dojo(-server)?$\") then \"owner server\" else \"server\" end), (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"
+          aws ec2 describe-volumes --filters Name=status,Values=available | jq -r ".Volumes[] | $tags as \$t | [\"loose disk\", .VolumeId, .Size, .CreateTime, (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"
+          echo "customer resources in Terraform's state (server, disk, address, DNS, key, Mac user...): $($TF state list | grep -c '^module.customer' || true)"
+          echo "claims: $(aws s3 ls "s3://$B/claims/" | wc -l), customer places in the bucket: $(aws s3 ls "s3://$B/customers/" | wc -l)"
+          echo "builder image: pinned $(jq -r .builder_image infra/hosted/image/inputs.json), newest Amazon Linux 2023 $(aws ec2 describe-images --image-ids "$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 --query Parameter.Value --output text)" --query 'Images[0].Name' --output text)"
+          echo "jobs of the join service, by result: $(aws s3 ls "s3://$B/jobs/" | awk '{print $4}' | while read -r k; do aws s3 cp --quiet "s3://$B/jobs/$k" - | jq -r '.result // (if .started then "running" else "waiting" end)'; done | sort | uniq -c | xargs)"
+          K=$(aws resourcegroupstaggingapi get-resources --tag-filters Key=dojo-customer --resource-type-filters kms:key --query 'ResourceTagMappingList[].ResourceARN' --output text)
+          echo "customer keys by state: $(for k in $K; do aws kms describe-key --key-id "$k" --query KeyMetadata.KeyState --output text; done | sort | uniq -c | xargs)"
+      - name: fresh credentials for the job's record
+        if: always() && env.JOB
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: the job's end, which the join service follows
+        if: always() && env.JOB
+        run: |
+          aws s3 cp --quiet "s3://$B/jobs/$JOB.json" - | jq -c --arg r "${{ job.status }}" '. + {result: $r, finished: (now | todate)}' \
+            | aws s3 cp --quiet - "s3://$B/jobs/$JOB.json"

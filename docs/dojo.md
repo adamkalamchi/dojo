@@ -1,0 +1,94 @@
+Dojo is your memory for every AI you talk to. Your Mac captures your chats (Claude Code, Codex, Cursor) and, once you
+allow it, Apple data (messages, notes, contacts, calls); your server adds Google mail, calendar, Meet and Drive and
+your meeting notes. It keeps all of it in an archive that is only ever added to, builds a searchable index and
+memory from it, and serves that to Claude as tools (the MCP). Ask about any part below; each is short.
+
+## layers
+
+What is where: the public dojo code (the same for everyone), your own private apps repo in your GitHub account,
+your configuration (settings and keys, kept encrypted) and your data (the archive and its index). The dojo repo's
+SPEC.md, Layers, is the one place that says what goes where, and every commit to dojo is checked against it.
+
+## mcp
+
+MCP is how Claude reaches tools outside itself. Dojo is one MCP server, at your server's address `/mcp`. Claude Code
+reaches it with your dojo key (set up on your Mac); the Claude apps (chat, phone, voice) reach it through the custom
+connector named dojo, which you sign in to once. Every capability is a tool: search, about, resume_topic, remember,
+set_goal, add_preference and the rest. You never call them yourself; you ask, and Claude picks the tool.
+
+## memory
+
+Everything captured stays in the archive. Search finds any of it by meaning and by words at once, newest first, across
+every source unless you name one. On top of that, every person, company, topic and thing you track is a node with a summary,
+rewritten from its newest material and the facts you stated, each claim citing where it came from. The newest
+evidence or correction wins. In Claude Code, each message you send brings back the memory it touches; in the Claude
+apps, the turn tool does the same.
+
+## topics
+
+A topic is one subject you keep coming back to (a project, a client, a move). Every conversation is filed under exactly
+one topic: by its folder, by its first words, or by a model when it is sure; you can always say "move to <topic>".
+Start a message with "topic: <name>" to choose it. Ask Claude to add one ("add a topic for the kitchen remodel"), and
+resume any topic cold: its memory, its newest facts and recent conversations.
+
+## threads
+
+A thread is one conversation, and the conversation is the record: nothing is summarized away. Claude Code calls it a
+session. Each thread carries its goal on every turn, so even after a long chat is compacted, Claude still knows what
+it is for. A thread belongs to one topic.
+
+## goals
+
+A thread's goal is one sentence in your words. Start a message with "goal: ..." to set it, or Claude records it once it
+is clear; when you sharpen it, it is refined, and when you move on, a new goal opens the next chapter.
+
+## decisions
+
+When a conclusion is worth keeping, Claude saves it to the topic with remember ("we chose the second contractor"). Facts
+you state about a person or thing ("Ann prefers mornings") are notes on that node and bind its summary from then on.
+All of these are events in the archive: a rebuild keeps them, and a newer decision replaces an older one.
+
+## preferences
+
+A preference is a standing correction to how Claude works with you ("never use bullet points", "explain as we go").
+Say it and Claude saves it with add_preference; it applies in every session on every device. Ask to list them, and to
+retire one.
+
+## environments
+
+Claude Code on your Mac gets dojo through hooks installed with dojo: each session starts with your profile and the
+next open setup step, and each message brings its memory. Claude Code's cloud sessions get the same hooks from the
+cloud environment's setup script and a network secret carrying your dojo key, so every cloud session has your memory
+in any repository. The Claude apps get it through the connector, plus one line in Claude's Settings, Profile, personal preferences that
+has Claude call dojo's turn tool on every chat and voice message, so each is saved and answered from memory.
+
+## privacy
+
+Your server is yours alone. Its disk opens only with two shares: one released by AWS only to the published, attested
+release of dojo, one held by your Mac, which hands it over only to that release. The operator runs the machines but
+cannot log in, read the disk, or open the copy in the bucket, which is sealed under your share. Your keys reach your
+server sealed from your Mac. What the operator does see: that your server is running, its release, content-free setup
+progress and how many records each source holds (on your Mac, `dojo telemetry` shows every event sent). Your model
+provider sees what each model call carries, under your own key. Keep your recovery file: without it, a lost Mac means
+nobody can open your data, the operator included.
+
+## setup
+
+Setup runs in chat. Your Mac installs dojo, names your server and unlocks it; then each new Claude Code session names
+the next open step: your model key, your history with other assistants (ChatGPT, Claude, Gemini, Grok), Google,
+meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done later.
+
+## billing
+
+Your price stays the same whatever size your server grows to. To cancel, or to change the card you pay with, use the
+billing portal: `~/.dojo/app/infra/hosted/operator.sh portal_link` prints its link (sign in with the email you paid with).
+
+## leaving
+
+Leaving deletes everything, at once and for good: your server and its disk, your address, every copy in the bucket
+(the sealed archive, your settings and keys, setup progress), and your invitation; your server's key is destroyed after
+AWS's shortest wait, 7 days. Nobody can bring it back, the operator included. Then everything dojo put on your Mac goes:
+its background jobs, Dojo.app, its Claude Code hooks, `~/.dojo` and the recovery file; your Claude Code transcripts
+stay. Claude runs `~/.dojo/app/infra/hosted/leave-mac.sh`, which lists what goes and changes nothing, shows you the
+list, and once you agree runs it again with `--yes`. Leaving does not stop the payment (dojo's key with Stripe can only
+read): Claude tells you to cancel it yourself in the billing portal, whose link the script prints.

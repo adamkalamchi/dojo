@@ -1,0 +1,16 @@
+#!/bin/bash
+# Tells the customer's Mac the TLS key this server serves with, so their Mac's hooks talk only to this server
+# (src/hosted/pin.ts) and their Mac can tell a certificate someone else got for their name (Certificate Transparency).
+# Caddy made the key here, on their encrypted disk, and keeps it across renewals (/etc/dojo/Caddyfile). The report is
+# signed with this boot's key, the one inside the attested unlock request their Mac checked before it answered, so no
+# one but this image can make it; the operator, who controls the DNS name, can point it elsewhere but cannot sign this.
+set -euo pipefail
+. /run/dojo-boot/env # DOMAIN, ASK (where this boot asked to be unlocked), AWS_REGION: written by dojo-unseal
+# The certificate Caddy serves, once a public CA issued it (a new name waits for Let's Encrypt).
+until PEM=$(openssl s_client -connect 127.0.0.1:443 -servername "$DOMAIN" -verify_return_error -verify_hostname "$DOMAIN" \
+  < /dev/null 2> /dev/null | openssl x509 2> /dev/null); do sleep 10; done
+SPKI=$(openssl x509 -pubkey -noout <<< "$PEM" | openssl pkey -pubin -outform DER | sha256sum | cut -c1-64)
+MSG="$DOMAIN $SPKI $(date -u +%FT%TZ)"
+SIG=$(printf %s "$MSG" | openssl dgst -sha256 -sign /run/dojo-boot/key.pem | base64 -w0)
+printf '{"message":"%s","sig":"%s"}' "$MSG" "$SIG" | aws s3 cp --quiet - "$ASK.pin" --region "$AWS_REGION"
+echo "dojo-pin: reported the TLS key $SPKI"

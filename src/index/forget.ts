@@ -1,0 +1,17 @@
+// What a kept file put in the index, taken out when the file leaves the archive for good (`dojo prune`):
+// its turns in the topic's files session (keep.ts), its reading's own session, and the app rows read from it.
+import type { Sql } from './db.ts';
+
+export async function forgetKept(sql: Sql, keys: string[]) {
+  const reads = keys.map((k) => `files:read:${k}`);
+  const turns = await sql.query(
+    `delete from turns where session_id = any($1)
+      or exists (select 1 from unnest($2::text[]) p where starts_with(id, p)) returning 1`,
+    [reads, keys.map((k) => `files:${k}:`)],
+  );
+  await sql.query('delete from sessions where id = any($1)', [reads]);
+  for (const t of ['filing', 'inferred', 'session_tags', 'memory_covered', 'mentions'])
+    await sql.query(`delete from ${t} where session_id = any($1)`, [reads]);
+  const rows = await sql.query(`delete from app_data where data->>'file' = any($1) returning 1`, [keys]);
+  return { turns: turns.rows.length, appRows: rows.rows.length };
+}

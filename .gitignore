@@ -1,0 +1,8 @@
+node_modules/
+.dojo/
+*.sqlite
+*.log
+.DS_Store
+HANDOFF.md
+.terraform/
+.terraform.lock.hcl

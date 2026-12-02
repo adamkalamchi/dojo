@@ -1,0 +1,18 @@
+[Unit]
+Description=open the customer's data disk with both shares
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/bin/dojo-unseal
+# A step that failed (AWS not answering yet) tries again; the disk stays closed meanwhile.
+Restart=on-failure
+RestartSec=30
+# Its progress and errors on the boot console, the only window the operator has into this machine (no shares are printed).
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target
