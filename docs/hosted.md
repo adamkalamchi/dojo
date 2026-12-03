@@ -32,7 +32,7 @@ server goes through one client that sends only to the TLS key their attested ser
    GitHub whose it is, refuses one with any scope, and keeps nothing of it. A request in the wrong shape is refused in
    milliseconds, before GitHub or the bucket is asked anything, and a refusal is only a line in the function's log.
    The watch is its own function on a schedule, whose invocations a flood delays (queued and retried) but cannot drop. An invited
-   handle claims the name (`<name>.dojo.<zone>`): the invitation is spent first, written only over the copy read, so
+   handle claims the name (`<name>.<zone>`; common names and any address already in the zone are kept for the operator): the invitation is spent first, written only over the copy read, so
    one invitation makes one server; the name joins `customers.json` (also a conditional write), and the service
    dispatches `apply`. Their
    Mac then fetches its S3 keys with the claim secret it chose: the service makes them in IAM and hands them straight

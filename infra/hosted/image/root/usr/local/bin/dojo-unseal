@@ -18,7 +18,7 @@ valid() { [[ $2 =~ $3 ]] || { say "the $1 tag is not a valid value; staying lock
 valid customer "$C" '^[a-z][a-z0-9-]{1,22}[a-z0-9]$'
 valid bucket "$B" '^dojo-hosted-[0-9]{12}$'
 valid kms-key "$K" '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'
-valid domain "$DOMAIN" "^$C\\.dojo(\\.[a-z0-9-]{1,63}){1,4}\$"
+valid domain "$DOMAIN" "^$C(\\.[a-z0-9-]{1,63}){2,4}\$"
 IID=$(imds instance-id) && export AWS_REGION=$(imds placement/region)
 BOOT=$(cat /proc/sys/kernel/random/boot_id) # a reboot keeps the instance id; each boot asks afresh, with its own key
 P="customers/$C" W=/run/dojo-unseal

@@ -27,7 +27,7 @@ variable "cloudflare_zone_id" {
 }
 
 variable "zone" {
-  type = string # customers are <id>.dojo.<zone>
+  type = string # customers are <id>.<zone>
 }
 
 variable "alert_usd" {

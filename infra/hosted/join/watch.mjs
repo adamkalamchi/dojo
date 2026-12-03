@@ -6,7 +6,7 @@
 // (billing.mjs); a paid sign-up through the payment link becomes an invitation (index.mjs, invite). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
-import { ZONE, dispatch, ec2, event, keysUnder, read, tellOwner, write } from './store.mjs';
+import { address, dispatch, ec2, event, keysUnder, read, tellOwner, write } from './store.mjs';
 import { billing, paid } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize } from './rules.mjs';
@@ -62,7 +62,7 @@ async function instances() {
 
 /** Down 15 minutes (three checks) after it has served once: a server that never came up is a join failure instead. */
 async function health(c, s) {
-  const ok = await fetch(`https://${c.id}.dojo.${ZONE}/health`, { signal: AbortSignal.timeout(10_000) }).then(
+  const ok = await fetch(`https://${address(c.id)}/health`, { signal: AbortSignal.timeout(10_000) }).then(
     (r) => r.ok,
     () => false, // unreachable counts as down
   );

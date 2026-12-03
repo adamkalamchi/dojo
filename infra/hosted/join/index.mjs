@@ -10,10 +10,11 @@
 // Each step leaves a content-free event the owner reads (src/hosted/telemetry.ts has the format).
 import { CreateAccessKeyCommand, DeleteAccessKeyCommand, ListAccessKeysCommand } from '@aws-sdk/client-iam';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
+import { lookup } from 'node:dns/promises';
 import { HANDLE, invitedAccount } from './rules.mjs';
 import {
   BUCKET,
-  ZONE,
+  address,
   dispatch,
   editList,
   event,
@@ -29,10 +30,17 @@ import {
 } from './store.mjs';
 import { paid, watch } from './watch.mjs';
 
-// A name is a DNS label under the operator's zone: lowercase, 3 to 24 characters, not one the service itself needs.
+// A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
+// for itself (the service's, and the common names a company's own site and mail use).
 const NAME = /^[a-z][a-z0-9-]{1,22}[a-z0-9]$/;
 const NAMING = 'a name is 3 to 24 lowercase letters, digits or hyphens, starting with a letter';
-const RESERVED = new Set(['www', 'api', 'mcp', 'join', 'admin', 'dojo', 'mail', 'status', 'auth']);
+const RESERVED = new Set(
+  `www api app apps mcp join admin dojo mail email smtp imap mx ns ns1 ns2 status auth sso oauth login signin signup
+  account accounts billing pay payments checkout docs doc help support blog news about team jobs careers legal privacy
+  terms security press media shop store home web dev staging test beta demo cdn static assets img images files download
+  downloads console dashboard portal cloud server hosted ops internal root owner robot robotdojo miyagi git ci hooks
+  webhooks community forum events`.split(/\s+/),
+);
 const named = (n) => NAME.test(String(n)) && !RESERVED.has(n);
 const CLAIM = /^[0-9a-f]{64}$/; // the claim secret join.sh makes: 32 random bytes, hex
 const TOKEN = /^gho_[A-Za-z0-9]{36,251}$/; // an OAuth app's token, as GitHub's device flow gives join.sh
@@ -60,14 +68,16 @@ export async function githubId(handle, fetcher = fetch) {
   return (await r.json()).id;
 }
 
-/** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares). */
+/** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares), and no
+ * address in the zone yet. */
 async function free(name, list) {
   if (!named(name)) throw fail(400, NAMING);
   const used = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `customers/${name}/`, MaxKeys: 1 }));
-  if (list.some((c) => c.id === name) || used.KeyCount) throw fail(409, `${name} is taken; choose another name`);
+  const inDns = await lookup(address(name)).then(Boolean, () => false); // an address the operator already uses
+  if (list.some((c) => c.id === name) || used.KeyCount || inDns) throw fail(409, `${name} is taken; choose another name`);
 }
 
-const record = (id) => ({ id, bucket: BUCKET, url: `https://${id}.dojo.${ZONE}` });
+const record = (id) => ({ id, bucket: BUCKET, url: `https://${address(id)}` });
 
 /** The invited account claims its name, once; asking again with the same claim secret answers the same. The invitation
  * is spent first, written only over the copy read, so of two claims at once only one gets a server. `id` is the signed-in

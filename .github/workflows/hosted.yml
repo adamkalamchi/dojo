@@ -257,7 +257,7 @@ jobs:
           # A trial's Mac uses the keys the join service gave it; the mac action acts with this admin role.
           if [ -n "${MAC_KEY_ID:-}" ]; then S=$(openssl rand -hex 32) T=$(openssl rand -hex 32); else S=$(kept share) && T=$(kept token); fi
           echo "::add-mask::$S" && echo "::add-mask::$T"
-          D=$C.dojo.$TF_VAR_zone # as the server's tag names it; Terraform's output waits for its apply to end
+          D=$C.$TF_VAR_zone # as the server's tag names it; Terraform's output waits for its apply to end
           printf '{"s3":{"bucket":"%s","prefix":"customers/%s/","region":"us-east-1"},"url":"https://%s"}' "$B" "$C" "$D" > "$H/config.json"
           jq -n --arg s "$S" --arg k "${MAC_KEY_ID:-}" --arg x "${MAC_KEY_SECRET:-}" \
             '{DOJO_SHARE_B: $s} + if $k == "" then {} else {DOJO_AWS_ACCESS_KEY_ID: $k, DOJO_AWS_SECRET_ACCESS_KEY: $x} end' > "$H/secrets.json"
