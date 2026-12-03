@@ -72,12 +72,16 @@ test('each key goes to its own host only; the answer never shows it; infrastruct
   );
 });
 
-test('a redirect is shown, never followed; an image comes back as an image', async () => {
+const png = `iVBOR${'A'.repeat(1200)}`; // a generated image, as an API sends it inside JSON
+
+test('a redirect is shown, never followed; an image comes back as an image, also from inside JSON', async () => {
   await withFetch(
     (u) =>
       u.pathname === '/moved'
         ? new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })
-        : new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } }),
+        : u.pathname === '/gen'
+          ? Response.json({ data: [{ b64_json: png }] })
+          : new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } }),
     async () => {
       const [moved] = await relayCall({ url: 'https://api.example.com/moved' }, op);
       assert.equal(
@@ -86,6 +90,9 @@ test('a redirect is shown, never followed; an image comes back as an image', asy
       );
       const [, img] = await relayCall({ url: 'https://up.example.com/pic' }, op);
       assert.deepEqual(img, { type: 'image', data: 'AQID', mimeType: 'image/png' });
+      const [said, made] = await relayCall({ url: 'https://up.example.com/gen' }, op);
+      assert.match((said as { text: string }).text, /"b64_json":"\[image 1\]"/);
+      assert.deepEqual(made, { type: 'image', data: png, mimeType: 'image/png' });
     },
   );
 });

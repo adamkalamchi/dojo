@@ -19,6 +19,7 @@ const MAX_READ = 5 << 20;
 const MAX_FILE = 3_750_000; // an image or file handed to the chat: Claude refuses an image over 5 MB as base64
 const PAGE = 20_000;
 const TEXT = /^text\/|json|xml|javascript|urlencoded|^$/;
+const MAGIC: Record<string, string> = { iVBO: 'image/png', '/9j/': 'image/jpeg', UklG: 'image/webp' };
 
 const field = (i: Item, label: string) => i.fields?.find((f) => f.label?.toLowerCase() === label)?.value?.trim();
 
@@ -62,6 +63,17 @@ async function readCapped(r: Response) {
   return Buffer.concat(chunks).subarray(0, MAX_READ);
 }
 
+/** The text of an answer, with any image an API sends as base64 inside JSON (OpenAI and xAI `b64_json`, Gemini
+ * `inlineData`) lifted out as an image; MAX_READ already keeps each under MAX_FILE. */
+function lift(head: string, text: string): Content[] {
+  const images: Content[] = [];
+  const rest = text.replace(/"((?:iVBO|\/9j\/|UklG)[A-Za-z0-9+/]{1000,}={0,2})"/g, (_, data: string) => {
+    images.push({ type: 'image', data, mimeType: MAGIC[data.slice(0, 4)] });
+    return `"[image ${images.length}]"`;
+  });
+  return [{ type: 'text', text: `${head}\n${cut(rest, PAGE, 'ask for less')}` }, ...images];
+}
+
 /** The API's answer as the chat sees it: text with the key itself never in it, else an image or a file. */
 async function answer(r: Response, uri: string, key: Key): Promise<Content[]> {
   const scrub = (t: string) => t.replaceAll(key.value, '[key]');
@@ -70,8 +82,7 @@ async function answer(r: Response, uri: string, key: Key): Promise<Content[]> {
     return [{ type: 'text', text: scrub(`HTTP ${r.status}: redirect to ${r.headers.get('location')}, not followed.`) }];
   const bytes = await readCapped(r);
   const head = `HTTP ${r.status} ${type}${bytes.length >= MAX_READ ? `, the first ${MAX_READ} bytes` : ''}`;
-  if (TEXT.test(type))
-    return [{ type: 'text', text: `${head}\n${cut(scrub(bytes.toString('utf8')), PAGE, 'ask for less')}` }];
+  if (TEXT.test(type)) return lift(head, scrub(bytes.toString('utf8')));
   if (bytes.length > MAX_FILE) return [{ type: 'text', text: `${head}: ${bytes.length} bytes, too big for a chat.` }];
   const data = bytes.toString('base64');
   const file: Content = type.startsWith('image/')
