@@ -19,6 +19,9 @@ Decisions (filing, notes, goals, preferences) are archive events, so a rebuild k
 - Read the board for the topic (`board` tool) and keep it current with `card`: doing when you start, done
   only once deployed and verified.
 - Search memory (`search`, `resume_topic`) for what was already decided. Don't redo verified work.
+- Place each piece of a change in its SPEC.md layer before you write it. Names, dates, ids, decisions and one-off runs
+  (trials, backfills, a fix for one record) are configuration (`owner()`) or a personal app, never core; tests and
+  comments use only `test/world.ts`. The pre-commit and CI reviews are the last net, not the design step.
 - Prefer an existing library or standard over new code. Tight code is the bar: size caps only go down, and they are
   met by removing code, never by bending it to the measure (`SPEC.md`, Size). Run `npm run format` before committing.
 
@@ -45,7 +48,8 @@ Push your branch. CI (`.github/workflows/ci.yml`) merges main into it, runs ever
 main and deploys it to the server through the `dojo-deploy` role. No pull requests. A run whose main moved
 merges again and re-tests. Every Mac follows main on its own (`infra/mac/follow.sh`).
 
-Before a change lands, a model reads what it adds for anything personal (`ci/review.ts`, SPEC.md, Layers); `[full review]`
+Before a change is committed (the pre-commit hook, through the server's `review_change` tool) and again before it lands,
+a model reads what it adds for anything personal (`ci/review.ts`, SPEC.md, Layers); `[full review]`
 in a commit message has it read the whole tree once. Gates, all in `npm run ci`: formatting (Prettier), typecheck, size caps (`caps.json`), PII scan (no personal data in the repo, ever),
 `MAP.md` current (`npm run map`), journeys. The people tests need Python with Splink
 (`er/requirements.txt` in `~/.dojo/py`); without it they fail locally and pass in CI.

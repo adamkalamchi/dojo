@@ -6,7 +6,7 @@ import { GetObjectCommand, ListObjectsV2Command, PutObjectCommand, S3Client } fr
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { createHash, randomUUID } from 'node:crypto';
 
-export const { BUCKET, ZONE, REPO, CUSTOMER_REPO } = process.env;
+export const { BUCKET, ZONE, REPO } = process.env;
 export const s3 = new S3Client({});
 export const ec2 = new EC2Client({});
 export const iam = new IAMClient({});
@@ -84,12 +84,11 @@ export async function param(title) {
   }
 }
 
-/** GitHub's API with the owner's collaborator token: Actions read and write on the repo whose workflows make the servers
- * (REPO), Administration read and write on the repo customers are invited to read (CUSTOMER_REPO). */
-export async function github(path, method, body, repo = REPO) {
+/** GitHub's API on the repo whose workflows make the servers (REPO), with the owner's token: Actions read and write. */
+export async function github(path, method, body) {
   const token = await param('GitHub collaborator token');
   if (!token) throw fail(503, 'no-token');
-  return fetch(`https://api.github.com/repos/${repo}${path}`, {
+  return fetch(`https://api.github.com/repos/${REPO}${path}`, {
     method,
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
     body: JSON.stringify(body),

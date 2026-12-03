@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { privateRuns } from '../src/privacy.ts';
 import { secret } from '../src/secrets.ts';
-import { COMPANIES, PEOPLE, PHRASES, PLACES } from '../test/world.ts';
+import { COMPANIES, PEOPLE, PHRASES, PLACES, WORDS } from '../test/world.ts';
 
 // Reserved for documentation (RFC 2606) and fiction: never a real person.
 const ALLOWED_EMAIL =
@@ -66,6 +66,29 @@ const WORLD = new Set([...PEOPLE, ...COMPANIES, ...PLACES, ...PHRASES]);
 const outsideWorld = (line: string) =>
   [...line.matchAll(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/g)].map((m) => m[0]).filter((n) => !WORLD.has(n));
 
+// Deny by default: a capitalized word in a test or a code comment is a name unless the world declares it (its names, and
+// WORDS: the vendors, products and plain words the repo uses) or the repo's own text uses it lowercase, as a word
+// ("Lunch" is "lunch" somewhere; plain endings count, so "Adding" is "add"). A first name alone ("Renée") is caught.
+const DECLARED = new Set([...WORLD, ...WORDS].flatMap((n) => n.split(' ')));
+const ENDINGS = ['ing', 'ed', 'es', 's', 'ly', 'er', 'd'];
+let vocabulary = new Set<string>();
+const lowercase = (w: string) =>
+  [
+    w,
+    ...ENDINGS.filter((e) => w.endsWith(e)).flatMap((e) => [w.slice(0, -e.length), w.slice(0, -e.length) + 'e']),
+  ].some((s) => vocabulary.has(s));
+const undeclared = (text: string) =>
+  [...text.matchAll(/(?<![\p{L}\p{N}_])\p{Lu}\p{Ll}{2,}(?![\p{L}\p{N}_])/gu)]
+    .map((m) => m[0])
+    .filter((w) => !DECLARED.has(w) && !DECLARED.has(w.replace(/s$/, '')) && !lowercase(w.toLowerCase()));
+/** A line's comment, by the file's syntax; none in prose files (docs are read by the model review). */
+const commentOf = (file: string, line: string) =>
+  /\.(ts|mjs|js)$/.test(file)
+    ? (/(?:^|\s)\/\/(.*)|^\s*\/?\*+(.*)/.exec(line)?.slice(1).join(' ') ?? '')
+    : /\.(sh|tf|yml|py)$|^\.githooks\//.test(file)
+      ? (/(?:^|\s)#(.*)/.exec(line)?.[1] ?? '')
+      : '';
+
 const tracked = execFileSync('git', ['ls-files', '-co', '--exclude-standard'], { encoding: 'utf8' })
   .split('\n')
   .filter(
@@ -89,9 +112,12 @@ if (process.env.PII_REQUIRED === '1' && !hashed.size) {
   console.error('PII scan: no hashed private names to check against; refusing to pass');
   process.exit(1);
 }
+const texts = new Map(tracked.map((f) => [f, readFileSync(f, 'utf8')]));
+vocabulary = new Set(
+  [...texts.values()].flatMap((t) => [...t.matchAll(/(?<=^|[\s("'`])\p{Ll}+(?=$|[\s,.;:!?)"'`])/gmu)].map((m) => m[0])),
+);
 const hits: string[] = [];
-for (const file of tracked) {
-  const text = readFileSync(file, 'utf8');
+for (const [file, text] of texts) {
   const test = file.startsWith('test/') && file !== spec.world;
   text.split('\n').forEach((line, i) => {
     for (const [name, re] of RULES) {
@@ -106,6 +132,9 @@ for (const file of tracked) {
     if (hashed.size && privateRuns(key, hashed, lower).length) hits.push(`${file}:${i + 1} private name`);
     if (test)
       for (const _ of outsideWorld(line)) hits.push(`${file}:${i + 1} not in the invented world (test/world.ts)`);
+    if (file !== spec.world)
+      for (const _ of undeclared(test ? line : commentOf(file, line)))
+        hits.push(`${file}:${i + 1} a name not declared in test/world.ts`); // never printed: logs may be public
   });
 }
 

@@ -6,6 +6,7 @@ import type { Sql } from '../index/db.ts';
 import { costUsd, requireBudget, recordCall } from '../llm/budget.ts';
 import { costReport } from '../llm/costs.ts';
 import { checkKeys } from '../llm/keys.ts';
+import { review, verdict } from '../../ci/review.ts';
 import { getMemory, standing, writeMemory } from '../memory/engine.ts';
 import { cite } from '../memory/cite.ts';
 import { evidence, fmtEvidence } from '../memory/evidence.ts';
@@ -119,7 +120,7 @@ async function aboutText(sql: Sql, subj: Subject, mem: Awaited<ReturnType<typeof
     .join('\n');
 }
 
-/** What dojo costs: the daily cost report by layer, and key checks. */
+/** What dojo costs: the daily cost report by layer, key checks, and the paid review of a change. */
 function registerCostTools(s: McpServer, home: string) {
   const tool = tools(s);
   tool(
@@ -133,5 +134,11 @@ function registerCostTools(s: McpServer, home: string) {
     "Prove every API key the server holds works right now: one tiny real request per key (a fraction of a cent), answering ok or the provider's refusal. Run it after any key change instead of waiting for a scheduled job.",
     {},
     async () => text(await checkKeys()),
+  );
+  tool(
+    'review_change',
+    "Before a commit to dojo's core: a model reads a diff's added lines for anything personal (SPEC.md, Layers), the check CI runs after a push (ci/review.ts), within the review budget. The pre-commit hook calls it with the staged diff.",
+    { diff: z.string().max(2_000_000) },
+    async (a) => text(verdict(await review(a.diff))),
   );
 }

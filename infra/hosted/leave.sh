@@ -1,8 +1,7 @@
 #!/bin/bash
 # A customer leaves and nothing of theirs is kept: their data disk, server, address, alarms and
 # budget, their Mac's S3 user, every version of every object in their place in the bucket (sealed archive,
-# configuration, secrets, telemetry), their claim and invitation, their read access to this repo, their Parameter
-# Store entries; their KMS key is
+# configuration, secrets, telemetry), their claim and invitation, their Parameter Store entries; their KMS key is
 # scheduled for deletion in AWS's shortest window, 7 days. Run by the hosted workflow (leave, and a trial's teardown)
 # with its Terraform set up. Prints what is left: no objects, and the key pending deletion.
 #   infra/hosted/leave.sh <customer-id>
@@ -32,25 +31,9 @@ purge() {
 }
 purge "customers/$C/"
 purge "claims/$C.json"
-# Their read access to the customer repo (operator.sh repo) goes with them: the collaborator, and any invitation they never accepted.
-github() { # <path> [curl options]: the status code; the body in $T
-  local path=$1 && shift
-  curl -sS -o "$T" -w '%{http_code}' -H "Authorization: Bearer $GHT" -H 'Accept: application/vnd.github+json' "$@" \
-    "https://api.github.com/repos/$("$(dirname "$0")/operator.sh" repo)/$path"
-}
-revoke() {
-  GHT=$(aws ssm get-parameter --name /dojo/secret/GitHub_collaborator_token --with-decryption --query Parameter.Value --output text)
-  echo "::add-mask::$GHT" && T=$(mktemp)
-  [[ $(github "collaborators/$1" -X DELETE) =~ ^(204|404)$ ]] # 404: never accepted, or removed already
-  [[ $(github 'invitations?per_page=100') == 200 ]]
-  for i in $(jq --arg h "$1" '.[] | select(.invitee.login | ascii_downcase == $h) | .id' "$T"); do
-    [[ $(github "invitations/$i" -X DELETE) == 204 ]]
-  done
-  echo "their access to this repo: removed"
-}
 for k in $(aws s3 ls "s3://$B/invites/" | awk '{print $4}'); do
   if aws s3 cp --quiet "s3://$B/invites/$k" - | jq -e --arg c "$C" '.id == $c' > /dev/null; then
-    echo "::add-mask::${k%.json}" && revoke "${k%.json}" && purge "invites/$k"
+    echo "::add-mask::${k%.json}" && purge "invites/$k"
   fi
 done
 P=$(aws ssm describe-parameters --parameter-filters "Key=Name,Option=BeginsWith,Values=/dojo/hosted/$C/" --query 'Parameters[].Name' --output text)

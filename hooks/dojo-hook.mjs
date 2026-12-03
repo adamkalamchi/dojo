@@ -2,6 +2,7 @@
 // Claude Code hook client for dojo. No dependencies, so it also runs in cloud (phone) sessions.
 //   node dojo-hook.mjs session-start | prompt | stop
 //   node dojo-hook.mjs install-cloud   (a cloud environment's setup script: memory for every session there, any repo)
+//   git diff --cached | node dojo-hook.mjs review   (.githooks/pre-commit: the server reviews the staged change)
 // Env: DOJO_URL (default: config.json url), DOJO_TOKEN (default DOJO_HOME/token).
 // In a cloud session there is no token: the environment's network secret adds it on the way out.
 // It never blocks the user: any failure exits 0 with no output. It is also the module every request from a Mac to its
@@ -20,7 +21,10 @@ const local = (name, home = HOME) => { try { return JSON.parse(readFileSync(join
 const BASE = process.env.DOJO_URL ?? local('config.json').url ?? '';
 const real = (p) => { try { return realpathSync(p); } catch { return ''; } }; // not a file (node -e's arguments): not this script
 const MAIN = !!process.argv[1] && real(process.argv[1]) === import.meta.filename; // run as a hook, not imported
-if (MAIN && !BASE) process.exit(0);
+if (MAIN && !BASE) {
+  if (event === 'review') console.error('dojo review skipped: no dojo server here (DOJO_URL); CI\'s review still blocks the push');
+  process.exit(0);
+}
 if (MAIN && event === 'install-cloud') { installCloud(); process.exit(0); }
 
 /** Dojo's hooks in a Claude Code settings object, every other hook kept: the one copy, for a Mac's settings
@@ -79,7 +83,7 @@ export function send(url, { method = 'POST', headers = {}, body, ms = 30000, pin
 }
 
 async function post(path, body, ms) {
-  const headers = { ...(TOKEN && { authorization: `Bearer ${TOKEN}` }), 'content-type': 'application/json' };
+  const headers = { ...(TOKEN && { authorization: `Bearer ${TOKEN}` }), 'content-type': 'application/json', accept: 'application/json, text/event-stream' };
   const r = await send(BASE + path, { headers, body: JSON.stringify(body), ms });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();
@@ -192,8 +196,32 @@ async function main() {
   if (context) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName, additionalContext: context } }));
 }
 
+/**
+ * The pre-commit review: the staged diff (stdin) goes to the server's review_change tool, the check CI runs after a push
+ * (ci/review.ts), so a personal line is stopped before it is committed. It authenticates as every request here does:
+ * the dojo key in DOJO_HOME/token on a Mac, the environment's network secret in a cloud session. 1 blocks the commit.
+ * An unreachable server, or a review that could not run (no budget left, a model down), lets the commit through with a
+ * warning: a commit must not wait on the network, and CI's review still blocks the push.
+ */
+async function review() {
+  const diff = readFileSync(0, 'utf8');
+  if (!diff.trim()) return 0;
+  try {
+    const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'review_change', arguments: { diff } } };
+    const { result } = await post('/mcp', call, 300000);
+    const out = result?.content?.[0]?.text ?? '';
+    if (result?.isError || !/^review: /m.test(out)) throw new Error(out || 'no answer');
+    console.error(out);
+    return /^review: nothing personal$/m.test(out) ? 0 : 1;
+  } catch (e) {
+    console.error(`dojo review did not run (${e?.message ?? e}); committing anyway: CI's review still blocks the push`);
+    return 0;
+  }
+}
+
+if (MAIN && event === 'review') review().then((code) => process.exit(code));
 // Never block the user, but never fail silently: at session start, say memory is offline and why.
-if (MAIN) main().catch((e) => {
+else if (MAIN) main().catch((e) => {
   if (event === 'session-start') {
     const additionalContext = `${notices()}\ndojo memory is unreachable (${e?.message ?? e}). Tell the user once, in one line, so they can fix it.`;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext } }));

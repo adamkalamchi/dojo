@@ -27,7 +27,7 @@ export const Out = z.object({ memory: z.string() });
 const tierOf = (f: Facet) =>
   f.model === 'claude-opus-5-5' ? 'top' : f.model === 'claude-sonnet-5-5' ? 'large' : 'small';
 
-// Update rules adapted from gbrain's enrich skill (MIT, Garry Tan): change the compiled truth only when
+// Update rules adapted from gbrain's enrich skill (MIT): change the compiled truth only when
 // the new signal materially changes the picture; one data point is not a pattern; no boilerplate in gaps.
 export function memoryPrompt(i: MemoryInput): string {
   const who = i.kind === 'owner' ? 'the user themself' : `the ${i.kind} "${i.name}"`;

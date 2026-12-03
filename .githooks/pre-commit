@@ -1,9 +1,11 @@
 #!/bin/sh
 # Fast gates on every commit: formatting, size caps, the privacy check over the whole tree (SPEC.md, Layers), secrets,
-# product map. Journeys run in CI.
+# product map, then a model's read of the staged change for anything personal (ci/review.ts, on the dojo server).
+# Journeys run in CI. Installed by `npm ci` (package.json prepare: core.hooksPath), on a Mac and in a cloud session.
 set -e
 node_modules/.bin/prettier --check --log-level warn src test ci
 node ci/caps.ts >/dev/null
 node ci/pii.ts >/dev/null
 if command -v gitleaks >/dev/null; then gitleaks git --pre-commit --staged --redact --no-banner; else echo "gitleaks not installed: secrets are checked in CI only" >&2; fi
 node ci/map.ts --check >/dev/null
+git diff --cached -- . ':!package-lock.json' ':!MAP.md' | NODE_USE_ENV_PROXY=1 node hooks/dojo-hook.mjs review

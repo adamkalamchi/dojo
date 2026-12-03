@@ -1,7 +1,7 @@
 // The join service: a hosted customer's Mac claims the server it was invited to, with no step by the owner.
 // An invitation (an email and a GitHub handle) comes from the owner (the `hosted` workflow, action onboard) or from a
-// paid sign-up (watch.mjs); it is kept in the hosted bucket, never in the repo, and the handle becomes a read
-// collaborator on this repo. The customer's agent runs infra/hosted/join.sh, which signs them in to GitHub with dojo's
+// paid sign-up (watch.mjs); it is kept in the hosted bucket, never in the repo. The code is public, so the customer's
+// agent clones it with no step of ours and runs infra/hosted/join.sh, which signs them in to GitHub with dojo's
 // sign-in app and no scopes (GitHub's device flow): a token that proves who they are and can reach nothing else. This
 // asks GitHub whose it is and forgets it. An invited handle claims a name (their address),
 // joins the customer list, and the hosted workflow is dispatched to make their server. Their Mac then asks for its S3
@@ -12,13 +12,11 @@ import { ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { HANDLE } from './rules.mjs';
 import {
   BUCKET,
-  CUSTOMER_REPO,
   ZONE,
   dispatch,
   editList,
   event,
   fail,
-  github,
   iam,
   missing,
   param,
@@ -130,8 +128,8 @@ export async function keys(id, secret) {
   return { ...record(id), key_id: k.AccessKeyId, key_secret: k.SecretAccessKey, google };
 }
 
-/** Invite a customer: their invitation in the bucket and their GitHub handle a read collaborator on the clean copy, so their agent
- * can clone the repo and run infra/hosted/join.sh. Asking again re-sends GitHub's invitation; one who joined is left be. */
+/** Invite a customer: their invitation in the bucket, which their GitHub sign-in claims a server with. The repo is public,
+ * so nothing at GitHub changes; one who joined is left be. */
 export async function invite(email, handle, by = 'owner', subscription) {
   const g = String(handle ?? '').toLowerCase();
   if (!HANDLE.test(g) || !/^[^@\s]+@[^@\s]+$/.test(email ?? ''))
@@ -146,20 +144,8 @@ export async function invite(email, handle, by = 'owner', subscription) {
       by,
       ...(subscription && { subscription }),
     });
-  const r = await github(`/collaborators/${g}`, 'PUT', { permission: 'pull' }, CUSTOMER_REPO).catch((e) => e);
-  if (r.status === 503)
-    throw fail(
-      503,
-      'owner step: infra/server/rotate-key.sh "GitHub collaborator token" (fine-grained: Administration read and write on the customer repo, Actions read and write on this one)',
-    );
-  if (![201, 204].includes(r.status)) throw fail(502, `GitHub refused the invitation (HTTP ${r.status})`);
   await event(null, `invite-${by}`, 'finished');
-  return {
-    invited:
-      r.status === 201
-        ? "they accept on GitHub, then paste this repo's link into Claude Code"
-        : 'already a collaborator',
-  };
+  return { invited: "they paste this repo's link into Claude Code on their Mac" };
 }
 
 /** Function URL: POST /claim {github_token, name, claim}, /keys {id, claim} and /leave {id, claim}. A claim's token is

@@ -1,7 +1,8 @@
 // A model reads each change to core for anything personal the privacy check's patterns miss (SPEC.md, Layers): a
 // paraphrase of someone's life, a real person, company or place, an operator's setting. It runs where the install's key
 // and budget are (CI hands the owner's server the diff over SSM; a self-hoster's runs on theirs), on the cheapest tier
-// that clears the bar, and fails closed without an approved `review` budget (src/llm/budget.ts).
+// that clears the bar, and fails closed without an approved `review` budget (src/llm/budget.ts). The same check runs
+// before each commit: .githooks/pre-commit sends the staged diff to the server's review_change tool.
 //   node ci/review.ts <diff file>      exits 1 when it finds something, naming the lines
 //   node ci/review.ts --check          a planted paraphrase must be found, and a clean change must pass
 import { readFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { dojoHome } from '../src/config.ts';
 import { costUsd, recordCall, requireBudget } from '../src/llm/budget.ts';
 import { ask } from '../src/llm/models.ts';
 import { loadSsmSecrets } from '../src/secrets.ts';
+import { COMPANIES, PEOPLE, PLACES } from '../test/world.ts';
 
 const CHUNK = 30_000; // characters of change per call: about 8k tokens, so a whole tree's findings fit an answer
 const MODEL = 'claude-haiku-5-5';
@@ -20,13 +22,20 @@ const SYSTEM = `You review a change to dojo's public core, which may hold only a
 List each added line ("+") that carries anything from a real person's life or an operator's private setting: a real
 person, family member, company, place, device, account, health reading, money or decision, or a paraphrase of one ("the
 owner's kiln ran forty degrees hot at the June firing"), even with no name. Fictional examples from test/world.ts, generic product
-behaviour and public vendors (AWS, Google, Stripe) are fine, and so is every name the first line lists as invented.
+behaviour and public vendors (AWS, Google, Stripe) are fine. A person's name in a test or a code comment must be one
+invented for the tests (test/world.ts); any other first name, surname or full name there is a finding, even alone:
+${[...PEOPLE, ...COMPANIES, ...PLACES].join(', ')}.
 Name only a file that appears in a "+++ b/" line. For each, give its file and why, naming the kind of
 thing (a family member, a private reading) without repeating it: the answer is printed where others can read it. Return
 {"found": []} when there is nothing.`;
 
-async function review(diff: string): Promise<{ file: string; why: string }[]> {
+/** What a change adds that is personal: only its added lines (and their "+++ b/" file names) are read. */
+export async function review(change: string): Promise<{ file: string; why: string }[]> {
   const home = dojoHome();
+  const diff = change
+    .split('\n')
+    .filter((l) => l.startsWith('+'))
+    .join('\n');
   const found: { file: string; why: string }[] = [];
   for (let i = 0; i < diff.length; i += CHUNK) {
     const prompt = diff.slice(i, i + CHUNK);
@@ -50,10 +59,18 @@ async function check() {
   return planted.length > 0 && clean.length === 0;
 }
 
-if (process.env.DOJO_SSM_SECRETS) await loadSsmSecrets(); // on the server: its model key
-const arg = process.argv[2];
-if (arg === '--check') process.exit((await check()) ? 0 : 1);
-const found = await review(readFileSync(arg!, 'utf8'));
-for (const f of found) console.log(`personal, in ${f.file}: ${f.why}`);
-console.log(found.length ? `review: ${found.length} found; the change does not land` : 'review: nothing personal');
-process.exit(found.length ? 1 : 0);
+/** The verdict as CI and the pre-commit hook print it: a line per finding, then the summary line. */
+export const verdict = (found: { file: string; why: string }[]) =>
+  [
+    ...found.map((f) => `personal, in ${f.file}: ${f.why}`),
+    found.length ? `review: ${found.length} found; the change does not land` : 'review: nothing personal',
+  ].join('\n');
+
+if (import.meta.main) {
+  if (process.env.DOJO_SSM_SECRETS) await loadSsmSecrets(); // on the server: its model key
+  const arg = process.argv[2];
+  if (arg === '--check') process.exit((await check()) ? 0 : 1);
+  const found = await review(readFileSync(arg!, 'utf8'));
+  console.log(verdict(found));
+  process.exit(found.length ? 1 : 0);
+}

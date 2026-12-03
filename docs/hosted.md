@@ -18,8 +18,8 @@ server goes through one client that sends only to the TLS key their attested ser
    email and GitHub username. Within five minutes the join service sees the paid checkout in Stripe (a restricted key,
    read-only: checkout sessions, subscriptions, customers) and invites them on its own (`join/watch.mjs`). The owner
    invites test users without payment: workflow `hosted`, action `onboard`, with an email and a GitHub handle.
-2. An invitation is kept in the hosted bucket (`invites/`), never in the repo, and the handle becomes a read
-   collaborator on the repo customers read, with the "GitHub collaborator token" in Parameter Store. No id, email or handle appears
+2. An invitation is kept in the hosted bucket (`invites/`), never in the repo; it is what lets their GitHub sign-in
+   claim a server. The code is public, so nothing at GitHub changes for them. No id, email or handle appears
    in a run's log either: the workflow reads them from the run's event inside a step and masks
    them before anything prints, and a run's concurrency group names a customer only by a hash.
 3. They paste the repo's link into Claude Code on their Mac. The agent follows README "Get dojo": has them name
@@ -140,11 +140,10 @@ it decides (`infra/hosted/resize.sh`):
   `infra/hosted/leave.sh`: the data disk (the one path that deletes one), then off the list and `apply` (server,
   address, alarms, budget, the Mac's user and keys; Terraform schedules their KMS key's deletion in AWS's shortest
   window, 7 days), then every version of every object in their place in the bucket (sealed archive, configuration,
-  secrets, telemetry), their claim, their invitation, their read access to the clean copy (collaborator and any pending
-  invitation) and their Parameter Store entries. It ends by printing the objects
+  secrets, telemetry), their claim, their invitation and their Parameter Store entries. It ends by printing the objects
   left (0) and the key's state (PendingDeletion). Leaving does not cancel their payment (dojo's Stripe key
   only reads): their agent tells them to cancel it in the billing portal and gives them its link (the operator's `portal_link`); once
   deleted, their name can be taken again.
 
-Price, payment link, billing portal, join service, GitHub sign-in app and the repo customers read are the operator's
+Price, payment link, billing portal, join service and GitHub sign-in app are the operator's
 settings, served by the operator's site (`infra/hosted/operator.sh`, `robotdojo.ai/hosted.json`), never kept here. The code is MIT licensed (`LICENSE`).

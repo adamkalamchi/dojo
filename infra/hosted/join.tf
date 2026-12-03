@@ -7,10 +7,6 @@ variable "repo" {
   type = string # owner/name on GitHub, whose hosted workflow makes the servers (from the workflow)
 }
 
-variable "customer_repo" {
-  type = string # the repo customers are invited to read (the operator's settings, operator.sh repo)
-}
-
 data "archive_file" "join" {
   type        = "zip"
   source_dir  = "${path.module}/join"
@@ -80,7 +76,7 @@ resource "aws_lambda_function" "join" {
   timeout                        = each.value
   reserved_concurrent_executions = each.key == "join" ? var.join_concurrency : -1
   environment {
-    variables = { BUCKET = aws_s3_bucket.hosted.id, ZONE = var.zone, REPO = var.repo, CUSTOMER_REPO = var.customer_repo }
+    variables = { BUCKET = aws_s3_bucket.hosted.id, ZONE = var.zone, REPO = var.repo }
   }
 }
 

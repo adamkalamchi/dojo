@@ -18,6 +18,8 @@ export const PEOPLE = [
   'Avery Quinn',
   'Bo Fenn',
   'Bob Sample',
+  'Morgan Blake',
+  'Pat Smith',
   'Carol Test',
   'Cy Marsh',
   'Di Holt',
@@ -36,6 +38,7 @@ export const PEOPLE = [
 ];
 
 export const COMPANIES = [
+  'Contoso',
   'Heron Labs',
   'Heron Kiln',
   'Fuller Labs',
@@ -55,7 +58,7 @@ export const COMPANIES = [
   'Demo',
 ];
 
-export const PLACES = ['Orchard Hall', 'Lantern House', 'Hollowbrook'];
+export const PLACES = ['Orchard Hall', 'Lantern House', 'Hollowbrook', 'Springfield', 'Quarry'];
 
 /** Capitalized pairs that name no one: products, headings, greetings and sentence starts in the tests' text. */
 export const PHRASES = [
@@ -77,4 +80,90 @@ export const PHRASES = [
   'Price Falcon',
   'Kiln Watch',
   'Settle Falcon',
+  'Nor Wind',
+  'Kontoso',
+  'Kwil',
+  'Kilnface',
+];
+
+/** Not names: the vendors, products, public sources and plain words the tests and code comments use that the repo never
+ * writes lowercase. The privacy check takes any other capitalized word there as a name (ci/pii.ts). */
+export const WORDS = [
+  // vendors, products and public sources
+  'Adobe',
+  'Apache',
+  'Chromium',
+  'Excel',
+  'Explorer',
+  'Graphiti',
+  'Haiku',
+  'Homebrew',
+  'Linux',
+  'Metaphone',
+  'Miyagi',
+  'Nitro',
+  'Opus',
+  'Slides',
+  'Sonnet',
+  'Telegram',
+  'Vercel',
+  'Pacific',
+  'Auckland',
+  'American',
+  'Inc',
+  // calendar words
+  'Jan',
+  'January',
+  'March',
+  'June',
+  'October',
+  'Monday',
+  'Tuesday',
+  'Friday',
+  // plain words, and the family words a contact card uses
+  'Appendix',
+  'Arrival',
+  'Bye',
+  'Compost',
+  'Dear',
+  'Deterministic',
+  'Embedder',
+  'Exclusive',
+  'Floor',
+  'Governance',
+  'Graded',
+  'Great',
+  'Greedy',
+  'Greeting',
+  'Hallway',
+  'Help',
+  'Hired',
+  'Hitting',
+  'Infinity',
+  'Insurance',
+  'Kayak',
+  'Lunch',
+  'Macs',
+  'Majors',
+  'Mentor',
+  'Mom',
+  'Mother',
+  'Nap',
+  'Notifications',
+  'Patient',
+  'Photos',
+  'Probes',
+  'Rotating',
+  'Rumor',
+  'Sourced',
+  'Stateless',
+  'Switched',
+  'Timestamps',
+  'Trade',
+  'Trusting',
+  'Unsealed',
+  'Unsubscribe',
+  'Walks',
+  'Watering',
+  'Yeah',
 ];
