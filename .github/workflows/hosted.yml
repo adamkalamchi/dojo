@@ -126,6 +126,12 @@ jobs:
             || echo '[]' | aws s3 cp - "s3://$B/customers.json" --content-type application/json
           for id in $(aws s3 cp "s3://$B/customers.json" - | jq -r '.[].id'); do echo "::add-mask::$id"; done
           $TF init -input=false
+          # Customers' servers and disks are theirs, and run logs are public: their AWS ids are masked too.
+          { $TF output -json customers 2>/dev/null | jq -r '.[] | (.instance // empty), (.disk // empty)' || true
+            aws ec2 describe-instances --filters Name=tag-key,Values=dojo-customer --query 'Reservations[].Instances[].InstanceId' --output text
+            aws ec2 describe-volumes --filters Name=tag-key,Values=dojo-customer --query 'Volumes[].VolumeId' --output text
+          } | tr -s '\t ' '\n' | grep . | sed 's/^/::add-mask::/' || true
+          echo 'AWS_IDS=s/\b(i|vol|eni|eipalloc|snap)-[0-9a-f]{8,17}\b/\1-…/g' >> "$GITHUB_ENV" # for a run that makes new ones
           [ -z "$JOB" ] || job "{started: \"$(date -u +%FT%TZ)\", run: $GITHUB_RUN_ID}"
           # A customer's server and disk, by id, for the actions below.
           echo "I=$($TF output -json customers 2>/dev/null | jq -r --arg c "$C" '.[$c].instance // empty')" >> "$GITHUB_ENV"
@@ -154,8 +160,7 @@ jobs:
       - name: apply
         if: inputs.action == 'image' || inputs.action == 'apply'
         run: |
-          $TF apply -input=false -auto-approve -lock-timeout=60m # a leave may hold the state's lock meanwhile
-          $TF output -json customers | jq -c 'map_values({instance, disk})' # the same disk across releases
+          $TF apply -input=false -auto-approve -lock-timeout=60m | sed -E "$AWS_IDS" # a leave may hold the state's lock meanwhile
       - name: build the image on a throwaway builder
         if: inputs.action == 'image'
         run: |
@@ -358,7 +363,7 @@ jobs:
           ! curl -fsS -m 10 "https://$D/health" && echo "locked: nothing serves until the Mac answers"
       - name: a new server (and a new disk when the old one is gone)
         if: inputs.action == 'rebuild'
-        run: $TF apply -input=false -auto-approve -replace="module.customer[\"$C\"].aws_instance.server"
+        run: $TF apply -input=false -auto-approve -replace="module.customer[\"$C\"].aws_instance.server" | sed -E "$AWS_IDS"
       - name: drop a customer's data disk
         if: inputs.action == 'drop'
         run: |
@@ -430,8 +435,8 @@ jobs:
           echo "invitations: $(aws s3 ls "s3://$B/invites/" | wc -l), from trials: $(aws s3 ls "s3://$B/invites/" | grep -c dojo-trial- || true)"
           tags='((.Tags // []) | map({(.Key): .Value}) | add // {})'
           aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running,stopping,stopped | jq -r ".Reservations[].Instances[] | $tags as \$t
-            | [.InstanceId, .InstanceType, .State.Name, .LaunchTime, (\$t.Name // \"\" | if test(\"builder\") then \"builder\" elif test(\"^dojo(-server)?$\") then \"owner server\" else \"server\" end), (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"
-          aws ec2 describe-volumes --filters Name=status,Values=available | jq -r ".Volumes[] | $tags as \$t | [\"loose disk\", .VolumeId, .Size, .CreateTime, (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"
+            | [.InstanceType, .State.Name, .LaunchTime, (\$t.Name // \"\" | if test(\"builder\") then \"builder\" elif test(\"^dojo(-server)?$\") then \"owner server\" else \"server\" end), (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"
+          aws ec2 describe-volumes --filters Name=status,Values=available | jq -r ".Volumes[] | $tags as \$t | [\"loose disk\", .Size, .CreateTime, (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"
           echo "customer resources in Terraform's state (server, disk, address, DNS, key, Mac user...): $($TF state list | grep -c '^module.customer' || true)"
           echo "claims: $(aws s3 ls "s3://$B/claims/" | wc -l), customer places in the bucket: $(aws s3 ls "s3://$B/customers/" | wc -l)"
           echo "builder image: pinned $(jq -r .builder_image infra/hosted/image/inputs.json), newest Amazon Linux 2023 $(aws ec2 describe-images --image-ids "$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 --query Parameter.Value --output text)" --query 'Images[0].Name' --output text)"

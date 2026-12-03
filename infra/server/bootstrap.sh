@@ -13,6 +13,8 @@ echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] h
 apt-get update
 apt-get install -y postgresql-16 postgresql-16-pgvector caddy xz-utils curl libatomic1 python3-venv unattended-upgrades
 
+# The 1Password CLI arrives with the first deploy (deploy.sh, op-install.sh), so a running server gets it the same way.
+
 # 2 GB swap: headroom for full rebuilds on a 2 GB box
 if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi
 

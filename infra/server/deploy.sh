@@ -25,6 +25,8 @@ cd \$R && PATH=/opt/node/bin:\$PATH npm ci --omit=dev --no-audit --no-fund --log
 if ! cmp -s \$R/er/requirements.txt /opt/dojo/py/requirements.txt 2>/dev/null; then
   rm -rf /opt/dojo/py && python3 -m venv /opt/dojo/py && /opt/dojo/py/bin/pip install -q -r \$R/er/requirements.txt && cp \$R/er/requirements.txt /opt/dojo/py/
 fi
+# The 1Password CLI, for the key relay: installed once, here, so a running server and a fresh one both get it.
+command -v op >/dev/null || \$R/infra/server/op-install.sh
 # Code is read-only to the service: everything it writes belongs in DOJO_HOME (configuration or data).
 chown -R root:root \$R
 # The machine's name (cloud-init would set it back to its IP name on reboot).

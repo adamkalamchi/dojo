@@ -2,6 +2,7 @@
 // Drive's, and a whole doc written in the memo style below. Drive's delete skips the trash, so it is refused.
 import { Marked } from 'marked';
 import { owner } from '../config.ts';
+import { cut } from '../mcp/format.ts';
 import { gcall } from '../sources/api/google.ts';
 import { DRIVE, driveAccounts, driveId, openDrive } from './drive.ts';
 
@@ -26,7 +27,7 @@ export async function googleCall(c: Call): Promise<string> {
   const a = await accountFor(c.url, c.account);
   const r = await gcall<unknown>(a, c.url, { method: c.method, ...json(c.body) }).catch((e: Error) => e.message); // the refusal is the answer: the chat fixes the call
   const t = typeof r === 'string' ? r : JSON.stringify(r);
-  return `${a}: ${t.slice(0, PAGE)}${t.length > PAGE ? `… cut at ${PAGE} of ${t.length} characters: ask for fewer fields` : ''}`;
+  return `${a}: ${cut(t, PAGE, 'ask for fewer fields')}`;
 }
 
 // A memo is plain Markdown as HTML that Docs imports. The setting `memo_print: true` writes headers as strong text rather
