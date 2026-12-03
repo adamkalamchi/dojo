@@ -13,7 +13,12 @@ const item = (name: string, fields: Record<string, string>): Item => ({
 const first = item('first', { hostname: 'API.example.com, up.example.com' });
 const second = item('second', { hostname: 'api.example.org', header: 'X-Api-Key' });
 const op = async (args: string[]) =>
-  args[1] === 'list' ? [{ id: 'first' }, { id: 'second' }] : { first, second }[args[2]];
+  args[1] === 'list'
+    ? [
+        { id: 'first', vault: { id: 'v' } },
+        { id: 'second', vault: { id: 'v' } },
+      ]
+    : { first, second }[args[2]];
 
 async function withFetch(reply: (u: URL, init: RequestInit) => Response, run: () => Promise<void>) {
   const real = globalThis.fetch;

@@ -101,12 +101,12 @@ export function secret(env: string, title: string): string | undefined {
 const run = promisify(execFile);
 /** 1Password CLI's JSON answer (`op item list`, `op item get`), read with this Mac's token, else the server's copy in
  * Parameter Store. A Mac's token may also see the admin vault, so it names the install's vault; the server's service
- * account sees only the main vault, which op then takes as given. */
+ * account sees only the main vault, which op then takes as given (a caller may name one itself). */
 export async function opJson(args: string[]): Promise<unknown> {
   const local = opToken();
   const token = local ?? ssm.get(ssmName('1Password service account token'));
   if (!token) throw new Error('no 1Password service account token');
-  const vaultFlag = local ? ['--vault', vault()] : [];
+  const vaultFlag = local && !args.includes('--vault') ? ['--vault', vault()] : [];
   const env = { ...process.env, OP_SERVICE_ACCOUNT_TOKEN: token };
   const { stdout } = await run(OP_BIN, [...args, ...vaultFlag, '--format', 'json'], { env, timeout: 20_000 });
   return JSON.parse(stdout);

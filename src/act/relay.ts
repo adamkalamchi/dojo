@@ -37,8 +37,9 @@ export function keyOf(i: Item): Key | undefined {
 let cache: { at: number; keys: Key[] } | undefined;
 async function relayKeys(op: typeof opJson): Promise<Key[]> {
   if (cache && Date.now() - cache.at < TTL) return cache.keys;
-  const list = (await op(['item', 'list', '--tags', 'relay'])) as { id: string }[];
-  const items = await Promise.all(list.map((i) => op(['item', 'get', i.id]) as Promise<Item>));
+  const list = (await op(['item', 'list', '--tags', 'relay'])) as { id: string; vault: { id: string } }[];
+  // a service account must name the vault even for an item id: the one the list found it in
+  const items = await Promise.all(list.map((i) => op(['item', 'get', i.id, '--vault', i.vault.id]) as Promise<Item>));
   cache = { at: Date.now(), keys: items.map(keyOf).filter((k) => !!k) };
   return cache.keys;
 }
