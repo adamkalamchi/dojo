@@ -17,7 +17,8 @@ if [ -n "$TEST" ]; then
   echo "accepted by the provider"
 fi
 export OP_SERVICE_ACCOUNT_TOKEN="${OP_SERVICE_ACCOUNT_TOKEN:-$(cat "$HOME/.dojo/op-token")}"
-V=$(../mac/vault.sh) # rotate-key runs from its own folder
+V=$(../mac/vault.sh) A=$(../mac/vault.sh admin) # rotate-key runs from its own folder
+op item get "$TITLE" --vault "$A" < /dev/null > /dev/null 2>&1 && V=$A # an admin key is rotated where it lives
 { op item edit "$TITLE" --vault "$V" "credential=$KEY" </dev/null >/dev/null 2>&1 && echo "vault updated"; } \
   || { op item create --category "API Credential" --title "$TITLE" --vault "$V" "credential=$KEY" </dev/null >/dev/null && echo "vault item created"; }
 [ "${VAULT_ONLY:-}" = 1 ] && exit 0 # a key nothing on the server reads (research use) stays in the vault
