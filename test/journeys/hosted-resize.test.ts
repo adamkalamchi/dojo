@@ -84,6 +84,8 @@ test('a completed, paid checkout through the payment link becomes an invitation:
   });
   assert.deepEqual(signups([session({})]), [{ email: 'ada@example.com', github: 'ada-l', subscription: 'sub_1' }]);
   assert.deepEqual(signups([session({ payment_status: 'unpaid' }), session({ payment_link: null })]), []);
+  const named = session({ client_reference_id: 'Example-User', custom_fields: [] }); // join.sh's payment page names them
+  assert.deepEqual(signups([named]), [{ email: 'ada@example.com', github: 'example-user', subscription: 'sub_1' }]);
   assert.deepEqual(
     signups([session({ custom_fields: [{ key: 'githubusername', text: { value: 'not a handle!' } }] })]),
     [],

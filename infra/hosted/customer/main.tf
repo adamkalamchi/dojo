@@ -40,7 +40,7 @@ locals {
   name   = "dojo-${var.id}"
   tags   = { Name = local.name, dojo-customer = var.id } # dojo-customer is also what its cost budget counts
   prefix = "arn:aws:s3:::${var.bucket}/customers/${var.id}/"
-  domain = "${var.id}.dojo.${var.zone}"
+  domain = "${var.id}.${var.zone}"
 }
 
 resource "aws_iam_role" "server" {

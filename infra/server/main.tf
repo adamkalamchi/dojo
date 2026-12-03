@@ -18,12 +18,15 @@ provider "aws" {
 
 provider "cloudflare" {} # CLOUDFLARE_API_TOKEN from the environment
 
+# Configuration, and CI's apply logs are public: sensitive keeps both out of every plan.
 variable "domain" {
-  type = string # the server's address, e.g. mcp.example.com: "Dojo domain" in the vault and Parameter Store
+  type      = string # the server's address, e.g. mcp.example.com: "Dojo domain" in the vault and Parameter Store
+  sensitive = true
 }
 
 variable "cloudflare_zone_id" {
-  type = string
+  type      = string
+  sensitive = true
 }
 
 data "aws_caller_identity" "me" {}
@@ -162,5 +165,6 @@ output "deploy_bucket" {
 }
 
 output "ip" {
-  value = aws_eip.server.public_ip
+  value     = aws_eip.server.public_ip
+  sensitive = true # CI's apply log is public; `tf.sh output -raw ip` still prints it on a Mac
 }

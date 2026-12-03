@@ -1,6 +1,7 @@
 #!/bin/sh
 # Fast gates on every commit: formatting, size caps, the privacy check over the whole tree (SPEC.md, Layers), secrets,
-# product map, then a model's read of the staged change for anything personal (ci/review.ts, on the dojo server).
+# product map, then a model's read of the staged change for anything personal and the hashed private names (ci/review.ts,
+# on the dojo server, which holds their key). A review that could not run blocks the commit (DOJO_REVIEW_SKIP=1 overrides).
 # Journeys run in CI. Installed by `npm ci` (package.json prepare: core.hooksPath), on a Mac and in a cloud session.
 set -e
 node_modules/.bin/prettier --check --log-level warn src test ci

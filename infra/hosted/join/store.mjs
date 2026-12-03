@@ -7,6 +7,8 @@ import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { createHash, randomUUID } from 'node:crypto';
 
 export const { BUCKET, ZONE, REPO } = process.env;
+/** A customer's server address: their name directly under the operator's zone. */
+export const address = (id) => `${id}.${ZONE}`;
 export const s3 = new S3Client({});
 export const ec2 = new EC2Client({});
 export const iam = new IAMClient({});

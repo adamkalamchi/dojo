@@ -3,16 +3,18 @@
 // paid sign-up (watch.mjs); it is kept in the hosted bucket, never in the repo. The code is public, so the customer's
 // agent clones it with no step of ours and runs infra/hosted/join.sh, which signs them in to GitHub with dojo's
 // sign-in app and no scopes (GitHub's device flow): a token that proves who they are and can reach nothing else. This
-// asks GitHub whose it is and forgets it. An invited handle claims a name (their address),
+// asks GitHub whose it is and forgets it. The invited account claims a name (their address): matched by GitHub's numeric
+// user id, kept at invite time, since a handle can be renamed and registered again by someone else. The claim
 // joins the customer list, and the hosted workflow is dispatched to make their server. Their Mac then asks for its S3
 // keys with the claim secret it chose, and gets them straight from IAM: neither the owner nor any store holds them.
 // Each step leaves a content-free event the owner reads (src/hosted/telemetry.ts has the format).
 import { CreateAccessKeyCommand, DeleteAccessKeyCommand, ListAccessKeysCommand } from '@aws-sdk/client-iam';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { HANDLE } from './rules.mjs';
+import { lookup } from 'node:dns/promises';
+import { HANDLE, invitedAccount } from './rules.mjs';
 import {
   BUCKET,
-  ZONE,
+  address,
   dispatch,
   editList,
   event,
@@ -28,16 +30,24 @@ import {
 } from './store.mjs';
 import { paid, watch } from './watch.mjs';
 
-// A name is a DNS label under the operator's zone: lowercase, 3 to 24 characters, not one the service itself needs.
+// A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
+// for itself (the service's, and the common names a company's own site and mail use).
 const NAME = /^[a-z][a-z0-9-]{1,22}[a-z0-9]$/;
 const NAMING = 'a name is 3 to 24 lowercase letters, digits or hyphens, starting with a letter';
-const RESERVED = new Set(['www', 'api', 'mcp', 'join', 'admin', 'dojo', 'mail', 'status', 'auth']);
+const RESERVED = new Set(
+  `www api app apps mcp join admin dojo mail email smtp imap mx ns ns1 ns2 status auth sso oauth login signin signup
+  account accounts billing pay payments checkout docs doc help support blog news about team jobs careers legal privacy
+  terms security press media shop store home web dev staging test beta demo cdn static assets img images files download
+  downloads console dashboard portal cloud server hosted ops internal root owner robot robotdojo miyagi git ci hooks
+  webhooks community forum events`.split(/\s+/),
+);
 const named = (n) => NAME.test(String(n)) && !RESERVED.has(n);
 const CLAIM = /^[0-9a-f]{64}$/; // the claim secret join.sh makes: 32 random bytes, hex
 const TOKEN = /^gho_[A-Za-z0-9]{36,251}$/; // an OAuth app's token, as GitHub's device flow gives join.sh
 
-/** Whose GitHub token this is, asked of GitHub itself; the token is used for this one request and kept nowhere. Only a
- * token with no scopes is taken (GitHub lists them on every answer), so nobody hands over one that reaches their code. */
+/** Whose GitHub token this is ({login, id}), asked of GitHub itself; the token is used for this one request and kept
+ * nowhere. Only a token with no scopes is taken (GitHub lists them on every answer), so nobody hands over one that
+ * reaches their code. */
 export async function githubLogin(token, fetcher = fetch) {
   const r = await fetcher('https://api.github.com/user', {
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
@@ -45,37 +55,52 @@ export async function githubLogin(token, fetcher = fetch) {
   if (!r.ok) throw fail(401, 'GitHub did not accept that sign-in; run join.sh again');
   if ((r.headers.get('x-oauth-scopes') ?? '').trim())
     throw fail(400, 'send a sign-in with no scopes: run join.sh again');
-  return String((await r.json()).login).toLowerCase();
+  const u = await r.json();
+  return { login: String(u.login).toLowerCase(), id: u.id };
 }
 
-/** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares). */
+/** The numeric id of the GitHub account a handle names today (public, so no token): what a claim is matched on. */
+export async function githubId(handle, fetcher = fetch) {
+  const r = await fetcher(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
+  });
+  if (!r.ok) throw fail(400, `no GitHub account ${handle} (GitHub answered ${r.status})`);
+  return (await r.json()).id;
+}
+
+/** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares), and no
+ * address in the zone yet. */
 async function free(name, list) {
   if (!named(name)) throw fail(400, NAMING);
   const used = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `customers/${name}/`, MaxKeys: 1 }));
-  if (list.some((c) => c.id === name) || used.KeyCount) throw fail(409, `${name} is taken; choose another name`);
+  const inDns = await lookup(address(name)).then(Boolean, () => false); // an address the operator already uses
+  if (list.some((c) => c.id === name) || used.KeyCount || inDns) throw fail(409, `${name} is taken; choose another name`);
 }
 
-const record = (id) => ({ id, bucket: BUCKET, url: `https://${id}.dojo.${ZONE}` });
+const record = (id) => ({ id, bucket: BUCKET, url: `https://${address(id)}` });
 
-/** An invited handle claims its name, once; asking again with the same claim secret answers the same. The invitation
- * is spent first, written only over the copy read, so of two claims at once only one gets a server. */
-export async function claim(login, name, secret) {
-  const invite = await read(`invites/${login}.json`);
-  if (!invite) throw fail(403, 'this GitHub account has no invitation; ask the person who invited you');
-  if (invite.body.id) {
-    if (invite.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
-    return record(invite.body.id);
+/** The invited account claims its name, once; asking again with the same claim secret answers the same. The invitation
+ * is spent first, written only over the copy read, so of two claims at once only one gets a server. `id` is the signed-in
+ * account's numeric id; only the operator's direct invoke (a trial's fictional handle) has none. */
+export async function claim(login, name, secret, id) {
+  // One who just paid through join.sh's payment page is invited now, not at the watch's next look.
+  const held = (await read(`invites/${login}.json`)) ?? (await paid(invite).then(() => read(`invites/${login}.json`)));
+  if (!held) throw fail(402, 'pay first: run join.sh again, which opens the payment page');
+  if (!invitedAccount(held.body, id)) throw fail(403, 'this GitHub account has no invitation');
+  if (held.body.id) {
+    if (held.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
+    return record(held.body.id);
   }
   await free(name, (await read('customers.json'))?.body ?? []);
-  const spent = { ...invite.body, id: name, claim: sha(secret), at: new Date().toISOString() };
-  if (!(await writeIf(`invites/${login}.json`, spent, invite))) throw fail(409, 'busy; run join.sh again');
-  const { subscription } = invite.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
+  const spent = { ...held.body, id: name, claim: sha(secret), at: new Date().toISOString() };
+  if (!(await writeIf(`invites/${login}.json`, spent, held))) throw fail(409, 'busy; run join.sh again');
+  const { subscription } = held.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
   const joined = async (list) => {
     await free(name, list); // checked again on the list as written: another may have taken the name meanwhile
     return [...list, { id: name, ...(subscription && { subscription }) }];
   };
   await editList(joined).catch(async (e) => {
-    await write(`invites/${login}.json`, invite.body); // the name was not theirs after all: the invitation is unspent
+    await write(`invites/${login}.json`, held.body); // the name was not theirs after all: the invitation is unspent
     throw e;
   });
   await write(`claims/${name}.json`, { claim: sha(secret) });
@@ -136,10 +161,13 @@ export async function invite(email, handle, by = 'owner', subscription) {
     throw fail(400, 'an invitation needs an email and a GitHub handle');
   const had = await read(`invites/${g}.json`);
   if (had?.body.id) return { invited: 'already joined' };
-  if (!had)
+  // An invitation from before ids were kept gets one now, keeping what it held.
+  if (!had?.body.github_id)
     await write(`invites/${g}.json`, {
+      ...had?.body,
       email,
       github: g,
+      github_id: await githubId(g),
       invited_at: new Date().toISOString(),
       by,
       ...(subscription && { subscription }),
@@ -166,14 +194,18 @@ export async function handler(e) {
   const route = e.requestContext?.http?.method === 'POST' ? e.rawPath : '';
   try {
     const b = wellFormed(route, e);
-    if (route === '/claim') return reply(200, await claim(await githubLogin(b.github_token), b.name, b.claim));
+    if (route === '/claim') {
+      const who = await githubLogin(b.github_token);
+      return reply(200, await claim(who.login, b.name, b.claim, who.id));
+    }
     if (route === '/keys') return reply(200, await keys(b.id, b.claim));
     return reply(200, await leave(b.id, b.claim));
   } catch (err) {
     // Only the function's own log holds a refusal or failure (its kind, never who): the public URL must not let anyone
     // make the service write to the bucket. The owner reads them with infra/hosted/telemetry.sh.
     console.error(err.status ? `refused ${route} http-${err.status}` : err);
-    return reply(err.status ?? 500, { error: err.status ? err.message : 'the join service failed; try again soon' });
+    const error = err.status ? err.message : 'the join service failed; try again soon';
+    return reply(err.status ?? 500, { error, ...(err.status === 402 && { pay: true }) });
   }
 }
 

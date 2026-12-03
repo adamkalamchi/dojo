@@ -26,10 +26,7 @@ const field = (i: Item, label: string) => i.fields?.find((f) => f.label?.toLower
 /** How an opted-in item is relayed: its credential, the hosts it may go to, and the header that carries it. */
 export function keyOf(i: Item): Key | undefined {
   const value = i.fields?.find((f) => f.id === 'credential' || f.purpose === 'PASSWORD')?.value;
-  const hosts =
-    field(i, 'hostname')
-      ?.toLowerCase()
-      .match(/[^\s,]+/g) ?? [];
+  const hosts = (field(i, 'hostname') ?? '').toLowerCase().match(/[^\s,]+/g) ?? [];
   if (!value || !hosts.length) return undefined;
   const header = field(i, 'header')?.toLowerCase() || 'authorization';
   return { hosts, header, prefix: field(i, 'prefix') ?? (header === 'authorization' ? 'Bearer' : ''), value };
@@ -74,15 +71,19 @@ function lift(head: string, text: string): Content[] {
   return [{ type: 'text', text: `${head}\n${cut(rest, PAGE, 'ask for less')}` }, ...images];
 }
 
-/** The API's answer as the chat sees it: text with the key itself never in it, else an image or a file. */
+/** The API's answer as the chat sees it: text, an image or a file, never with the key in it. An answer that echoes the
+ * key (as sent, base64 or URL-encoded, in any content type) is withheld whole. */
 async function answer(r: Response, uri: string, key: Key): Promise<Content[]> {
-  const scrub = (t: string) => t.replaceAll(key.value, '[key]');
+  const forms = [key.value, Buffer.from(key.value).toString('base64'), encodeURIComponent(key.value)];
+  const holds = (t: string | Buffer) => forms.some((f) => t.includes(f));
   const type = (r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  const to = r.headers.get('location') ?? '';
   if (r.status >= 300 && r.status < 400)
-    return [{ type: 'text', text: scrub(`HTTP ${r.status}: redirect to ${r.headers.get('location')}, not followed.`) }];
+    return [{ type: 'text', text: `HTTP ${r.status}: redirect to ${holds(to) ? '[key]' : to}, not followed.` }];
   const bytes = await readCapped(r);
   const head = `HTTP ${r.status} ${type}${bytes.length >= MAX_READ ? `, the first ${MAX_READ} bytes` : ''}`;
-  if (TEXT.test(type)) return lift(head, scrub(bytes.toString('utf8')));
+  if (holds(bytes)) return [{ type: 'text', text: `${head}: withheld, the answer holds the key.` }];
+  if (TEXT.test(type)) return lift(head, bytes.toString('utf8'));
   if (bytes.length > MAX_FILE) return [{ type: 'text', text: `${head}: ${bytes.length} bytes, too big for a chat.` }];
   const data = bytes.toString('base64');
   const file: Content = type.startsWith('image/')

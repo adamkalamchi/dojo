@@ -1,0 +1,41 @@
+name: infra
+# Applies infra/server's Terraform with the administrator role (dojo-terraform), from main only: ci.yml starts it on a
+# push that changes the Terraform, once the push is main. The `infra` environment, with a deployment branch rule that
+# admits main alone, is the only subject that role trusts (infra/server/ship.tf), so no branch's code can assume it.
+# The repo is public and so is this log: the account id, domain, zone id and state bucket are masked before any use.
+on: workflow_dispatch
+concurrency: infra
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    environment: infra
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_wrapper: false
+      - name: the Terraform role sits beside the deploy role
+        id: role
+        run: | # its account id is masked first: a variable is not, and a public log shows every line
+          A=${DEPLOY#arn:aws:iam::} && echo "::add-mask::${A%%:*}"
+          echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        env:
+          DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        with:
+          role-to-assume: ${{ steps.role.outputs.arn }}
+          aws-region: us-east-1
+      - name: apply the infrastructure
+        working-directory: infra/server
+        run: | # configuration, read and masked here, never in a step's env (the log prints it before any mask)
+          p() { aws ssm get-parameter --name "/dojo/secret/$1" --with-decryption --query Parameter.Value --output text; }
+          T=$(p Cloudflare_API_token) Z=$(p Cloudflare_zone_ID) D=$(p Dojo_domain) S=$(p Terraform_state_bucket)
+          for v in "$T" "$Z" "$D" "${D#*.}" "$S"; do echo "::add-mask::$v"; done
+          export CLOUDFLARE_API_TOKEN=$T TF_VAR_cloudflare_api_token=$T TF_VAR_cloudflare_zone_id=$Z TF_VAR_domain=$D
+          export TF_CLI_ARGS_init="-backend-config=bucket=$S" # the install's own state bucket
+          terraform init -input=false && terraform apply -input=false -auto-approve

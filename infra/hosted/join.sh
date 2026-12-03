@@ -2,7 +2,7 @@
 # On a hosted customer's Mac, run by their coding agent (README, "Get dojo"): their server, and dojo installed here.
 #   infra/hosted/join.sh <name>              the first time; <name> becomes their server's address
 #   infra/hosted/join.sh <recovery-file>     a new Mac, in place of a lost one
-# It proves who they are with the GitHub account the operator invited: they sign in to dojo's GitHub app with no scopes
+# It proves who they are with their GitHub account (one with no invitation pays first, on the page it opens): they sign in to dojo's GitHub app with no scopes
 # (GitHub's device flow, a code they enter at github.com), a token that shows their username and reaches nothing else;
 # the join service asks GitHub whose it is and keeps nothing. It claims the name, and waits while their server is made.
 # Their S3 keys come from the join service to this Mac alone. Then the collector (which also unlocks their server),
@@ -30,19 +30,29 @@ elif [ ! -f "$H/join.json" ]; then
   [[ ${1:-} =~ ^[a-z][a-z0-9-]{1,22}[a-z0-9]$ ]] || die "a name is 3 to 24 lowercase letters, digits or hyphens, starting with a letter"
   CID=$("$REPO/infra/hosted/operator.sh" github_client_id) || die "the operator has not set up dojo's GitHub sign-in yet"
   hub() { curl -sS -m 30 -X POST -H 'accept: application/json' "https://github.com/login/$1" -d "client_id=$CID" "${@:2}"; }
-  [ "$(jq -r '.until // 0' "$H/device.json" 2> /dev/null || echo 0)" -gt "$(date +%s)" ] \
-    || hub device/code -d scope= | jq --argjson now "$(date +%s)" '. + {until: ($now + .expires_in)}' > "$H/device.json"
-  D=$(cat "$H/device.json") GH=
-  echo "Prove who you are on GitHub (dojo sees only your username): open $(jq -r .verification_uri <<< "$D") and enter $(jq -r .user_code <<< "$D")"
-  for _ in $(seq 1 15); do
-    sleep $(($(jq -r .interval <<< "$D") + 1))
-    GH=$(hub oauth/access_token -d "device_code=$(jq -r .device_code <<< "$D")" -d grant_type=urn:ietf:params:oauth:grant-type:device_code | jq -r '.access_token // empty')
-    [ -z "$GH" ] || break
-  done
-  [ -n "$GH" ] || { echo "Waiting for the GitHub code to be entered: run this again once it is."; exit 75; }
-  rm -f "$H/device.json"
+  GH=$(cat "$H/github.token" 2> /dev/null) || GH= # kept from a run that stopped at payment
+  if [ -z "$GH" ]; then
+    [ "$(jq -r '.until // 0' "$H/device.json" 2> /dev/null || echo 0)" -gt "$(date +%s)" ] \
+      || hub device/code -d scope= | jq --argjson now "$(date +%s)" '. + {until: ($now + .expires_in)}' > "$H/device.json"
+    D=$(cat "$H/device.json")
+    echo "Prove who you are on GitHub (dojo sees only your username): open $(jq -r .verification_uri <<< "$D") and enter $(jq -r .user_code <<< "$D")"
+    for _ in $(seq 1 15); do
+      sleep $(($(jq -r .interval <<< "$D") + 1))
+      GH=$(hub oauth/access_token -d "device_code=$(jq -r .device_code <<< "$D")" -d grant_type=urn:ietf:params:oauth:grant-type:device_code | jq -r '.access_token // empty')
+      [ -z "$GH" ] || break
+    done
+    [ -n "$GH" ] || { echo "Waiting for the GitHub code to be entered: run this again once it is."; exit 75; }
+    rm -f "$H/device.json" && printf '%s' "$GH" > "$H/github.token"
+  fi
   CLAIM=$(openssl rand -hex 32)
   R=$(GH=$GH NAME=$1 CLAIM=$CLAIM jq -n '{github_token: env.GH, name: env.NAME, claim: env.CLAIM}' | post claim)
+  if jq -e .pay <<< "$R" > /dev/null 2>&1; then # a paid sign-up names their GitHub account, so their payment finds them
+    LOGIN=$(curl -sS -m 30 -H "authorization: Bearer $GH" https://api.github.com/user | jq -r .login)
+    PAY="$("$REPO/infra/hosted/operator.sh" payment_link)?client_reference_id=$LOGIN"
+    echo "Subscribe (\$$("$REPO/infra/hosted/operator.sh" price_usd_month) a month) at $PAY, then run this again." && open "$PAY"
+    exit 75
+  fi
+  rm -f "$H/github.token"
   jq -e .id <<< "$R" > /dev/null || die "$(jq -r '.error // "the join service did not answer; run this again"' <<< "$R" 2> /dev/null)"
   CLAIM=$CLAIM jq '. + {claim: env.CLAIM}' <<< "$R" > "$H/join.json"
 fi

@@ -11,6 +11,10 @@ export const DISK_GB = 50; // where a disk starts (infra/hosted/customer/main.tf
 export const AUTO = { type: 'm7g.medium', disk_gb: 150 };
 export const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/; // a GitHub username, lowercased
 
+/** An invitation is claimed by the account it was made for, by GitHub's numeric id: a handle can be renamed and taken
+ * again by someone else. Only the operator's direct invoke (a trial's fictional handle, no account) has no id to match. */
+export const invitedAccount = (invite, id) => id === undefined || invite.github_id === id;
+
 // One hourly health sample (src/hosted/telemetry.ts): short of memory, swapping, or more work than processors.
 const tight = (h) =>
   h.memory.available < 0.1 * h.memory.total || h.memory.swap_used > 0.1 * h.memory.total || h.cpu.load[1] > h.cpu.count;
@@ -50,7 +54,7 @@ export function nextSize(customer, events) {
 export function signups(sessions) {
   return sessions.flatMap((s) => {
     const field = (s.custom_fields ?? []).find((f) => /github/i.test(`${f.key} ${f.label?.custom ?? ''}`));
-    const github = String(field?.text?.value ?? '')
+    const github = String(s.client_reference_id ?? field?.text?.value ?? '') // join.sh's payment page names them
       .trim()
       .replace(/^@/, '')
       .toLowerCase();

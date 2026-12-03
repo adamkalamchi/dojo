@@ -1,5 +1,5 @@
 // Journey: a session calls an outside API through the server; the server attaches the owner's key for that host only,
-// and the key never comes back, not in the answer and not by a redirect.
+// and the key never comes back, not in the answer (plain or encoded) and not by a redirect.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { keyOf, relayCall, type Item } from '../../src/act/relay.ts';
@@ -45,16 +45,23 @@ test('a key is read from its item: Bearer on authorization by default, no prefix
 test('each key goes to its own host only; the answer never shows it; infrastructure and odd URLs are refused', async () => {
   const sent: Headers[] = [];
   await withFetch(
-    (_u, init) => {
+    (u, init) => {
       sent.push(init.headers as Headers);
       assert.equal(init.redirect, 'manual');
+      if (u.pathname === '/b64')
+        // the key echoed base64-encoded, in a file
+        return new Response(Buffer.from(`x${btoa('sk-second')}x`), { headers: { 'content-type': 'application/zip' } });
       return Response.json({ echo: 'sk-second' });
     },
     async () => {
       const [r] = await relayCall({ url: 'https://api.example.org/v1/things' }, op);
       assert.equal(sent[0].get('x-api-key'), 'sk-second');
       assert.equal(sent[0].get('authorization'), null);
-      assert.match((r as { text: string }).text, /^HTTP 200 application\/json\n\{"echo":"\[key\]"\}$/);
+      assert.equal((r as { text: string }).text, 'HTTP 200 application/json: withheld, the answer holds the key.');
+      const encoded = await relayCall({ url: 'https://api.example.org/b64' }, op);
+      assert.deepEqual(encoded, [
+        { type: 'text', text: 'HTTP 200 application/zip: withheld, the answer holds the key.' },
+      ]);
       const [other] = await relayCall({ url: 'https://api.example.net/' }, op);
       assert.match(
         (other as { text: string }).text,
@@ -67,7 +74,7 @@ test('each key goes to its own host only; the answer never shows it; infrastruct
         'https://s3.amazonaws.com/x',
       ])
         assert.doesNotMatch(((await relayCall({ url }, op))[0] as { text: string }).text, /^HTTP/, url);
-      assert.equal(sent.length, 1, 'nothing refused was sent');
+      assert.equal(sent.length, 2, 'nothing refused was sent');
     },
   );
 });
@@ -78,16 +85,13 @@ test('a redirect is shown, never followed; an image comes back as an image, also
   await withFetch(
     (u) =>
       u.pathname === '/moved'
-        ? new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })
+        ? new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/?k=sk-first' } })
         : u.pathname === '/gen'
           ? Response.json({ data: [{ b64_json: png }] })
           : new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } }),
     async () => {
       const [moved] = await relayCall({ url: 'https://api.example.com/moved' }, op);
-      assert.equal(
-        (moved as { text: string }).text,
-        'HTTP 302: redirect to https://elsewhere.example.com/, not followed.',
-      );
+      assert.equal((moved as { text: string }).text, 'HTTP 302: redirect to [key], not followed.');
       const [, img] = await relayCall({ url: 'https://up.example.com/pic' }, op);
       assert.deepEqual(img, { type: 'image', data: 'AQID', mimeType: 'image/png' });
       const [said, made] = await relayCall({ url: 'https://up.example.com/gen' }, op);

@@ -20,7 +20,8 @@ What belongs where (this public code, their own private apps repo, their configu
    hyphens. It becomes their address; it need not be their name.
 3. Run `infra/hosted/join.sh <name>` from the clone; run it again while it exits 75. It proves who they are with a
    GitHub sign-in that reaches nothing of theirs: show them the code it prints, which they enter at the GitHub page it
-   names. Then it waits while their server is made and until it first unlocks.
+   names. Without a subscription it opens the operator's payment page, named for their GitHub account; once they have
+   paid, running it again goes on. Then it waits while their server is made and until it first unlocks.
 4. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
    `~/.dojo/app/infra/hosted/ask.sh budget`.
 5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new Claude Code
@@ -54,7 +55,9 @@ prefix `VAULT_ONLY=1` until the server exists). Do not run any of it in someone 
    'aws ssm put-parameter --name /dojo/token --type SecureString --overwrite --value "$(op read "op://dojo/Dojo MCP
    token/credential")" > /dev/null'`.
 7. GitHub, in their fork: an environment `ship` with variables `DOJO_DEPLOY_ROLE`, `DOJO_DEPLOY_BUCKET` and
-   `DOJO_INSTANCE_ID` (the `deploy_role`, `deploy_bucket` and `instance_id` outputs of `infra/server/tf.sh output`).
+   `DOJO_INSTANCE_ID` (the `deploy_role`, `deploy_bucket` and `instance_id` outputs of `infra/server/tf.sh output`),
+   and an environment `infra`, deployable from `main` only (a deployment branch rule), with `DOJO_DEPLOY_ROLE` and
+   `DOJO_DEPLOY_BUCKET`: the Terraform role trusts it alone (`infra.yml`, `drill.yml`, `hosted.yml`).
    The first deploy: `infra/server/admin.sh infra/server/deploy.sh`; from then on every push is tested, merged to main
    and deployed by `ci.yml`.
 8. Model work: `ask.sh --keep "Anthropic API key" "Your Anthropic API key"`, optionally `"OpenAI API key"` (search by

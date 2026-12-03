@@ -5,7 +5,8 @@
 //   git diff --cached | node dojo-hook.mjs review   (.githooks/pre-commit: the server reviews the staged change)
 // Env: DOJO_URL (default: config.json url), DOJO_TOKEN (default DOJO_HOME/token).
 // In a cloud session there is no token: the environment's network secret adds it on the way out.
-// It never blocks the user: any failure exits 0 with no output. It is also the module every request from a Mac to its
+// It never blocks the user, except the pre-commit review, which fails closed: any other failure exits 0 with no output.
+// It is also the module every request from a Mac to its
 // server goes through (send, below; src/config.ts), so the pin is checked in one place.
 import { X509Certificate, createHash } from 'node:crypto';
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -21,10 +22,7 @@ const local = (name, home = HOME) => { try { return JSON.parse(readFileSync(join
 const BASE = process.env.DOJO_URL ?? local('config.json').url ?? '';
 const real = (p) => { try { return realpathSync(p); } catch { return ''; } }; // not a file (node -e's arguments): not this script
 const MAIN = !!process.argv[1] && real(process.argv[1]) === import.meta.filename; // run as a hook, not imported
-if (MAIN && !BASE) {
-  if (event === 'review') console.error('dojo review skipped: no dojo server here (DOJO_URL); CI\'s review still blocks the push');
-  process.exit(0);
-}
+if (MAIN && !BASE) process.exit(event === 'review' ? unreviewed('no dojo server here: DOJO_URL') : 0);
 if (MAIN && event === 'install-cloud') { installCloud(); process.exit(0); }
 
 /** Dojo's hooks in a Claude Code settings object, every other hook kept: the one copy, for a Mac's settings
@@ -198,10 +196,10 @@ async function main() {
 
 /**
  * The pre-commit review: the staged diff (stdin) goes to the server's review_change tool, the check CI runs after a push
- * (ci/review.ts), so a personal line is stopped before it is committed. It authenticates as every request here does:
- * the dojo key in DOJO_HOME/token on a Mac, the environment's network secret in a cloud session. 1 blocks the commit.
- * An unreachable server, or a review that could not run (no budget left, a model down), lets the commit through with a
- * warning: a commit must not wait on the network, and CI's review still blocks the push.
+ * (ci/review.ts), plus the hashed private names only the server holds, so a personal line is stopped before it is
+ * committed. It authenticates as every request here does: the dojo key in DOJO_HOME/token on a Mac, the environment's
+ * network secret in a cloud session. 1 blocks the commit, and so does a review that could not run (no server, offline,
+ * no budget left, a model down): the repo is public, so a push publishes the commit before CI's review reads it.
  */
 async function review() {
   const diff = readFileSync(0, 'utf8');
@@ -214,9 +212,19 @@ async function review() {
     console.error(out);
     return /^review: nothing personal$/m.test(out) ? 0 : 1;
   } catch (e) {
-    console.error(`dojo review did not run (${e?.message ?? e}); committing anyway: CI's review still blocks the push`);
-    return 0;
+    return unreviewed(e?.message ?? e);
   }
+}
+
+/** A commit whose review did not run is blocked, unless DOJO_REVIEW_SKIP=1 lets it through unread, with a loud warning. */
+function unreviewed(why) {
+  if (process.env.DOJO_REVIEW_SKIP !== '1') {
+    console.error(`dojo review did not run (${why}): commit blocked. DOJO_REVIEW_SKIP=1 commits it unreviewed.`);
+    return 1;
+  }
+  console.error(`WARNING: dojo review did not run (${why}); DOJO_REVIEW_SKIP=1 commits it UNREVIEWED.`);
+  console.error('WARNING: this repo is public: a push publishes the commit before CI reviews it. Run the review first.');
+  return 0;
 }
 
 if (MAIN && event === 'review') review().then((code) => process.exit(code));

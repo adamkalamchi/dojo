@@ -14,9 +14,11 @@ server goes through one client that sends only to the TLS key their attested ser
 
 ## How a customer joins (no step by the owner after the invitation)
 
-1. They pay through the operator's payment link (the operator's monthly price, `price_usd_month`, whatever size their server becomes), which collects their
-   email and GitHub username. Within five minutes the join service sees the paid checkout in Stripe (a restricted key,
-   read-only: checkout sessions, subscriptions, customers) and invites them on its own (`join/watch.mjs`). The owner
+1. They pay through the operator's payment link (the operator's monthly price, `price_usd_month`, whatever size their server becomes),
+   which join.sh opens when their GitHub account has no invitation, naming that account (`client_reference_id`). Their
+   next claim finds the paid checkout in Stripe (a restricted key, read-only: checkout sessions, subscriptions,
+   customers) and invites them on the spot; the watch does the same every five minutes for one who paid elsewhere, with
+   the payment page's GitHub username field (`join/watch.mjs`). The owner
    invites test users without payment: workflow `hosted`, action `onboard`, with an email and a GitHub handle.
 2. An invitation is kept in the hosted bucket (`invites/`), never in the repo; it is what lets their GitHub sign-in
    claim a server. The code is public, so nothing at GitHub changes for them. No id, email or handle appears
@@ -30,7 +32,7 @@ server goes through one client that sends only to the TLS key their attested ser
    GitHub whose it is, refuses one with any scope, and keeps nothing of it. A request in the wrong shape is refused in
    milliseconds, before GitHub or the bucket is asked anything, and a refusal is only a line in the function's log.
    The watch is its own function on a schedule, whose invocations a flood delays (queued and retried) but cannot drop. An invited
-   handle claims the name (`<name>.dojo.<zone>`): the invitation is spent first, written only over the copy read, so
+   handle claims the name (`<name>.<zone>`; common names and any address already in the zone are kept for the operator): the invitation is spent first, written only over the copy read, so
    one invitation makes one server; the name joins `customers.json` (also a conditional write), and the service
    dispatches `apply`. Their
    Mac then fetches its S3 keys with the claim secret it chose: the service makes them in IAM and hands them straight
