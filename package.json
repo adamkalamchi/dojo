@@ -32,7 +32,7 @@
     "@aws-sdk/client-cost-explorer": "3.1160.0",
     "@aws-sdk/client-s3": "3.1160.0",
     "@aws-sdk/client-ssm": "3.1160.0",
-    "@electric-sql/pglite": "0.5.14",
+    "@electric-sql/pglite": "0.6.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "ai": "7.0.177",
     "cbor-x": "1.6.0",
