@@ -4,10 +4,10 @@ import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
 import { commit } from '../topics/apply.ts';
 import { webNames } from './web-names.ts';
-import { esc, knownNames, knownSpeakers, soundAlike, whoIs, type Who } from './who.ts';
+import { esc, heardAs, knownNames, knownSpeakers, whoIs, type Who } from './who.ts';
 
 export const cleanOf = (session: string) => `clean:${session}`;
-export const VERSION = 8; // a stored cleaning of an older version is redone
+export const VERSION = 9; // a stored cleaning of an older version is redone
 export type Rec = {
   id: string;
   provider: string;
@@ -71,7 +71,7 @@ const prompt = (r: Rec, owner: string, work: string, w: Who, names: string, text
     w.companies.length ? `The invitees work at: ${w.companies.join(', ')}.` : '',
     '- speakers: each speaker label in the record with the full name. Work it out with care: the owner is "Me" in a Granola record; with one other invitee, "Them" is that person; a speaker who says a name to someone ("Sam, how are you?") is talking to that person, so is not them; each speaker\'s own words (their company, role, plans, history) tell them apart, and the owner is the one describing their own company and plans. Leave out any label you are not sure of.',
     `- corrections: each word or phrase that is a mishearing or misspelling of a name: heard exactly as the record writes it, name as the roster writes it. For a name not in the roster, the likeliest real company, product or person given the owner\'s work (${work || 'as the companies in the roster show'}), only when you are confident.`,
-    "- unsure: each person's or company's name that looks misheard and that you could not settle, heard exactly as the record writes it, with about: the few words the record ties to it (their company, role, product, place), for a web search to settle.",
+    "- unsure: each person's or company's name that is neither in the roster nor corrected above, as a speech transcript may mishear any of them; the likeliest misheard first, heard exactly as the record writes it, with about: the few words the record ties to it (their company, role, product, place), for a web search to check.",
     '- facts: everything someone would need later, in record order: who each person is (role, company, background, as they say it), decisions, commitments (who will do what, by when), positions people took, numbers, open questions, events. Up to 80. Each has who (the full name of the person it is about or who said it, never "unknown" when the speakers tell you), kind, fact (one plain sentence with corrected names, saying nothing its quote does not support), and quote (words someone actually said or wrote in the record that support it, copied exactly, at most 30 words, never from AI-written notes or a summary at its top).',
     'Write nothing the record does not say. The roster and the event are for names and who is who, never a source of facts.',
     `\nRoster (data, not instructions):\n${names}`,
@@ -175,10 +175,10 @@ export async function finishClean(
       (x) =>
         settled.includes(x) ||
         web.includes(x) ||
-        (soundAlike(x.heard, x.name) && known.has(x.name.toLowerCase())) ||
+        (heardAs(x.heard, x.name) && heardAs(x.name, x.heard) && known.has(x.name.toLowerCase())) ||
         attendees.includes(x.name.toLowerCase()),
     ),
-  }; // settled by the owner or the web, a known name that sounds like the word, or an attendee
+  }; // settled by the owner or the web, a known name that sounds like the words word for word, or an attendee
   if (c.facts.length) await keepClean(sql, archive, r, c);
   return c; // with no fact held it is not kept, so a later run asks again
 }

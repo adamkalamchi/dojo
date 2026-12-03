@@ -108,17 +108,17 @@ const invitedCompanies = async (sql: Sql, domains: string[]) =>
   ).rows.map((c) => companyWords(c.name, c.domain)[0]);
 
 const code = (w: string) => doubleMetaphone(w)[0]; // the primary Double Metaphone code
-/** Two names sound alike when any of their words share a Double Metaphone code ("Nor Wind" and Northwind, "Atom" and Atomix). */
-export const soundAlike = (a: string, b: string) => {
-  const codes = (x: string) =>
-    new Set(
-      x
-        .split(/[\s-]+/)
-        .map(code)
-        .filter((c) => c.length >= 2),
-    );
-  return [...codes(a)].some((c) => codes(b).has(c));
+const words = (x: string) => x.split(/[\s-]+/);
+/** Two words sound alike when their codes match, or one starts the other and is at least three long, as when a sound at a name's end is lost. */
+const wordAlike = (a: string, b: string) => {
+  const [x, y] = [code(a), code(b)].sort((p, q) => p.length - q.length);
+  return x.length >= 2 && (x === y || (x.length >= 3 && y.startsWith(x)));
 };
+/** Two names sound alike when any of their words do ("Nor Wind" and Northwind, "Atom" and Atomix). */
+export const soundAlike = (a: string, b: string) => words(a).some((w) => words(b).some((n) => wordAlike(w, n)));
+/** Every word of three letters or more in `heard` sounds like one of the name's words. */
+export const heardAs = (heard: string, name: string) =>
+  words(heard).every((w) => w.length < 3 || words(name).some((n) => wordAlike(w, n)));
 
 /** Every name dojo knows, lower-cased: people, their other names, and companies by name and by their domain's words. */
 export const knownNames = async (sql: Sql) =>
