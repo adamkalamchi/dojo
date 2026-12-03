@@ -131,7 +131,7 @@ async function batchJobs(sql: Sql, p: P, log: Log) {
     const b = anthropicBatches();
     if (!b) return;
     const n = await collectBatch({ sql, ...p }, b);
-    const cards = await batchCards({ sql, ...p }, b, await needCards(sql, 10, true));
+    const cards = await batchCards({ sql, ...p }, b, await needCards(sql, 12, true));
     if (n || cards) log(`${stamp()} batch: ${n} summaries filed${cards && `; ${cards}`}`);
   } catch (e) {
     quietOnce(log, `batch collect failed: ${(e as Error).message}`);

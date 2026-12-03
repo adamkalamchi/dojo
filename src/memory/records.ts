@@ -18,9 +18,9 @@ const writer = (provider: string) =>
     : ({ model: 'claude-haiku-5-5', effort: 'high' } as const); // by value
 const CardOut = z.object({ card: z.string() });
 
-// Trial (owner, 2026-12-02): a fixed set, the 10 newest meetings with a real conversation in them, graded first.
+// Trial (owner, 2026-12-02): a fixed set, the 12 newest meetings with a real conversation in them; the 10 sound ones are graded.
 const TRIAL = `select id from sessions s where provider = any($4) and last_at < '2026-12-03'
-  and (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > 5000 order by last_at desc limit 10`;
+  and (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > 5000 order by last_at desc limit 12`;
 
 /** Finished meetings of any length (the owner: mine every call) and long documents, newest first, without a current card. */
 export async function needCards(sql: Sql, limit: number, trial = false): Promise<Rec[]> {
