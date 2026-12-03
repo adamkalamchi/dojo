@@ -11,6 +11,10 @@ export const tools =
 
 export const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 
+/** A long answer cut to its first `max` characters, saying how long it was and how to ask for less. */
+export const cut = (t: string, max: number, ask: string) =>
+  t.length > max ? `${t.slice(0, max)}… cut at ${max} of ${t.length} characters: ${ask}` : t;
+
 // The current time as an ISO string, the timestamp every archive event carries.
 export const now = () => new Date().toISOString();
 

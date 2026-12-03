@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { followupPack } from '../act/followup.ts';
 import { draftEmail } from '../act/gmail.ts';
 import { readDrive } from '../act/drive.ts';
+import { relayCall } from '../act/relay.ts';
 import { braveSearch } from '../act/web.ts';
 import { googleCall, writeMemo } from '../act/google.ts';
 import type { Sql } from '../index/db.ts';
@@ -17,6 +18,7 @@ export function registerActTools(s: McpServer, sql: Sql, home: string) {
   registerEmailTool(s);
   registerWebTools(s);
   registerGoogleTools(s);
+  registerRelayTool(s);
 }
 
 /** What a note or a reply is written from: a Drive file, or everything recent with a person or company. */
@@ -110,5 +112,22 @@ function registerGoogleTools(s: McpServer) {
       account: z.string().optional().describe('the account for a new doc'),
     },
     async (a) => text(await writeMemo(a)),
+  );
+}
+
+/** Any outside API the owner holds a key for, called through the server so the key never reaches the session. */
+function registerRelayTool(s: McpServer) {
+  const tool = tools(s);
+  tool(
+    'call_api',
+    "One HTTPS request to an outside API with the owner's key for its host attached by the server; the key never comes back. Only hosts the owner has opted a key in for (a refusal lists them). Redirects are shown, not followed. Images come back as images, other files as a resource, text cut at 20,000 characters.",
+    {
+      url: z.url(),
+      method: z.enum(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']).optional(),
+      headers: z.record(z.string(), z.string()).optional().describe('extra headers'),
+      body: z.unknown().optional().describe('JSON, or a string sent as is'),
+      session_id: z.string().optional().describe('this session, for the call log'),
+    },
+    async (a) => ({ content: await relayCall(a) }),
   );
 }

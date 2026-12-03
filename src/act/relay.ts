@@ -1,0 +1,100 @@
+// A key relay: any Claude session asks the server to call an outside API, and the server attaches the owner's key, which
+// never goes back to the session. A key is relayed only when its 1Password item opts in: tag `relay`, its `hostname`
+// field naming the host(s) it may go to, and optional `header` and `prefix` fields for how the API reads it. Each key
+// goes only to its own hosts, over https, and never follows a redirect (custom headers would go with it, cross-origin).
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { cut } from '../mcp/format.ts';
+import { opJson } from '../secrets.ts';
+
+type Field = { id?: string; label?: string; value?: string; purpose?: string };
+export type Item = { fields?: Field[] };
+type Key = { hosts: string[]; header: string; prefix: string; value: string };
+type Call = { url: string; method?: string; headers?: Record<string, string>; body?: unknown; session_id?: string };
+type Content = CallToolResult['content'][number];
+
+// Infrastructure no relayed key may reach, whatever an item says: its own keys live elsewhere and a mistake there costs most.
+const NEVER = /(^|\.)(amazonaws\.com|github\.com|githubusercontent\.com|cloudflare\.com|1password\.com)$/;
+const TTL = 5 * 60_000; // 1Password rate-limits a service account by the hour
+const MAX_READ = 5 << 20;
+const MAX_FILE = 3_750_000; // an image or file handed to the chat: Claude refuses an image over 5 MB as base64
+const PAGE = 20_000;
+const TEXT = /^text\/|json|xml|javascript|urlencoded|^$/;
+
+const field = (i: Item, label: string) => i.fields?.find((f) => f.label?.toLowerCase() === label)?.value?.trim();
+
+/** How an opted-in item is relayed: its credential, the hosts it may go to, and the header that carries it. */
+export function keyOf(i: Item): Key | undefined {
+  const value = i.fields?.find((f) => f.id === 'credential' || f.purpose === 'PASSWORD')?.value;
+  const hosts =
+    field(i, 'hostname')
+      ?.toLowerCase()
+      .match(/[^\s,]+/g) ?? [];
+  if (!value || !hosts.length) return undefined;
+  const header = field(i, 'header')?.toLowerCase() || 'authorization';
+  return { hosts, header, prefix: field(i, 'prefix') ?? (header === 'authorization' ? 'Bearer' : ''), value };
+}
+
+let cache: { at: number; keys: Key[] } | undefined;
+async function relayKeys(op: typeof opJson): Promise<Key[]> {
+  if (cache && Date.now() - cache.at < TTL) return cache.keys;
+  const list = (await op(['item', 'list', '--tags', 'relay'])) as { id: string }[];
+  const items = await Promise.all(list.map((i) => op(['item', 'get', i.id]) as Promise<Item>));
+  cache = { at: Date.now(), keys: items.map(keyOf).filter((k) => !!k) };
+  return cache.keys;
+}
+
+/** Why a URL may not carry a key at all, or nothing when it may. */
+function refusal(u: URL | null): string | undefined {
+  if (u?.protocol !== 'https:') return 'Only an https URL.';
+  if (u.port || u.username || u.password) return 'No port or user name in the URL.';
+  if (NEVER.test(u.hostname)) return `${u.hostname} is infrastructure: never relayed.`;
+}
+
+/** The body up to MAX_READ bytes, streamed so a response without a length stops there too. */
+async function readCapped(r: Response) {
+  const chunks: Uint8Array[] = [];
+  let n = 0;
+  for await (const c of r.body ?? []) {
+    chunks.push(c);
+    if ((n += c.length) >= MAX_READ) break; // leaving the loop cancels the rest of the stream
+  }
+  return Buffer.concat(chunks).subarray(0, MAX_READ);
+}
+
+/** The API's answer as the chat sees it: text with the key itself never in it, else an image or a file. */
+async function answer(r: Response, uri: string, key: Key): Promise<Content[]> {
+  const scrub = (t: string) => t.replaceAll(key.value, '[key]');
+  const type = (r.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase();
+  if (r.status >= 300 && r.status < 400)
+    return [{ type: 'text', text: scrub(`HTTP ${r.status}: redirect to ${r.headers.get('location')}, not followed.`) }];
+  const bytes = await readCapped(r);
+  const head = `HTTP ${r.status} ${type}${bytes.length >= MAX_READ ? `, the first ${MAX_READ} bytes` : ''}`;
+  if (TEXT.test(type))
+    return [{ type: 'text', text: `${head}\n${cut(scrub(bytes.toString('utf8')), PAGE, 'ask for less')}` }];
+  if (bytes.length > MAX_FILE) return [{ type: 'text', text: `${head}: ${bytes.length} bytes, too big for a chat.` }];
+  const data = bytes.toString('base64');
+  const file: Content = type.startsWith('image/')
+    ? { type: 'image', data, mimeType: type }
+    : { type: 'resource', resource: { uri, mimeType: type, blob: data } };
+  return [{ type: 'text', text: head }, file];
+}
+
+/** One HTTPS call with the owner's key for its host attached; one log line per call, never the path, query, body or key. */
+export async function relayCall(c: Call, op = opJson): Promise<Content[]> {
+  const u = URL.parse(c.url);
+  const refused = refusal(u);
+  if (refused || !u) return [{ type: 'text', text: refused ?? '' }];
+  const keys = await relayKeys(op);
+  const key = keys.find((k) => k.hosts.includes(u.hostname));
+  const hosts = keys.flatMap((k) => k.hosts).join(', ') || 'none';
+  if (!key) return [{ type: 'text', text: `No relayed key for ${u.hostname}. Relayed hosts: ${hosts}.` }];
+  const headers = new Headers(c.headers);
+  const raw = c.body === undefined || typeof c.body === 'string';
+  if (!raw && !headers.has('content-type')) headers.set('content-type', 'application/json');
+  headers.set(key.header, key.prefix ? `${key.prefix} ${key.value}` : key.value);
+  const body = raw ? (c.body as string | undefined) : JSON.stringify(c.body);
+  const signal = AbortSignal.timeout(30_000);
+  const r = await fetch(u, { method: c.method, headers, body, redirect: 'manual', signal });
+  console.log(`relay ${c.session_id ?? '-'} ${u.hostname} ${r.status}`);
+  return answer(r, c.url, key);
+}
