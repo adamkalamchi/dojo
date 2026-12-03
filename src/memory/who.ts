@@ -114,8 +114,6 @@ const wordAlike = (a: string, b: string) => {
   const [x, y] = [code(a), code(b)].sort((p, q) => p.length - q.length);
   return x.length >= 2 && (x === y || (x.length >= 3 && y.startsWith(x)));
 };
-/** Two names sound alike when any of their words do ("Nor Wind" and Northwind, "Atom" and Atomix). */
-export const soundAlike = (a: string, b: string) => words(a).some((w) => words(b).some((n) => wordAlike(w, n)));
 /** Every word of three letters or more in `heard` sounds like one of the name's words. */
 export const heardAs = (heard: string, name: string) =>
   words(heard).every((w) => w.length < 3 || words(name).some((n) => wordAlike(w, n)));

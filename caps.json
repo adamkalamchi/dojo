@@ -1,5 +1,5 @@
 {
-  "core_lines": 11737,
+  "core_lines": 11736,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": "2026-12-03: core 11735 -> 11743 (+8) for images an API sends inside JSON, lifted out by the key relay, approved by the owner. 2026-12-03: core 11623 -> 11735 (+112) for call_api, the key relay (src/act/relay.ts), approved by the owner (about +110). Before it, 11577 -> 11625 (+48) for web name lookups: a misheard name the cleaning cannot settle is searched with what the record ties to it and taken by sound and recurrence, approved by the owner. How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
