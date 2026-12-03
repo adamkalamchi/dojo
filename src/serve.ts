@@ -22,7 +22,7 @@ import { warmSearch } from './index/warm.ts';
 import { hasFullDiskAccess } from './macapp.ts';
 import { listen } from './mcp/http.ts';
 import { anthropicBatches, collectBatch } from './memory/batch.ts';
-import { batchCards, needCards } from './memory/records.ts';
+import { batchCards, needCards, type Scope } from './memory/records.ts';
 import { digest, nightly, understand } from './nightly.ts';
 import { watchServer } from './notify/digest.ts';
 import { mirrorIdentity } from './persona/style.ts';
@@ -131,8 +131,8 @@ async function batchJobs(sql: Sql, p: P, log: Log) {
     const b = anthropicBatches();
     if (!b) return;
     const n = await collectBatch({ sql, ...p }, b);
-    const first = owner().cards as number | 'all' | undefined; // the owner's rollout: off, the newest N real meetings, or all
-    const cards = first && (await batchCards({ sql, ...p }, b, await needCards(sql, 50, first)));
+    const scope = owner().cards as Scope | undefined; // the owner's rollout; none is off
+    const cards = scope && (await batchCards({ sql, ...p }, b, await needCards(sql, 50, scope)));
     if (n || cards) log(`${stamp()} batch: ${n} summaries filed${cards && `; ${cards}`}`);
   } catch (e) {
     quietOnce(log, `batch collect failed: ${(e as Error).message}`);

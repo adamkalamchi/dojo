@@ -7,7 +7,7 @@ import { byKeys, pruneSegment } from '../../src/archive/prune.ts';
 import { appendRecords, withArchive } from '../../src/archive/serial.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
-import { forgetKept } from '../../src/index/forget.ts';
+import { forgetPruned } from '../../src/index/forget.ts';
 import { makeHome } from '../fixtures.ts';
 import { apps } from '../../src/apps.ts';
 import { parse } from '../../src/index/types.ts';
@@ -57,9 +57,19 @@ test('pruning a kept file takes out it, its reading and what the index made of t
 
   const p = await withArchive(h.archive, (a) => pruneSegment(a, seg, byKeys('files', new Set(['drive:letter']))));
   assert.deepEqual([p?.dropped, p?.kept], [2, 2], 'the file and its reading go; the other file and reading stay');
-  assert.deepEqual(await forgetKept(sql, ['drive:letter']), { turns: 2, appRows: 1 });
+  assert.deepEqual(await forgetPruned(sql, 'files', ['drive:letter']), { turns: 2, appRows: 1 });
   assert.equal(await count("select 1 from turns where id like '%letter%' or session_id like '%letter%'"), 0);
   assert.ok((await count("select 1 from turns where id like '%firing%'")) > 0, 'the other file is untouched');
+  await sql.query(`insert into sessions (id, provider) values ('granola:n1', 'granola')`);
+  await sql.query(
+    `insert into turns (id, session_id, provider, role, text, text_hash) values ('g1', 'granola:n1', 'granola', 'doc', 'hi', 'g1')`,
+  );
+  await forgetPruned(sql, 'granola', ['n1']);
+  assert.equal(
+    await count("select 1 from sessions where id = 'granola:n1'"),
+    0,
+    "a pruned meeting's own session goes too",
+  );
   const keys = await withArchive(h.archive, async (a) =>
     (a.db.prepare('select key from records').all() as { key: string }[]).map((r) => r.key),
   );

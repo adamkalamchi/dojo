@@ -52,12 +52,17 @@ async function getJson<T>(name: string, base: string, path: string, token: strin
 }
 
 const GRANOLA = 'https://public-api.granola.ai/v1';
-type Page = {
-  notes?: { id: string; created_at?: string }[];
-  data?: { id: string; created_at?: string }[];
-  hasMore?: boolean;
-  cursor?: string;
-};
+type Folder = { id: string; name: string; parent_folder_id?: string | null };
+/** Every item of a Granola list, page by page. */
+async function* listed<T>(key: string, path: string, k: 'notes' | 'folders'): AsyncGenerator<T> {
+  let cursor: string | undefined;
+  do {
+    const at = cursor ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : '';
+    const page = await getJson<Record<string, any>>('granola', GRANOLA, path + at, key);
+    yield* page[k] ?? page.data ?? [];
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+}
 type Lines = { transcript?: unknown[] | null; hasMore?: boolean; cursor?: string | null };
 
 /** A Granola note's whole transcript, page by page; null when the workspace keeps transcripts from the API (403). */
@@ -87,36 +92,40 @@ export async function captureGranola(a: Archive, w: Writer) {
   const key = secret('GRANOLA_API_KEY', 'Granola API key');
   if (!key) throw new Error('granola: no API key');
   const again = a.cursor<number>('granola:version') !== GRANOLA_VERSION;
-  let cursor: string | undefined;
   let added = 0;
-  do {
-    const page = await getJson<Page>(
-      'granola',
-      GRANOLA,
-      `/notes${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ''}`,
-      key,
-    );
-    for (const n of page.notes ?? page.data ?? []) {
-      if (!again && a.hasKey('granola', n.id)) continue;
-      const full = {
-        note: await getJson('granola', GRANOLA, `/notes/${n.id}`, key),
-        transcript: await transcript(key, n.id),
-      };
-      if (
-        await w.put({
-          source: 'granola',
-          kind: 'note',
-          key: n.id,
-          at: n.created_at ?? null,
-          body: JSON.stringify(full),
-        })
-      )
-        added++;
-    }
-    cursor = page.hasMore ? page.cursor : undefined;
-  } while (cursor);
+  for await (const n of listed<{ id: string; created_at?: string }>(key, '/notes', 'notes')) {
+    if (!again && a.hasKey('granola', n.id)) continue;
+    const full = {
+      note: await getJson('granola', GRANOLA, `/notes/${n.id}`, key),
+      transcript: await transcript(key, n.id),
+    };
+    if (
+      await w.put({ source: 'granola', kind: 'note', key: n.id, at: n.created_at ?? null, body: JSON.stringify(full) })
+    )
+      added++;
+  }
+  await captureFolders(key, w);
   w.setCursor('granola:version', GRANOLA_VERSION);
   return added;
+}
+
+/** Each note's folders as the owner keeps them now, the innermost ones: a record again only when they change (the archive
+ * keeps one copy of the same content). The owner files a meeting by its folder (normalize: meetings.ts). */
+async function captureFolders(key: string, w: Writer) {
+  const of = new Map<string, Folder[]>();
+  for await (const f of listed<Folder>(key, '/folders', 'folders'))
+    for await (const n of listed<{ id: string }>(key, `/notes?folder_id=${f.id}`, 'notes'))
+      of.set(n.id, [...(of.get(n.id) ?? []), f]);
+  for (const [note, fs] of of) {
+    const folders = fs.filter((f) => !fs.some((g) => g.parent_folder_id === f.id)).map((f) => f.name);
+    await w.put({
+      source: 'granola',
+      kind: 'folders',
+      key: `${note}:folders`,
+      at: null,
+      body: JSON.stringify({ note, folders }),
+    });
+  }
 }
 
 // Plaud recordings: each file with its transcript and summaries, raw, through Plaud's own API and the sign-in its

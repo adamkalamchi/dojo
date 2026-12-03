@@ -2,6 +2,7 @@
 import type { Stored } from '../../archive/types.ts';
 import { EMPTY, iso, parse, type Derived } from '../types.ts';
 import { attendees, doc } from './docs.ts';
+import { slugify } from '../../topics/events.ts';
 
 type Speaker =
   | string
@@ -24,6 +25,7 @@ const said = (speaker: Speaker, text: string) => {
 /** Meetings: Granola notes (API) and old transcript rows. Summary first, then the transcript. */
 export function fromGranola(r: Stored): Derived {
   const j = parse(r.body) as Record<string, any> | null;
+  if (r.kind === 'folders') return filed(j as { note: string; folders: string[] } | null, r.captured_at);
   const n = j?.note ?? j;
   if (!n) return EMPTY;
   const segs = j?.transcript?.transcript ?? j?.transcript?.segments ?? j?.transcript ?? n.transcript ?? []; // paged /transcript, or the note's own
@@ -41,6 +43,17 @@ export function fromGranola(r: Stored): Derived {
     ids: attendees(n.attendees ?? n.calendar_event?.attendees, session),
   });
 }
+
+/** The owner's Granola folder is the meeting's topic: his own filing, from another tool, so a word in dojo still wins. */
+const filed = (f: { note: string; folders: string[] } | null, at: string): Derived =>
+  f?.folders[0]
+    ? {
+        ...EMPTY,
+        events: [
+          { type: 'session.file', session: `granola:${f.note}`, topic: slugify(f.folders[0]), how: 'import', at },
+        ],
+      }
+    : EMPTY;
 
 /** Google Meet: a transcript or Gemini notes doc, as one meeting document. */
 export function fromMeet(r: Stored): Derived {

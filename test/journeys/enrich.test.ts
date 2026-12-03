@@ -175,6 +175,12 @@ test('every meeting gets a card written with what the memory knows; messages and
     ['plaud:kiln'],
     'the meeting: a short note and chats need no card',
   );
+  const scope = (topics: string[], since = '2999-01-01') => needCards(sql, 10, { providers: ['plaud'], topics, since });
+  assert.deepEqual(await scope([]), [], 'a scope leaves out an old meeting under none of its topics');
+  await sql.query(`insert into filing (session_id, topic, how) values ('plaud:kiln', 'alpha', 'import')`);
+  assert.deepEqual((await scope(['alpha'])).length, 1, 'one filed under a topic in the scope is in');
+  await sql.query(`delete from filing where session_id = 'plaud:kiln'`);
+  assert.deepEqual((await scope([], '2000-01-01')).length, 1, 'and so is every meeting from its day on');
   const { b, asked } = fakeBatches((p) =>
     p.startsWith('Clean one record')
       ? {

@@ -19,17 +19,27 @@ const writer = (provider: string) =>
     : ({ model: 'claude-haiku-5-5', effort: 'high' } as const); // by value
 const CardOut = z.object({ card: z.string() });
 
-/** Finished meetings of any length and long documents, newest first, without a current card; or only among the `first`
- * newest meetings with a real conversation, to check cards on before every record gets one. */
-export async function needCards(sql: Sql, limit: number, first: number | 'all' = 'all'): Promise<Rec[]> {
+/** Which records get cards (the owner's `cards` setting): some sources, those filed under some topics, and all from a day on. */
+export type Scope = { providers: string[]; topics: string[]; since: string };
+/** Finished meetings of any length and long documents, newest first, without a current card; only those in scope when given. */
+export async function needCards(sql: Sql, limit: number, scope?: Scope): Promise<Rec[]> {
   const { rows } = await sql.query<Rec>(
     `select s.id, s.provider, s.title, s.last_at at, s.started_at start, s.topic from sessions s left join memories m on m.subject = 'record:' || s.id
      where s.provider = any($1) and s.last_at <= now() - interval '30 minutes' and (m.subject is null or m.at < s.last_at
          or not exists (select from memories c where c.subject = 'clean:' || s.id and c.text like '{"v":' || $6 || ',%' and c.at <= m.at)) -- a card follows its current cleaning's rules (clean.ts keeps v first); text, as not every memory is JSON
        and (s.provider = any($4) or (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > $2) -- stored size, not the text
-       and ($5::int is null or s.id in (select id from sessions x where provider = any($4) and (select sum(octet_length(t.text))
-         from turns t where t.session_id = x.id) > 5000 order by last_at desc limit $5)) order by s.last_at desc limit $3`,
-    [CARDED, LONG, limit, MEETINGS, first === 'all' ? null : first, String(CLEANING)],
+       and ($5::text[] is null or s.provider = any($5) and (s.last_at >= $7::timestamptz
+         or exists (select from filing f where f.session_id = s.id and f.topic = any($8)))) order by s.last_at desc limit $3`,
+    [
+      CARDED,
+      LONG,
+      limit,
+      MEETINGS,
+      scope?.providers ?? null,
+      String(CLEANING),
+      scope?.since ?? null,
+      scope?.topics ?? [],
+    ],
   );
   return rows;
 }
