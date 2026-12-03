@@ -22,9 +22,11 @@ jobs:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
         id: role
-        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        run: | # its account id is masked first: a variable is not, and a public log shows every line
+          A=${DEPLOY#arn:aws:iam::} && echo "::add-mask::${A%%:*}"
+          echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
-          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+          DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
@@ -43,7 +45,7 @@ jobs:
       - name: deploy, which restores the configuration
         run: infra/server/deploy.sh
         env:
-          DOJO_DEPLOY_BUCKET: ${{ vars.DOJO_DEPLOY_BUCKET }}
+          DOJO_DEPLOY_BUCKET: ${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}
           DOJO_INSTANCE_ID: ${{ env.IID }}
       - name: watch it pull the whole archive and index it
         continue-on-error: true # not caught up yet: the next job keeps watching
@@ -68,9 +70,11 @@ jobs:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
         id: role
-        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        run: | # its account id is masked first: a variable is not, and a public log shows every line
+          A=${DEPLOY#arn:aws:iam::} && echo "::add-mask::${A%%:*}"
+          echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
-          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+          DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}

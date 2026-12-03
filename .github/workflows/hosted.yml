@@ -2,8 +2,8 @@ name: hosted
 # Hosted dojo (infra/hosted), never touching the live server. Customers join on their own (docs/hosted.md): the owner
 # only runs onboard; the join service dispatches apply when an invited customer claims a name.
 #   onboard invite a customer: their email and GitHub handle (inputs), through the join service (join/index.mjs,
-#           invite): kept in the hosted bucket, never in the repo; the handle becomes a read collaborator here, so their
-#           agent can clone the repo and run infra/hosted/join.sh. A paid sign-up is invited the same way, on its own.
+#           invite): kept in the hosted bucket, never in the repo; their agent clones this public repo and runs
+#           infra/hosted/join.sh, whose GitHub sign-in claims it. A paid sign-up is invited the same way, on its own.
 #   signups what the join service reads from Stripe (read-only): checkout sessions, paid sign-ups, how many it would invite
 #   dispatch the join service starts this workflow's list action with its own token: proof it can start apply and leave
 #   resize  one customer's server to a size (input size: an m7g type, or a disk in GB); the join service dispatches this
@@ -37,7 +37,25 @@ on:
     inputs:
       action:
         type: choice
-        options: [onboard, signups, dispatch, image, apply, resize, leave, trial, mac, reboot, rebuild, drop, console, proof, names, list]
+        options:
+          [
+            onboard,
+            signups,
+            dispatch,
+            image,
+            apply,
+            resize,
+            leave,
+            trial,
+            mac,
+            reboot,
+            rebuild,
+            drop,
+            console,
+            proof,
+            names,
+            list,
+          ]
       customer:
         default: c-test1
       email:
@@ -79,9 +97,11 @@ jobs:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
         id: role
-        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        run: | # its account id is masked first: a variable is not, and a public log shows every line
+          A=${DEPLOY#arn:aws:iam::} && echo "::add-mask::${A%%:*}"
+          echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
-          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+          DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
@@ -96,7 +116,7 @@ jobs:
           T=$(p Cloudflare_API_token) && echo "::add-mask::$T"
           D=$(p Dojo_domain) && echo "::add-mask::$D" && echo "::add-mask::${D#*.}"
           E=$(p Dojo_Google_accounts | cut -d, -f1 | tr -d ' ') && echo "::add-mask::$E" # the owner's address, for cost alerts
-          { echo "CLOUDFLARE_API_TOKEN=$T"; echo "TF_VAR_cloudflare_zone_id=$(p Cloudflare_zone_ID)"; echo "TF_VAR_zone=${D#*.}"; echo "TF_VAR_alert_email=$E"; echo "TF_VAR_repo=$GITHUB_REPOSITORY"; echo "TF_VAR_customer_repo=$(infra/hosted/operator.sh repo)"; echo "TF_VAR_alert_usd=$(infra/hosted/operator.sh alert_usd_month)"; } >> "$GITHUB_ENV"
+          { echo "CLOUDFLARE_API_TOKEN=$T"; echo "TF_VAR_cloudflare_zone_id=$(p Cloudflare_zone_ID)"; echo "TF_VAR_zone=${D#*.}"; echo "TF_VAR_alert_email=$E"; echo "TF_VAR_repo=$GITHUB_REPOSITORY"; echo "TF_VAR_alert_usd=$(infra/hosted/operator.sh alert_usd_month)"; } >> "$GITHUB_ENV"
           export TF_CLI_ARGS_init="-backend-config=bucket=$(p Terraform_state_bucket)" # the install's own state bucket
           echo "TF_CLI_ARGS_init=$TF_CLI_ARGS_init" >> "$GITHUB_ENV"
           # The customer list lives in the bucket (never the repo); every id in it is masked from here on.
@@ -139,7 +159,7 @@ jobs:
       - name: build the image on a throwaway builder
         if: inputs.action == 'image'
         run: |
-          COMMIT=$(git rev-parse HEAD) SHA=$(git rev-parse --short=12 HEAD) && B=$($TF output -raw bucket) && D=${{ vars.DOJO_DEPLOY_BUCKET }}
+          COMMIT=$(git rev-parse HEAD) SHA=$(git rev-parse --short=12 HEAD) && B=$($TF output -raw bucket) && D=${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}
           git archive --format=tar.gz HEAD | aws s3 cp --only-show-errors - "s3://$D/releases/$SHA.tgz"
           URL=$(aws s3 presign "s3://$D/releases/$SHA.tgz" --expires-in 7200)
           AMI=$(aws ec2 describe-images --owners amazon --filters "Name=name,Values=$(jq -r .builder_image infra/hosted/image/inputs.json)" --query 'Images[0].ImageId' --output text) # pinned by name: its Amazon Linux release fixes every package

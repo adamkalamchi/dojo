@@ -3,10 +3,15 @@ name: ci
 # One machine does the merge, gates and push, because GitHub bills each job rounded up to a whole minute.
 # Gates run per branch, so parallel sessions never cancel each other. If main moves first, the push
 # merges it and re-runs the gates. Deploys queue in one line and always ship the latest main, so a
-# newer deploy may replace a waiting one without losing anything. Only a push runs it (which needs write access to this
-# repo), never a pull request: its jobs hold the ship environment's AWS role (id-token), which code from a fork or a
-# read-only collaborator (every hosted customer is one) must never get.
-on: push
+# newer deploy may replace a waiting one without losing anything. Only a push (which needs write access to this repo)
+# and the weekly schedule run it, never a pull request: its jobs hold the ship environment's AWS role (id-token), which code from a fork must
+# never get. The repo is public, so its AWS ids are secrets (masked in every log), never variables.
+# Each week, on main, the same gates and a whole-tree model review against the current private lists: a finding fails
+# the run, and a failed scheduled run emails the owner (GitHub's default).
+on:
+  push:
+  schedule:
+    - cron: '23 6 * * 1'
 concurrency: ${{ github.workflow }}-${{ github.ref }}
 env:
   CAPS_BASE: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'HEAD~1' || 'origin/main' }}
@@ -49,36 +54,33 @@ jobs:
           echo "$SUM  $RUNNER_TEMP/gl.tgz" | sha256sum -c - && tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
           "$RUNNER_TEMP/gitleaks" dir . --redact --no-banner
       - uses: aws-actions/configure-aws-credentials@v4
-        if: github.event_name == 'push'
         with:
-          role-to-assume: ${{ vars.DOJO_DEPLOY_ROLE }}
+          role-to-assume: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
           aws-region: us-east-1
       - name: no private name or term anywhere in the tree (the owner's lists, in configuration; SPEC.md, Layers)
-        if: github.event_name == 'push'
         run: | # a hit blocks; a list AWS cannot give right now warns and ships
           p() { aws ssm get-parameter --name "/dojo/secret/$1" --with-decryption --query Parameter.Value --output text; }
-          aws s3 cp --quiet "s3://${{ vars.DOJO_DEPLOY_BUCKET }}/ci/pii-hashes.txt" "$RUNNER_TEMP/pii-hashes.txt" && key=$(p PII_hash_key) || { echo "::warning::private-name list unavailable: not checked"; exit 0; }
+          aws s3 cp --quiet "s3://${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}/ci/pii-hashes.txt" "$RUNNER_TEMP/pii-hashes.txt" && key=$(p PII_hash_key) || { echo "::warning::private-name list unavailable: not checked"; exit 0; }
           echo "::add-mask::$key"
           terms=$(p Dojo_private_terms 2> /dev/null) || echo "::warning::no private term list in Parameter Store"
           while IFS= read -r t; do [ -z "$t" ] || echo "::add-mask::$t"; done <<< "$terms"
           PII_TERMS="$terms" PII_KEY="$key" PII_HASHES_FILE="$RUNNER_TEMP/pii-hashes.txt" node ci/pii.ts
       - name: a model reads the change for anything personal (ci/review.ts, on the server with its budget)
-        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        if: github.event_name == 'schedule' || github.ref != 'refs/heads/main'
         env:
-          DOJO_INSTANCE_ID: ${{ vars.DOJO_INSTANCE_ID }}
+          DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}
         run: |
           # "[full review]" in the commit message reads the whole tree, as from nothing (generated files aside).
           # A whole-tree read is an audit to triage, so its findings warn; a change's own findings block it.
           B=origin/main FULL= && git log -1 --format=%B | grep -qF '[full review]' && B=$(git hash-object -t tree /dev/null) FULL=1
-          # Only what the change adds, headed by the invented world's names, which are fiction (SPEC.md, Layers).
-          { node -e 'import("./test/world.ts").then((w) => console.log("Invented, never real (test/world.ts): " + [...w.PEOPLE, ...w.COMPANIES, ...w.PLACES].join(", ")))'
-            git diff "$B" HEAD -- . ':!package-lock.json' ':!MAP.md' | grep -E '^(\+\+\+ |\+)' || true; } > "$RUNNER_TEMP/change.diff"
+          [ "${{ github.event_name }}" != schedule ] || B=$(git hash-object -t tree /dev/null) FULL= # the weekly read blocks
+          git diff "$B" HEAD -- . ':!package-lock.json' ':!MAP.md' > "$RUNNER_TEMP/change.diff" # the review reads its added lines
           [ -s "$RUNNER_TEMP/change.diff" ] || { echo "nothing changed"; exit 0; }
-          K="ci/review/$GITHUB_SHA.diff" && aws s3 cp --quiet "$RUNNER_TEMP/change.diff" "s3://${{ vars.DOJO_DEPLOY_BUCKET }}/$K"
+          K="ci/review/$GITHUB_SHA.diff" && aws s3 cp --quiet "$RUNNER_TEMP/change.diff" "s3://${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}/$K"
           # The server has no AWS CLI: its own Node and SDK fetch the diff, with its role, as the service user.
           infra/server/ssm.sh "cd /opt/dojo/current && infra/server/as-dojo.sh /opt/node/bin/node --input-type=module -e \"
             import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'; import { writeFileSync } from 'node:fs';
-            const r = await new S3Client({ region: 'us-east-1' }).send(new GetObjectCommand({ Bucket: '${{ vars.DOJO_DEPLOY_BUCKET }}', Key: '$K' }));
+            const r = await new S3Client({ region: 'us-east-1' }).send(new GetObjectCommand({ Bucket: '${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}', Key: '$K' }));
             writeFileSync('/tmp/review-$GITHUB_SHA.diff', await r.Body.transformToString());\" && infra/server/as-dojo.sh DOJO_SSM_SECRETS=1 /opt/node/bin/node ci/review.ts /tmp/review-$GITHUB_SHA.diff" \
             || { [ -n "$FULL" ] && echo "::warning::the whole-tree read found items to triage (above)"; }
       - name: does this push change the infrastructure?
@@ -111,9 +113,11 @@ jobs:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
         id: role
-        run: echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
+        run: | # its account id is masked first: a variable is not, and a public log shows every line
+          A=${DEPLOY#arn:aws:iam::} && echo "::add-mask::${A%%:*}"
+          echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
-          DEPLOY: ${{ vars.DOJO_DEPLOY_ROLE }}
+          DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
@@ -142,10 +146,10 @@ jobs:
           ref: main
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.DOJO_DEPLOY_ROLE }}
+          role-to-assume: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
           aws-region: us-east-1
       - name: deploy the latest main
         run: infra/server/deploy.sh
         env:
-          DOJO_DEPLOY_BUCKET: ${{ vars.DOJO_DEPLOY_BUCKET }}
-          DOJO_INSTANCE_ID: ${{ vars.DOJO_INSTANCE_ID }}
+          DOJO_DEPLOY_BUCKET: ${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}
+          DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}

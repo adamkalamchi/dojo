@@ -21,12 +21,12 @@ jobs:
           fetch-depth: 0
       - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: ${{ vars.DOJO_DEPLOY_ROLE }}
+          role-to-assume: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
           aws-region: us-east-1
       - name: the newest main commit that ran 24 hours cleanly becomes stable
         env:
           GH_TOKEN: ${{ github.token }}
-          DOJO_INSTANCE_ID: ${{ vars.DOJO_INSTANCE_ID }}
+          DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}
         run: |
           git rev-parse -q --verify origin/stable > /dev/null || { echo "no stable branch yet"; exit 0; }
           C=$(git log -1 --first-parent --format=%H --before='24 hours ago' origin/main)
