@@ -250,7 +250,15 @@ test('every meeting gets a card written with what the memory knows; messages and
     ['plaud:kiln'],
     "a card written under an older cleaning's rules is",
   );
-  await sql.query(`update memories set text = $1 where subject = 'clean:plaud:kiln'`, [JSON.stringify(kept)]);
+  await sql.query(`update memories set text = $1, at = at + interval '1 day' where subject = 'clean:plaud:kiln'`, [
+    JSON.stringify(kept),
+  ]);
+  assert.deepEqual(
+    (await needCards(sql, 10)).map((r) => r.id),
+    ['plaud:kiln'],
+    'nor one older than its cleaning',
+  );
+  await sql.query(`update memories set at = at - interval '1 day' where subject = 'clean:plaud:kiln'`);
   assert.equal(await step(), '', 'and nothing more is sent');
   const got = await enrich(sql, 'chat-k', 'what did the vendor say about the heron kiln quote', null, null);
   assert.match(got, /Rowan Vale quoted twelve thousand[^\n]*\(id=plaud:kiln\)/, 'the message carries the card');
