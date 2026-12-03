@@ -8,16 +8,16 @@ concurrency: drill
 jobs:
   drill:
     runs-on: ubuntu-latest
-    environment: ship
+    environment: infra # the administrator role (infra/server/ship.tf), main only
     timeout-minutes: 355
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
@@ -27,12 +27,14 @@ jobs:
           echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
           DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
       - name: Terraform's state bucket (configuration)
-        run: echo "TF_CLI_ARGS_init=-backend-config=bucket=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)" >> "$GITHUB_ENV"
+        run: | # masked before it enters the env every later step's log prints
+          S=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$S" && echo "TF_CLI_ARGS_init=-backend-config=bucket=$S" >> "$GITHUB_ENV"
       - name: a fresh server
         working-directory: infra/drill
         run: terraform init -input=false && terraform apply -input=false -auto-approve
@@ -56,16 +58,16 @@ jobs:
     needs: drill
     if: always()
     runs-on: ubuntu-latest
-    environment: ship
+    environment: infra # the administrator role (infra/server/ship.tf), main only
     timeout-minutes: 340 # with the first job's 355, still inside the box's own deadline (main.tf)
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
         with:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
@@ -75,12 +77,14 @@ jobs:
           echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
           DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
       - name: Terraform's state bucket (configuration)
-        run: echo "TF_CLI_ARGS_init=-backend-config=bucket=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)" >> "$GITHUB_ENV"
+        run: | # masked before it enters the env every later step's log prints
+          S=$(aws ssm get-parameter --name /dojo/secret/Terraform_state_bucket --with-decryption --query Parameter.Value --output text)
+          echo "::add-mask::$S" && echo "TF_CLI_ARGS_init=-backend-config=bucket=$S" >> "$GITHUB_ENV"
       - name: watch until it has indexed the whole archive, then ask it a question
         if: ${{ !cancelled() }} # this job runs even after a cancel, but only to tear down
         run: terraform -chdir=infra/drill init -input=false && infra/drill/watch.sh "$(terraform -chdir=infra/drill output -raw instance_id)" 320
@@ -88,7 +92,7 @@ jobs:
           ROLE: ${{ steps.role.outputs.arn }}
       - name: fresh credentials (the role's sessions last an hour)
         if: always()
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1

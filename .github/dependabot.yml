@@ -1,0 +1,12 @@
+# Weekly updates for the pinned actions (each a full commit SHA, its version in a comment) and the npm dependencies.
+# Each update is a branch, which CI tests like any push.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
