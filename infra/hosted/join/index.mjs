@@ -28,7 +28,8 @@ import {
   write,
   writeIf,
 } from './store.mjs';
-import { paid, watch } from './watch.mjs';
+import { billing, payment } from './billing.mjs';
+import { instances, paid, watch } from './watch.mjs';
 
 // A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
 // for itself (the service's, and the common names a company's own site and mail use).
@@ -83,10 +84,9 @@ const record = (id) => ({ id, bucket: BUCKET, url: `https://${address(id)}` });
  * is spent first, written only over the copy read, so of two claims at once only one gets a server. `id` is the signed-in
  * account's numeric id; only the operator's direct invoke (a trial's fictional handle) has none. */
 export async function claim(login, name, secret, id) {
-  // One who just paid through join.sh's payment page is invited now, not at the watch's next look.
-  const held = (await read(`invites/${login}.json`)) ?? (await paid(invite).then(() => read(`invites/${login}.json`)));
-  if (!held) throw fail(402, 'pay first: run join.sh again, which opens the payment page');
-  if (!invitedAccount(held.body, id)) throw fail(403, 'this GitHub account has no invitation');
+  // An account with no invitation signs up: one unpaid server per account, until it pays (settle) or a day passes.
+  const held = (await read(`invites/${login}.json`)) ?? (await signUp(login, id));
+  if (!invitedAccount(held.body, id)) throw fail(403, 'this GitHub account cannot claim that invitation');
   if (held.body.id) {
     if (held.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
     return record(held.body.id);
@@ -94,10 +94,11 @@ export async function claim(login, name, secret, id) {
   await free(name, (await read('customers.json'))?.body ?? []);
   const spent = { ...held.body, id: name, claim: sha(secret), at: new Date().toISOString() };
   if (!(await writeIf(`invites/${login}.json`, spent, held))) throw fail(409, 'busy; run join.sh again');
-  const { subscription } = held.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
+  const { subscription, by } = held.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
+  const unpaid = by === 'signup' && { unpaid: spent.at, suspended: spent.at, github: login }; // made stopped
   const joined = async (list) => {
     await free(name, list); // checked again on the list as written: another may have taken the name meanwhile
-    return [...list, { id: name, ...(subscription && { subscription }) }];
+    return [...list, { id: name, ...(subscription && { subscription }), ...unpaid }];
   };
   await editList(joined).catch(async (e) => {
     await write(`invites/${login}.json`, held.body); // the name was not theirs after all: the invitation is unspent
@@ -110,6 +111,26 @@ export async function claim(login, name, secret, id) {
     (e) => event(name, 'provision', 'failed', e.message),
   );
   return record(name);
+}
+
+/** A sign-up's own invitation: the account that signed in, by its id, with nothing paid yet. */
+async function signUp(login, id) {
+  await write(`invites/${login}.json`, { github: login, github_id: id, invited_at: new Date().toISOString(), by: 'signup' });
+  await event(null, 'invite-signup', 'finished');
+  return read(`invites/${login}.json`);
+}
+
+/** Their server starts once the GitHub account that signed up has paid on the page join.sh opens. */
+export async function settle(id, secret) {
+  await holder(id, secret);
+  const c = ((await read('customers.json'))?.body ?? []).find((e) => e.id === id);
+  if (!c?.unpaid) return { paid: true };
+  const subscription = await payment(c.github);
+  if (!subscription) throw Object.assign(fail(402, 'subscribe to start your server'), { github: c.github });
+  await editList((list) => list.map((e) => (e.id === id ? { ...e, subscription, unpaid: undefined } : e)));
+  await billing({ ...c, subscription }, (await instances())[id], new Date()); // starts it: paid, and stopped
+  await event(id, 'billing', 'paid');
+  return { paid: true };
 }
 
 /** The customer's own request (their Mac holds the claim secret, and so does their recovery file). */
@@ -176,7 +197,7 @@ export async function invite(email, handle, by = 'owner', subscription) {
   return { invited: "they paste this repo's link into Claude Code on their Mac" };
 }
 
-/** Function URL: POST /claim {github_token, name, claim}, /keys {id, claim} and /leave {id, claim}. A claim's token is
+/** Function URL: POST /claim {github_token, name, claim}, /keys, /paid and /leave {id, claim}. A claim's token is
  * an identity-only GitHub sign-in: GitHub says whose it is, and only the invited login's claims. A direct invoke (IAM, the
  * operator's own test) sends {trial: {github, name, claim}}: the same claim, for a fictional handle no token can prove;
  * the hosted workflow sends {invite: {email, github}}, {signups: true} and {dispatch: true}; EventBridge runs the watch every 5 minutes. */
@@ -199,20 +220,21 @@ export async function handler(e) {
       return reply(200, await claim(who.login, b.name, b.claim, who.id));
     }
     if (route === '/keys') return reply(200, await keys(b.id, b.claim));
+    if (route === '/paid') return reply(200, await settle(b.id, b.claim));
     return reply(200, await leave(b.id, b.claim));
   } catch (err) {
     // Only the function's own log holds a refusal or failure (its kind, never who): the public URL must not let anyone
     // make the service write to the bucket. The owner reads them with infra/hosted/telemetry.sh.
     console.error(err.status ? `refused ${route} http-${err.status}` : err);
     const error = err.status ? err.message : 'the join service failed; try again soon';
-    return reply(err.status ?? 500, { error, ...(err.status === 402 && { pay: true }) });
+    return reply(err.status ?? 500, { error, ...(err.github && { pay: err.github }) });
   }
 }
 
 /** The request's body, when its route and fields have the shapes join.sh sends; anything else is refused before the
  * service asks GitHub, IAM or the bucket anything. */
 function wellFormed(route, e) {
-  if (!['/claim', '/keys', '/leave'].includes(route)) throw fail(400, 'POST /claim, /keys or /leave');
+  if (!['/claim', '/keys', '/paid', '/leave'].includes(route)) throw fail(400, 'POST /claim, /keys, /paid or /leave');
   let b;
   try {
     b = JSON.parse((e.isBase64Encoded ? Buffer.from(e.body ?? '', 'base64').toString() : e.body) || '{}');

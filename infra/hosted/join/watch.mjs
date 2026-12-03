@@ -50,7 +50,7 @@ const bounded = (id, work) =>
   );
 
 /** Each customer's newest server by its tag: its instance, state, and when it last stopped. */
-async function instances() {
+export async function instances() {
   const r = await ec2.send(new DescribeInstancesCommand({ Filters: [{ Name: 'tag-key', Values: ['dojo-customer'] }] }));
   const all = r.Reservations.flatMap((x) => x.Instances).filter((i) => i.State.Name !== 'terminated');
   all.sort((a, b) => a.LaunchTime - b.LaunchTime);

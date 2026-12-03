@@ -5,7 +5,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { nextSize, noticeKey, signups } from '../../infra/hosted/join/rules.mjs';
+import { nextSize, noticeKey, signups, unpaidExpired } from '../../infra/hosted/join/rules.mjs';
 import { resizeNews } from '../../src/hosted/setup.ts';
 
 const GB = 2 ** 30;
@@ -90,6 +90,14 @@ test('a completed, paid checkout through the payment link becomes an invitation:
     signups([session({ custom_fields: [{ key: 'githubusername', text: { value: 'not a handle!' } }] })]),
     [],
   );
+});
+
+test("a sign-up's server, made before they pay, is deleted a day unpaid, once", () => {
+  const now = new Date('2026-12-05T12:00:00Z');
+  assert.equal(unpaidExpired({ unpaid: '2026-12-04T13:00:00Z' }, now), false);
+  assert.equal(unpaidExpired({ unpaid: '2026-12-04T11:00:00Z' }, now), true);
+  assert.equal(unpaidExpired({ unpaid: '2026-12-04T11:00:00Z', leaving: '2026-12-05T11:00:00Z' }, now), false);
+  assert.equal(unpaidExpired({ subscription: 'sub_1' }, now), false);
 });
 
 test("a payment notice lands where the customer's Mac reads it (telemetry/), which their Mac cannot write", () => {

@@ -64,6 +64,9 @@ export function signups(sessions) {
   });
 }
 
+/** A sign-up's server, made before they pay, is deleted once a day passes unpaid. */
+export const unpaidExpired = (c, now) => Boolean(c.unpaid && !c.leaving && now - new Date(c.unpaid) > 86400_000);
+
 /** Where the operator's side leaves a notice for a customer's Mac (billing.json): their telemetry, which
  * their Mac reads (src/hosted/telemetry.ts, keep) and cannot write (customer/main.tf). */
 export const noticeKey = (id, name) => `customers/${id}/telemetry/${name}`;

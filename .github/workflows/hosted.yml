@@ -212,12 +212,11 @@ jobs:
           # A malformed request is refused on sight, before GitHub or the bucket is asked anything.
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d '{"github_token":"made-up","name":"x","claim":"y"}')
           [ "$code" = 400 ] && echo "a malformed claim: refused on sight (HTTP $code)"
-          # Identity is GitHub's word: a token GitHub does not know is refused, and so is a handle nobody invited.
+          # Identity is GitHub's word: a token GitHub does not know is refused.
           code=$(jq -n --arg n "$N" --arg k "$K" --arg t "gho_$(openssl rand -hex 18)" '{github_token: $t, name: $n, claim: $k}' \
             | curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d @-)
           [ "$code" = 401 ] && echo "a token GitHub does not know: refused (HTTP $code)"
           [ "$(aws s3 ls "s3://$B/telemetry/join/" | wc -l)" = "$J0" ] && echo "the refusals wrote nothing to the bucket"
-          join "{\"trial\":{\"github\":\"$G-uninvited\",\"name\":\"$N\",\"claim\":\"$K\"}}" | grep -o 'no invitation' | sed 's/^/an uninvited handle: /'
           jq -n --arg g "$G" '{email: "trial@example.com", github: $g, invited_at: (now | todate)}' \
             | aws s3 cp - "s3://$B/invites/$G.json" --content-type application/json
           join "{\"trial\":{\"github\":\"$G\",\"name\":\"$N\",\"claim\":\"$K\"}}" | jq -e --arg n "$N" '.id == $n' > /dev/null
@@ -228,6 +227,7 @@ jobs:
           if [[ $P == failed* ]]; then echo "NOT self-serve this run: applying from the trial"; $TF apply -input=false -auto-approve > /dev/null; fi
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$(openssl rand -hex 32)\"}")
           [ "$code" = 403 ] && echo "keys for a wrong claim secret: refused (HTTP $code)"
+          curl -sS -X POST "${J}paid" -d "{\"id\":\"$N\",\"claim\":\"$K\"}" | jq -e .paid > /dev/null && echo "an invited customer has nothing to pay"
           for i in $(seq 1 90); do
             R=$(curl -sS -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$K\"}")
             if jq -e .key_id <<< "$R" > /dev/null; then

@@ -14,11 +14,14 @@ server goes through one client that sends only to the TLS key their attested ser
 
 ## How a customer joins (no step by the owner after the invitation)
 
-1. They pay through the operator's payment link (the operator's monthly price, `price_usd_month`, whatever size their server becomes),
-   which join.sh opens when their GitHub account has no invitation, naming that account (`client_reference_id`). Their
-   next claim finds the paid checkout in Stripe (a restricted key, read-only: checkout sessions, subscriptions,
-   customers) and invites them on the spot; the watch does the same every five minutes for one who paid elsewhere, with
-   the payment page's GitHub username field (`join/watch.mjs`). The owner
+1. Any GitHub account signs up by claiming a name: one unpaid server per account, made stopped (`unpaid` and
+   `suspended` in its `customers.json` entry). Once dojo is installed on their Mac, join.sh opens the operator's
+   payment link (the operator's monthly price, `price_usd_month`, whatever size their server becomes), naming that
+   account (`client_reference_id`); its next run asks the join service (`/paid`), which finds the paid checkout in Stripe
+   (a restricted key, read-only: checkout sessions, subscriptions, customers), keeps the subscription and starts the
+   server. A day unpaid, the watch deletes everything of theirs (`leave`), and the account can sign up again. One who
+   paid on the payment page first is invited by the watch within five minutes, with its GitHub username field
+   (`join/watch.mjs`). The owner
    invites test users without payment: workflow `hosted`, action `onboard`, with an email and a GitHub handle.
 2. An invitation is kept in the hosted bucket (`invites/`), never in the repo; it is what lets their GitHub sign-in
    claim a server. The code is public, so nothing at GitHub changes for them. No id, email or handle appears
