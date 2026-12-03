@@ -18,18 +18,16 @@ const writer = (provider: string) =>
     : ({ model: 'claude-haiku-5-5', effort: 'high' } as const); // by value
 const CardOut = z.object({ card: z.string() });
 
-// A trial set, carded and graded before all meetings are: the newest with a real conversation in them, up to a cutoff.
-const TRIAL = `select id from sessions s where provider = any($4) and last_at < '2026-12-03'
-  and (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > 5000 order by last_at desc limit 12`;
-
-/** Finished meetings of any length (the owner: mine every call) and long documents, newest first, without a current card. */
-export async function needCards(sql: Sql, limit: number, trial = false): Promise<Rec[]> {
+/** Finished meetings of any length and long documents, newest first, without a current card; or only among the `first`
+ * newest meetings with a real conversation, to check cards on before every record gets one. */
+export async function needCards(sql: Sql, limit: number, first: number | 'all' = 'all'): Promise<Rec[]> {
   const { rows } = await sql.query<Rec>(
     `select s.id, s.provider, s.title, s.last_at at, s.started_at start, s.topic from sessions s left join memories m on m.subject = 'record:' || s.id
      where s.provider = any($1) and s.last_at <= now() - interval '30 minutes' and (m.subject is null or m.at < s.last_at)
        and (s.provider = any($4) or (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > $2) -- stored size, not the text
-       and (not $5 or s.id in (${TRIAL})) order by s.last_at desc limit $3`,
-    [CARDED, LONG, limit, MEETINGS, trial],
+       and ($5::int is null or s.id in (select id from sessions x where provider = any($4) and (select sum(octet_length(t.text))
+         from turns t where t.session_id = x.id) > 5000 order by last_at desc limit $5)) order by s.last_at desc limit $3`,
+    [CARDED, LONG, limit, MEETINGS, first === 'all' ? null : first],
   );
   return rows;
 }

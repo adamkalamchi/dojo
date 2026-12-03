@@ -8,7 +8,7 @@ import { withArchive } from './archive/serial.ts';
 import { drainSpool } from './archive/spool.ts';
 import { apiSteps, claudeWebSteps } from './collector/api.ts';
 import { appleSteps, collect, liveSteps } from './collector/run.ts';
-import { type paths as Paths, userConfig } from './config.ts';
+import { owner, type paths as Paths, userConfig } from './config.ts';
 import { local } from './index/normalize/calendar.ts';
 import { rebuildPeople } from './graph/people.ts';
 import { openSql, type Sql } from './index/db.ts';
@@ -125,13 +125,14 @@ async function dailyJobs(sql: Sql, p: P, log: Log) {
     );
 }
 
-/** File the summaries an Anthropic batch has finished, and file or send the card trial's next step. */
+/** File the summaries an Anthropic batch has finished, and file or send the cards' next step. */
 async function batchJobs(sql: Sql, p: P, log: Log) {
   try {
     const b = anthropicBatches();
     if (!b) return;
     const n = await collectBatch({ sql, ...p }, b);
-    const cards = await batchCards({ sql, ...p }, b, await needCards(sql, 12, true));
+    const first = owner().cards as number | 'all' | undefined; // the owner's rollout: off, the newest N real meetings, or all
+    const cards = first && (await batchCards({ sql, ...p }, b, await needCards(sql, 50, first)));
     if (n || cards) log(`${stamp()} batch: ${n} summaries filed${cards && `; ${cards}`}`);
   } catch (e) {
     quietOnce(log, `batch collect failed: ${(e as Error).message}`);
