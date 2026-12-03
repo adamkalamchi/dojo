@@ -242,6 +242,15 @@ test('every meeting gets a card written with what the memory knows; messages and
     'a label, a heard name or a quote the record does not hold is dropped, and so is a name dojo does not know',
   );
   assert.deepEqual(await needCards(sql, 10), [], 'a current card is not written again');
+  await sql.query(
+    `update memories set text = jsonb_set(text::jsonb, '{v}', '1')::text where subject = 'clean:plaud:kiln'`,
+  );
+  assert.deepEqual(
+    (await needCards(sql, 10)).map((r) => r.id),
+    ['plaud:kiln'],
+    "a card written under an older cleaning's rules is",
+  );
+  await sql.query(`update memories set text = $1 where subject = 'clean:plaud:kiln'`, [JSON.stringify(kept)]);
   assert.equal(await step(), '', 'and nothing more is sent');
   const got = await enrich(sql, 'chat-k', 'what did the vendor say about the heron kiln quote', null, null);
   assert.match(got, /Rowan Vale quoted twelve thousand[^\n]*\(id=plaud:kiln\)/, 'the message carries the card');

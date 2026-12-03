@@ -13,6 +13,8 @@ export const PEOPLE = [
   'Oliver Example',
   'Rowan Ashby',
   'Ada Quill',
+  'Aida Quil', // Ada Quill as a transcript mishears her
+  'Bo Fen', // and Bo Fenn
   'Ann Example',
   'Ann Lee',
   'Avery Quinn',
@@ -92,6 +94,7 @@ export const WORDS = [
   // vendors, products and public sources
   'Adobe',
   'Apache',
+  'Brave',
   'Chromium',
   'Excel',
   'Explorer',

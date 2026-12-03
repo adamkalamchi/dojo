@@ -5,11 +5,11 @@ import { z } from 'zod';
 import { followupPack } from '../act/followup.ts';
 import { draftEmail } from '../act/gmail.ts';
 import { readDrive } from '../act/drive.ts';
+import { braveSearch } from '../act/web.ts';
 import { googleCall, writeMemo } from '../act/google.ts';
 import type { Sql } from '../index/db.ts';
 import { askWhich, resolveSubject } from '../memory/resolve.ts';
 import { owner } from '../config.ts';
-import { secret } from '../secrets.ts';
 import { text, tools } from './format.ts';
 
 export function registerActTools(s: McpServer, sql: Sql, home: string) {
@@ -71,21 +71,16 @@ function registerWebTools(s: McpServer) {
     "Web search by Brave's keyword index: titles, links and snippets. " + ((owner().search_order as string) ?? ''),
     { query: z.string().min(2), count: z.number().int().min(1).max(20).optional() },
     async (a) => {
-      const key = secret('BRAVE_API_KEY', 'Brave Search API key');
-      if (!key) return text('Brave is not set up: the server holds no "Brave Search API key".');
-      const r = await fetch(
-        `https://api.search.brave.com/res/v1/web/search?${new URLSearchParams({ q: a.query, count: String(a.count ?? 10) })}`,
-        { headers: { 'X-Subscription-Token': key }, signal: AbortSignal.timeout(15_000) },
-      );
-      if (!r.ok) return text(`Brave refused the search: HTTP ${r.status} ${(await r.text()).slice(0, 140)}`);
-      const hits =
-        ((await r.json()) as { web?: { results?: { title: string; url: string; description?: string }[] } }).web
-          ?.results ?? [];
-      return text(
-        hits
-          .map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}\n   ${h.description ?? ''}`.replace(/<\/?strong>/g, ''))
-          .join('\n') || `Brave found nothing for "${a.query}".`,
-      );
+      try {
+        const hits = await braveSearch(a.query, a.count);
+        if (!hits) return text('Brave is not set up: the server holds no "Brave Search API key".');
+        return text(
+          hits.map((h, i) => `${i + 1}. ${h.title}\n   ${h.url}\n   ${h.description}`).join('\n') ||
+            `Brave found nothing for "${a.query}".`,
+        );
+      } catch (e) {
+        return text((e as Error).message);
+      }
     },
   );
 }
