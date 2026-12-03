@@ -10,10 +10,10 @@ const item = (name: string, fields: Record<string, string>): Item => ({
     ...Object.entries(fields).map(([label, value]) => ({ label, value })),
   ],
 });
-const contoso = item('contoso', { hostname: 'API.contoso.example.com, up.contoso.example.com' });
-const globex = item('globex', { hostname: 'api.globex.example.com', header: 'X-Api-Key' });
+const first = item('first', { hostname: 'API.example.com, up.example.com' });
+const second = item('second', { hostname: 'api.example.org', header: 'X-Api-Key' });
 const op = async (args: string[]) =>
-  args[1] === 'list' ? [{ id: 'contoso' }, { id: 'globex' }] : { contoso, globex }[args[2]];
+  args[1] === 'list' ? [{ id: 'first' }, { id: 'second' }] : { first, second }[args[2]];
 
 async function withFetch(reply: (u: URL, init: RequestInit) => Response, run: () => Promise<void>) {
   const real = globalThis.fetch;
@@ -26,14 +26,14 @@ async function withFetch(reply: (u: URL, init: RequestInit) => Response, run: ()
 }
 
 test('a key is read from its item: Bearer on authorization by default, no prefix on its own header, plain hosts', () => {
-  assert.deepEqual(keyOf(contoso), {
-    hosts: ['api.contoso.example.com', 'up.contoso.example.com'],
+  assert.deepEqual(keyOf(first), {
+    hosts: ['api.example.com', 'up.example.com'],
     header: 'authorization',
     prefix: 'Bearer',
-    value: 'sk-contoso',
+    value: 'sk-first',
   });
-  assert.equal(keyOf(globex)?.header, 'x-api-key');
-  assert.equal(keyOf(globex)?.prefix, '');
+  assert.equal(keyOf(second)?.header, 'x-api-key');
+  assert.equal(keyOf(second)?.prefix, '');
   assert.equal(keyOf(item('none', {})), undefined, 'no hostname: not relayed');
 });
 
@@ -43,22 +43,22 @@ test('each key goes to its own host only; the answer never shows it; infrastruct
     (_u, init) => {
       sent.push(init.headers as Headers);
       assert.equal(init.redirect, 'manual');
-      return Response.json({ echo: 'sk-globex' });
+      return Response.json({ echo: 'sk-second' });
     },
     async () => {
-      const [r] = await relayCall({ url: 'https://api.globex.example.com/v1/things' }, op);
-      assert.equal(sent[0].get('x-api-key'), 'sk-globex');
+      const [r] = await relayCall({ url: 'https://api.example.org/v1/things' }, op);
+      assert.equal(sent[0].get('x-api-key'), 'sk-second');
       assert.equal(sent[0].get('authorization'), null);
       assert.match((r as { text: string }).text, /^HTTP 200 application\/json\n\{"echo":"\[key\]"\}$/);
-      const [other] = await relayCall({ url: 'https://api.initech.example.com/' }, op);
+      const [other] = await relayCall({ url: 'https://api.example.net/' }, op);
       assert.match(
         (other as { text: string }).text,
-        /No relayed key for api\.initech\.example\.com\. Relayed hosts: api\.contoso/,
+        /No relayed key for api\.example\.net\. Relayed hosts: api\.example\.com/,
       );
       for (const url of [
-        'http://api.contoso.example.com/',
-        'https://api.contoso.example.com:8443/',
-        'https://u:p@api.contoso.example.com/',
+        'http://api.example.com/',
+        'https://api.example.com:8443/',
+        'https://u:p@api.example.com/',
         'https://s3.amazonaws.com/x',
       ])
         assert.doesNotMatch(((await relayCall({ url }, op))[0] as { text: string }).text, /^HTTP/, url);
@@ -74,12 +74,12 @@ test('a redirect is shown, never followed; an image comes back as an image', asy
         ? new Response(null, { status: 302, headers: { location: 'https://elsewhere.example.com/' } })
         : new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'image/png' } }),
     async () => {
-      const [moved] = await relayCall({ url: 'https://api.contoso.example.com/moved' }, op);
+      const [moved] = await relayCall({ url: 'https://api.example.com/moved' }, op);
       assert.equal(
         (moved as { text: string }).text,
         'HTTP 302: redirect to https://elsewhere.example.com/, not followed.',
       );
-      const [, img] = await relayCall({ url: 'https://up.contoso.example.com/pic' }, op);
+      const [, img] = await relayCall({ url: 'https://up.example.com/pic' }, op);
       assert.deepEqual(img, { type: 'image', data: 'AQID', mimeType: 'image/png' });
     },
   );
