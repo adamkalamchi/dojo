@@ -127,7 +127,7 @@ test('follow-up: the latest meeting in full (a note without its invite found by 
       kind: 'folders',
       key: 'n2:folders',
       at: null,
-      body: j({ note: 'n2', folders: ['Acme'] }),
+      body: j({ note: 'n2', folders: ['Falcon'] }),
     },
     {
       source: 'granola',
@@ -148,7 +148,7 @@ test('follow-up: the latest meeting in full (a note without its invite found by 
   await deriveInto(sql, h.archive, false, () => {});
   assert.deepEqual(
     (await sql.query("select topic, how from filing where session_id = 'granola:n2'")).rows,
-    [{ topic: 'acme', how: 'import' }],
+    [{ topic: 'falcon', how: 'import' }],
     "a note is filed by the owner's Granola folder",
   );
   await sql.query("insert into people (id, name, me) values ('me1', 'Me', true)");
