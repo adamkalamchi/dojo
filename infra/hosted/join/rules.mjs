@@ -54,7 +54,7 @@ export function nextSize(customer, events) {
 export function signups(sessions) {
   return sessions.flatMap((s) => {
     const field = (s.custom_fields ?? []).find((f) => /github/i.test(`${f.key} ${f.label?.custom ?? ''}`));
-    const github = String(field?.text?.value ?? '')
+    const github = String(s.client_reference_id ?? field?.text?.value ?? '') // join.sh's payment page names them
       .trim()
       .replace(/^@/, '')
       .toLowerCase();

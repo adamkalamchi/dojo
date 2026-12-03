@@ -73,23 +73,24 @@ const record = (id) => ({ id, bucket: BUCKET, url: `https://${id}.dojo.${ZONE}` 
  * is spent first, written only over the copy read, so of two claims at once only one gets a server. `id` is the signed-in
  * account's numeric id; only the operator's direct invoke (a trial's fictional handle) has none. */
 export async function claim(login, name, secret, id) {
-  const invite = await read(`invites/${login}.json`);
-  if (!invite || !invitedAccount(invite.body, id))
-    throw fail(403, 'this GitHub account has no invitation; ask the person who invited you');
-  if (invite.body.id) {
-    if (invite.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
-    return record(invite.body.id);
+  // One who just paid through join.sh's payment page is invited now, not at the watch's next look.
+  const held = (await read(`invites/${login}.json`)) ?? (await paid(invite).then(() => read(`invites/${login}.json`)));
+  if (!held) throw fail(402, 'pay first: run join.sh again, which opens the payment page');
+  if (!invitedAccount(held.body, id)) throw fail(403, 'this GitHub account has no invitation');
+  if (held.body.id) {
+    if (held.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
+    return record(held.body.id);
   }
   await free(name, (await read('customers.json'))?.body ?? []);
-  const spent = { ...invite.body, id: name, claim: sha(secret), at: new Date().toISOString() };
-  if (!(await writeIf(`invites/${login}.json`, spent, invite))) throw fail(409, 'busy; run join.sh again');
-  const { subscription } = invite.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
+  const spent = { ...held.body, id: name, claim: sha(secret), at: new Date().toISOString() };
+  if (!(await writeIf(`invites/${login}.json`, spent, held))) throw fail(409, 'busy; run join.sh again');
+  const { subscription } = held.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
   const joined = async (list) => {
     await free(name, list); // checked again on the list as written: another may have taken the name meanwhile
     return [...list, { id: name, ...(subscription && { subscription }) }];
   };
   await editList(joined).catch(async (e) => {
-    await write(`invites/${login}.json`, invite.body); // the name was not theirs after all: the invitation is unspent
+    await write(`invites/${login}.json`, held.body); // the name was not theirs after all: the invitation is unspent
     throw e;
   });
   await write(`claims/${name}.json`, { claim: sha(secret) });
@@ -193,7 +194,8 @@ export async function handler(e) {
     // Only the function's own log holds a refusal or failure (its kind, never who): the public URL must not let anyone
     // make the service write to the bucket. The owner reads them with infra/hosted/telemetry.sh.
     console.error(err.status ? `refused ${route} http-${err.status}` : err);
-    return reply(err.status ?? 500, { error: err.status ? err.message : 'the join service failed; try again soon' });
+    const error = err.status ? err.message : 'the join service failed; try again soon';
+    return reply(err.status ?? 500, { error, ...(err.status === 402 && { pay: true }) });
   }
 }
 

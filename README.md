@@ -20,7 +20,8 @@ What belongs where (this public code, their own private apps repo, their configu
    hyphens. It becomes their address; it need not be their name.
 3. Run `infra/hosted/join.sh <name>` from the clone; run it again while it exits 75. It proves who they are with a
    GitHub sign-in that reaches nothing of theirs: show them the code it prints, which they enter at the GitHub page it
-   names. Then it waits while their server is made and until it first unlocks.
+   names. Without a subscription it opens the operator's payment page, named for their GitHub account; once they have
+   paid, running it again goes on. Then it waits while their server is made and until it first unlocks.
 4. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
    `~/.dojo/app/infra/hosted/ask.sh budget`.
 5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new Claude Code
