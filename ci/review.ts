@@ -2,15 +2,19 @@
 // paraphrase of someone's life, a real person, company or place, an operator's setting. It runs where the install's key
 // and budget are (CI hands the owner's server the diff over SSM; a self-hoster's runs on theirs), on the cheapest tier
 // that clears the bar, and fails closed without an approved `review` budget (src/llm/budget.ts). The same check runs
-// before each commit: .githooks/pre-commit sends the staged diff to the server's review_change tool.
+// before each commit: .githooks/pre-commit sends the staged diff to the server's review_change tool. The review also
+// checks the added lines against the hashed private names (src/privacy.ts), whose key and list only the server holds,
+// so a Mac's commit is checked against them too with no secret on the Mac.
 //   node ci/review.ts <diff file>      exits 1 when it finds something, naming the lines
 //   node ci/review.ts --check          a planted paraphrase must be found, and a clean change must pass
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
+import { getBytes, s3Client } from '../src/archive/s3.ts';
 import { dojoHome } from '../src/config.ts';
 import { costUsd, recordCall, requireBudget } from '../src/llm/budget.ts';
 import { ask } from '../src/llm/models.ts';
-import { loadSsmSecrets } from '../src/secrets.ts';
+import { deployBucket, HASHES, KEY, privateRuns } from '../src/privacy.ts';
+import { loadSsmSecrets, secret } from '../src/secrets.ts';
 import { COMPANIES, PEOPLE, PLACES } from '../test/world.ts';
 
 const CHUNK = 30_000; // characters of change per call: about 8k tokens, so a whole tree's findings fit an answer
@@ -29,6 +33,23 @@ Name only a file that appears in a "+++ b/" line. For each, give its file and wh
 thing (a family member, a private reading) without repeating it: the answer is printed where others can read it. Return
 {"found": []} when there is nothing.`;
 
+/** The files whose added lines hold a hashed private name: none where the install keeps no hash key; a list the server
+ * cannot read throws, so the review fails closed. */
+async function hashedNames(change: string): Promise<{ file: string; why: string }[]> {
+  const key = secret(...KEY);
+  if (!key) return [];
+  const list = new Set(
+    (await getBytes(s3Client(), deployBucket(), HASHES)).toString('utf8').split('\n').filter(Boolean),
+  );
+  const files = new Set<string>();
+  let file = '';
+  for (const l of change.split('\n')) {
+    if (l.startsWith('+++ b/')) file = l.slice(6);
+    else if (l.startsWith('+') && privateRuns(key, list, l).length) files.add(file);
+  }
+  return [...files].map((f) => ({ file: f, why: 'a private name from the hashed list' })); // never the name: logs are public
+}
+
 /** What a change adds that is personal: only its added lines (and their "+++ b/" file names) are read. */
 export async function review(change: string): Promise<{ file: string; why: string }[]> {
   const home = dojoHome();
@@ -36,7 +57,7 @@ export async function review(change: string): Promise<{ file: string; why: strin
     .split('\n')
     .filter((l) => l.startsWith('+'))
     .join('\n');
-  const found: { file: string; why: string }[] = [];
+  const found = await hashedNames(change);
   for (let i = 0; i < diff.length; i += CHUNK) {
     const prompt = diff.slice(i, i + CHUNK);
     requireBudget(home, 'review', costUsd(MODEL, prompt.length / 3, 400));

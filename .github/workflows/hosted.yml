@@ -75,7 +75,7 @@ concurrency:
 jobs:
   hosted:
     runs-on: ubuntu-latest
-    environment: ship
+    environment: infra # the administrator role (infra/server/ship.tf), main only
     timeout-minutes: 150
     permissions:
       contents: read
@@ -83,16 +83,16 @@ jobs:
     env:
       TF: terraform -chdir=infra/hosted
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
       - name: the code customers run, the stable release line (SPEC.md, Layers)
         run: |
           git fetch -q origin stable 2> /dev/null && git checkout -q FETCH_HEAD || echo "no stable branch yet, so main"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 25
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_wrapper: false
       - name: the Terraform role sits beside the deploy role
@@ -102,7 +102,7 @@ jobs:
           echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
           DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -116,8 +116,10 @@ jobs:
           T=$(p Cloudflare_API_token) && echo "::add-mask::$T"
           D=$(p Dojo_domain) && echo "::add-mask::$D" && echo "::add-mask::${D#*.}"
           E=$(p Dojo_Google_accounts | cut -d, -f1 | tr -d ' ') && echo "::add-mask::$E" # the owner's address, for cost alerts
-          { echo "CLOUDFLARE_API_TOKEN=$T"; echo "TF_VAR_cloudflare_zone_id=$(p Cloudflare_zone_ID)"; echo "TF_VAR_zone=${D#*.}"; echo "TF_VAR_alert_email=$E"; echo "TF_VAR_repo=$GITHUB_REPOSITORY"; echo "TF_VAR_alert_usd=$(infra/hosted/operator.sh alert_usd_month)"; } >> "$GITHUB_ENV"
-          export TF_CLI_ARGS_init="-backend-config=bucket=$(p Terraform_state_bucket)" # the install's own state bucket
+          Z=$(p Cloudflare_zone_ID) && echo "::add-mask::$Z" # masked before the env every later step's log prints
+          S=$(p Terraform_state_bucket) && echo "::add-mask::$S" # the install's own state bucket
+          { echo "CLOUDFLARE_API_TOKEN=$T"; echo "TF_VAR_cloudflare_zone_id=$Z"; echo "TF_VAR_zone=${D#*.}"; echo "TF_VAR_alert_email=$E"; echo "TF_VAR_repo=$GITHUB_REPOSITORY"; echo "TF_VAR_alert_usd=$(infra/hosted/operator.sh alert_usd_month)"; } >> "$GITHUB_ENV"
+          export TF_CLI_ARGS_init="-backend-config=bucket=$S"
           echo "TF_CLI_ARGS_init=$TF_CLI_ARGS_init" >> "$GITHUB_ENV"
           # The customer list lives in the bucket (never the repo); every id in it is masked from here on.
           B=dojo-hosted-$(aws sts get-caller-identity --query Account --output text) && echo "B=$B" >> "$GITHUB_ENV"
@@ -180,7 +182,7 @@ jobs:
           infra/hosted/run-long.sh wait "$I" "$CID" 45 || [ $? = 2 ]
       - name: fresh credentials for the rest of the build
         if: inputs.action == 'image'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -191,7 +193,7 @@ jobs:
           echo "release line for infra/hosted/releases.json:" && aws s3 cp "s3://$BUCKET/images/$SHA.json" -
       - name: fresh credentials (the role's sessions last an hour)
         if: always()
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -239,7 +241,7 @@ jobs:
           done; exit 1
       - name: fresh credentials for the Mac's part
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -322,7 +324,7 @@ jobs:
           DOJO_HOME=$MACHOME nohup bash "$MACHOME/mac.sh" > "$MACHOME/answering.log" 2>&1 &
       - name: fresh credentials for the resize
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -379,7 +381,7 @@ jobs:
         run: infra/hosted/proof.sh "$C"
       - name: fresh credentials for the payment stop
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -395,7 +397,7 @@ jobs:
           $TF apply -input=false -auto-approve > /dev/null && echo "applied again: $(state)" && [ "$(state)" = stopped ]
       - name: fresh credentials for the teardown
         if: always() && inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -426,7 +428,9 @@ jobs:
           [ "$(left)" = 0 ]
       - name: parameter names
         if: inputs.action == 'names'
-        run: aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/dojo/ --query 'Parameters[].Name' --output text | tr '\t' '\n'
+        run: | # a sign-in's name carries its account (an address): everything after its kind is cut, the log being public
+          aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/dojo/ --query 'Parameters[].Name' --output text \
+            | tr '\t' '\n' | sed -E 's/((refresh|access)_token|token_expiry)_.*/\1_…/I' | sort | uniq -c
       - name: what hosted holds
         if: inputs.action == 'list'
         run: |
@@ -445,7 +449,7 @@ jobs:
           echo "customer keys by state: $(for k in $K; do aws kms describe-key --key-id "$k" --query KeyMetadata.KeyState --output text; done | sort | uniq -c | xargs)"
       - name: fresh credentials for the job's record
         if: always() && env.JOB
-        uses: aws-actions/configure-aws-credentials@v4
+        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1

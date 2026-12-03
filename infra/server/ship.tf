@@ -18,6 +18,9 @@ locals {
   # GitHub's subject carries the immutable owner and repo ids. Trusting the ids under any repo name lets a repo be renamed
   # and keep shipping, while a re-created repo under an old name never can.
   pinned = { for k, s in { ship = local.ship_subject, apps = local.apps_subject } : k => replace(s, "/\\/[^@/]+@(\\d+):/", "/*@$1:") if s != null }
+  # The administrator role's subject: the same repo in its own GitHub environment, `infra`, which only main may use
+  # (a deployment branch rule), so a branch's code, which runs with `ship`, can never assume it.
+  infra_subject = replace(local.pinned.ship, "/:environment:[^:]+$/", ":environment:infra")
   ship = {
     Effect    = "Allow"
     Action    = "sts:AssumeRoleWithWebIdentity"
@@ -66,11 +69,14 @@ output "deploy_role" {
   value = aws_iam_role.deploy.arn
 }
 
-# Infrastructure changes ship like code: a green push that touches the Terraform applies it (ci.yml, job infra),
-# so no Mac is needed. Terraform manages IAM itself, so this role is an administrator; it trusts dojo's subject alone.
+# Infrastructure changes ship like code: a green push that touches the Terraform has main apply it (ci.yml, job infra;
+# infra.yml), so no Mac is needed. Terraform manages IAM itself, so this role is an administrator; it trusts only dojo's
+# `infra` environment (infra.yml, drill.yml, hosted.yml), never `ship`, which every branch's gates hold, nor the apps.
 resource "aws_iam_role" "terraform" {
-  name               = "dojo-terraform"
-  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [local.ship] }) # dojo itself, never the apps
+  name = "dojo-terraform"
+  assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [merge(local.ship, {
+    Condition = merge(local.ship.Condition, { StringLike = { "token.actions.githubusercontent.com:sub" = local.infra_subject } })
+  })] })
 }
 
 resource "aws_iam_role_policy_attachment" "terraform" {

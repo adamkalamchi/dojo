@@ -3,13 +3,14 @@
 // paid sign-up (watch.mjs); it is kept in the hosted bucket, never in the repo. The code is public, so the customer's
 // agent clones it with no step of ours and runs infra/hosted/join.sh, which signs them in to GitHub with dojo's
 // sign-in app and no scopes (GitHub's device flow): a token that proves who they are and can reach nothing else. This
-// asks GitHub whose it is and forgets it. An invited handle claims a name (their address),
+// asks GitHub whose it is and forgets it. The invited account claims a name (their address): matched by GitHub's numeric
+// user id, kept at invite time, since a handle can be renamed and registered again by someone else. The claim
 // joins the customer list, and the hosted workflow is dispatched to make their server. Their Mac then asks for its S3
 // keys with the claim secret it chose, and gets them straight from IAM: neither the owner nor any store holds them.
 // Each step leaves a content-free event the owner reads (src/hosted/telemetry.ts has the format).
 import { CreateAccessKeyCommand, DeleteAccessKeyCommand, ListAccessKeysCommand } from '@aws-sdk/client-iam';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
-import { HANDLE } from './rules.mjs';
+import { HANDLE, invitedAccount } from './rules.mjs';
 import {
   BUCKET,
   ZONE,
@@ -36,8 +37,9 @@ const named = (n) => NAME.test(String(n)) && !RESERVED.has(n);
 const CLAIM = /^[0-9a-f]{64}$/; // the claim secret join.sh makes: 32 random bytes, hex
 const TOKEN = /^gho_[A-Za-z0-9]{36,251}$/; // an OAuth app's token, as GitHub's device flow gives join.sh
 
-/** Whose GitHub token this is, asked of GitHub itself; the token is used for this one request and kept nowhere. Only a
- * token with no scopes is taken (GitHub lists them on every answer), so nobody hands over one that reaches their code. */
+/** Whose GitHub token this is ({login, id}), asked of GitHub itself; the token is used for this one request and kept
+ * nowhere. Only a token with no scopes is taken (GitHub lists them on every answer), so nobody hands over one that
+ * reaches their code. */
 export async function githubLogin(token, fetcher = fetch) {
   const r = await fetcher('https://api.github.com/user', {
     headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
@@ -45,7 +47,17 @@ export async function githubLogin(token, fetcher = fetch) {
   if (!r.ok) throw fail(401, 'GitHub did not accept that sign-in; run join.sh again');
   if ((r.headers.get('x-oauth-scopes') ?? '').trim())
     throw fail(400, 'send a sign-in with no scopes: run join.sh again');
-  return String((await r.json()).login).toLowerCase();
+  const u = await r.json();
+  return { login: String(u.login).toLowerCase(), id: u.id };
+}
+
+/** The numeric id of the GitHub account a handle names today (public, so no token): what a claim is matched on. */
+export async function githubId(handle, fetcher = fetch) {
+  const r = await fetcher(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
+    headers: { accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
+  });
+  if (!r.ok) throw fail(400, `no GitHub account ${handle} (GitHub answered ${r.status})`);
+  return (await r.json()).id;
 }
 
 /** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares). */
@@ -57,11 +69,13 @@ async function free(name, list) {
 
 const record = (id) => ({ id, bucket: BUCKET, url: `https://${id}.dojo.${ZONE}` });
 
-/** An invited handle claims its name, once; asking again with the same claim secret answers the same. The invitation
- * is spent first, written only over the copy read, so of two claims at once only one gets a server. */
-export async function claim(login, name, secret) {
+/** The invited account claims its name, once; asking again with the same claim secret answers the same. The invitation
+ * is spent first, written only over the copy read, so of two claims at once only one gets a server. `id` is the signed-in
+ * account's numeric id; only the operator's direct invoke (a trial's fictional handle) has none. */
+export async function claim(login, name, secret, id) {
   const invite = await read(`invites/${login}.json`);
-  if (!invite) throw fail(403, 'this GitHub account has no invitation; ask the person who invited you');
+  if (!invite || !invitedAccount(invite.body, id))
+    throw fail(403, 'this GitHub account has no invitation; ask the person who invited you');
   if (invite.body.id) {
     if (invite.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
     return record(invite.body.id);
@@ -136,10 +150,13 @@ export async function invite(email, handle, by = 'owner', subscription) {
     throw fail(400, 'an invitation needs an email and a GitHub handle');
   const had = await read(`invites/${g}.json`);
   if (had?.body.id) return { invited: 'already joined' };
-  if (!had)
+  // An invitation from before ids were kept gets one now, keeping what it held.
+  if (!had?.body.github_id)
     await write(`invites/${g}.json`, {
+      ...had?.body,
       email,
       github: g,
+      github_id: await githubId(g),
       invited_at: new Date().toISOString(),
       by,
       ...(subscription && { subscription }),
@@ -166,7 +183,10 @@ export async function handler(e) {
   const route = e.requestContext?.http?.method === 'POST' ? e.rawPath : '';
   try {
     const b = wellFormed(route, e);
-    if (route === '/claim') return reply(200, await claim(await githubLogin(b.github_token), b.name, b.claim));
+    if (route === '/claim') {
+      const who = await githubLogin(b.github_token);
+      return reply(200, await claim(who.login, b.name, b.claim, who.id));
+    }
     if (route === '/keys') return reply(200, await keys(b.id, b.claim));
     return reply(200, await leave(b.id, b.claim));
   } catch (err) {

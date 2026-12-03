@@ -54,7 +54,9 @@ prefix `VAULT_ONLY=1` until the server exists). Do not run any of it in someone 
    'aws ssm put-parameter --name /dojo/token --type SecureString --overwrite --value "$(op read "op://dojo/Dojo MCP
    token/credential")" > /dev/null'`.
 7. GitHub, in their fork: an environment `ship` with variables `DOJO_DEPLOY_ROLE`, `DOJO_DEPLOY_BUCKET` and
-   `DOJO_INSTANCE_ID` (the `deploy_role`, `deploy_bucket` and `instance_id` outputs of `infra/server/tf.sh output`).
+   `DOJO_INSTANCE_ID` (the `deploy_role`, `deploy_bucket` and `instance_id` outputs of `infra/server/tf.sh output`),
+   and an environment `infra`, deployable from `main` only (a deployment branch rule), with `DOJO_DEPLOY_ROLE` and
+   `DOJO_DEPLOY_BUCKET`: the Terraform role trusts it alone (`infra.yml`, `drill.yml`, `hosted.yml`).
    The first deploy: `infra/server/admin.sh infra/server/deploy.sh`; from then on every push is tested, merged to main
    and deployed by `ci.yml`.
 8. Model work: `ask.sh --keep "Anthropic API key" "Your Anthropic API key"`, optionally `"OpenAI API key"` (search by
