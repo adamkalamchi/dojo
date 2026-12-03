@@ -175,6 +175,12 @@ test('every meeting gets a card written with what the memory knows; messages and
     ['plaud:kiln'],
     'the meeting: a short note and chats need no card',
   );
+  const scope = (topics: string[], since = '2999-01-01') => needCards(sql, 10, { providers: ['plaud'], topics, since });
+  assert.deepEqual(await scope([]), [], 'the owner rolls cards out: an old meeting outside his topics waits');
+  await sql.query(`insert into filing (session_id, topic, how) values ('plaud:kiln', 'falcon', 'import')`);
+  assert.deepEqual((await scope(['falcon'])).length, 1, 'one filed under a topic he named gets its card');
+  await sql.query(`delete from filing where session_id = 'plaud:kiln'`);
+  assert.deepEqual((await scope([], '2000-01-01')).length, 1, 'and so does every meeting from the day he names');
   const { b, asked } = fakeBatches((p) =>
     p.startsWith('Clean one record')
       ? {

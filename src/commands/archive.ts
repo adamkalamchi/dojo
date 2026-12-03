@@ -12,7 +12,7 @@ import { s3Offsite } from '../archive/s3.ts';
 import { sendKey } from '../hosted/keys.ts';
 import { sent, tell } from '../hosted/telemetry.ts';
 import { paths, userConfig } from '../config.ts';
-import { forgetKept } from '../index/forget.ts';
+import { forgetPruned } from '../index/forget.ts';
 import type { DojoEvent } from '../index/types.ts';
 import { readStyleDir } from '../persona/style.ts';
 import { importHistory } from '../sources/exports.ts';
@@ -86,7 +86,10 @@ async function prune(source: string, file: string) {
       all.push(p);
       console.log(`pruned\t${p.from} -> ${p.to ?? '(nothing kept)'}`);
     }
-    console.log(`${all.reduce((n, p) => n + p.dropped, 0)} records dropped, index:`, await forgetKept(sql, keys));
+    console.log(
+      `${all.reduce((n, p) => n + p.dropped, 0)} records dropped, index:`,
+      await forgetPruned(sql, source, keys),
+    );
   });
 }
 
