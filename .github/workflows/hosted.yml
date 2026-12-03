@@ -89,7 +89,7 @@ jobs:
       - name: the code customers run, the stable release line (SPEC.md, Layers)
         run: |
           git fetch -q origin stable 2> /dev/null && git checkout -q FETCH_HEAD || echo "no stable branch yet, so main"
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 25
       - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3.1.2
