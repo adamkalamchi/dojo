@@ -1,9 +1,9 @@
 #!/bin/bash
-# Run any command with the admin AWS and Cloudflare keys read from the 1Password vault.
+# Run any command with the admin AWS and Cloudflare keys read from the 1Password admin vault (vault.sh admin).
 #   infra/server/admin.sh infra/server/ssm.sh 'journalctl -u dojo -n 20 -o cat'
 set -euo pipefail
 export OP_SERVICE_ACCOUNT_TOKEN="${OP_SERVICE_ACCOUNT_TOKEN:-$(cat "$HOME/.dojo/op-token")}"
-V=$("$(dirname "$0")/../mac/vault.sh")
+V=$("$(dirname "$0")/../mac/vault.sh" admin)
 v() { op read "op://$V/$1/credential"; }
 AWS_ACCESS_KEY_ID=$(v "AWS access key ID") # one per line, so any failed read stops here
 AWS_SECRET_ACCESS_KEY=$(v "AWS secret access key")
