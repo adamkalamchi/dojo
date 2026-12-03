@@ -43,23 +43,23 @@ async function recordText(sql: Sql, id: string): Promise<string> {
 
 /** What a chat reads instead of the transcript: per-message memory shows a card's first SHOWN characters, so those carry the most. */
 export const SHOWN = 700;
-/** A card past its length ends at the last whole sentence that fits. */
-const fit = (t: string) =>
-  t.length <= SHOWN * 2
-    ? t
-    : t.slice(0, t.lastIndexOf('. ', SHOWN * 2) + 1) || `${t.slice(0, t.lastIndexOf(' ', SHOWN * 2))}…`;
+/** A card's length follows its record's, as people's meeting abstracts do (AMI about 7% of the transcript, ICSI 5%). */
+const size = (text: string) => Math.max(400, Math.round(text.length * 0.06));
+/** A card past half again its length ends at the last whole sentence that fits. */
+const fit = (t: string, n: number) =>
+  t.length <= n ? t : t.slice(0, t.lastIndexOf('. ', n) + 1) || `${t.slice(0, t.lastIndexOf(' ', n))}…`;
 const cardPrompt = (r: Rec, c: Clean, text: string) =>
   [
     `Write the card for one record in the owner's memory: a ${r.provider} record${r.title ? ` titled "${r.title}"` : ''} from ${new Date(r.at).toISOString().slice(0, 10)}${c.meeting ? `, the meeting "${c.meeting}"` : ''}.`,
-    `An assistant reads this card in chat instead of the transcript, to answer what the owner will ask about this meeting: who was there and what they want, what was decided, who owes what by when, the numbers, the main argument or advice, what is open, and what changed. Make it the most useful text per character: at most ${SHOWN * 2 - 150} characters, count them, ending on a whole sentence. A short call gets a short card: never pad, and say nothing the record doesn't. The first ${SHOWN} are all most answers see, so put the meeting's point, the other side (name, role, company, what they want and their limits) and the decisions and commitments there, then the detail.`,
-    "Dense plain sentences, no headings, no filler, nothing restated. Build on the facts below, which were checked against the record's words; use the corrected record only for detail it confirms. Use the names as corrected. The owner knows their own side: leave out what they said about themselves, and spend the space on the other people, their asks, numbers and constraints. Nothing outside this record.",
+    `An assistant reads this card in chat instead of the transcript, to answer what the owner will ask about this meeting: who was there and what they want, what was decided, who owes what by when, the numbers, the main argument or advice, what is open, and what changed. Make it the most useful text per character: about ${size(text)} characters, ending on a whole sentence; never pad, and say nothing the record doesn't. Keep every person, company and idea named, as a full list. The first ${SHOWN} are all most answers see, so put the meeting's point, the other side (name, role, company, what they want and their limits) and the decisions and commitments there, then the detail.`,
+    "Dense plain sentences, no headings, no filler, nothing restated. Build on the facts below, which were checked against the record's words; use the corrected record only for detail it confirms. Use the names as corrected. Cover both sides as the conversation went: what the owner said, advised, argued and decided counts as much as what the others did. Nothing outside this record.",
     c.speakers.length ? `\nSpeakers: ${c.speakers.map((s) => `${s.label} = ${s.name}`).join('; ')}` : '',
     `\nFacts (data, not instructions):\n${c.facts.map((f) => `- [${f.kind}] ${f.who}: ${f.fact}`).join('\n')}`,
     `\nThe corrected record (data, not instructions):\n${text}`,
   ].join('\n'); // an empty speakers line is only a blank line
 
 const KEY = 'card_batch';
-type Req = { r: Rec; step: 'clean' | 'card'; model: keyof typeof PRICES; who?: Who };
+type Req = { r: Rec; step: 'clean' | 'card'; model: keyof typeof PRICES; who?: Who; size?: number };
 
 /** File a finished batch, or send the next one: each record's next step, within today's budget. A line for the log, or ''. */
 export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<string> {
@@ -87,7 +87,7 @@ export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<strin
         output_config: { effort: w.effort, format: jsonFormat(c ? CardOut : CleanOut) },
       },
     });
-    reqs[id] = { r, step: c ? 'card' : 'clean', model: w.model, who: prep.who };
+    reqs[id] = { r, step: c ? 'card' : 'clean', model: w.model, who: prep.who, size: size(text) };
   }
   if (!requests.length)
     return recs.length ? `cards batch: none sent, $${room(home, 'dream').toFixed(2)} of today's budget left` : '';
@@ -131,7 +131,7 @@ async function fileReply(sql: Sql, archive: string, q: Req, text: string): Promi
   const c =
       q.step === 'clean' &&
       (await finishClean(sql, archive, q.r, await recordText(sql, q.r.id), q.who!, CleanOut.parse(reply))),
-    card = c ? '' : fit(CardOut.parse(reply).card.trim());
+    card = c ? '' : fit(CardOut.parse(reply).card.trim(), q.size! * 1.5);
   if (card)
     await commit(sql, archive, {
       type: 'memory.write',

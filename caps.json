@@ -1,5 +1,5 @@
 {
-  "core_lines": 11578,
+  "core_lines": 11577,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": "2026-12-03: core 11571 -> 11578 (+7) for review_change, the pre-commit model review on the server, approved by the owner. How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
