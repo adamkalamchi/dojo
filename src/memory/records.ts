@@ -7,6 +7,7 @@ import { costUsd, recordSpend, room, type PRICES } from '../llm/budget.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { jsonFormat, keepBatch, pendingOf, type Batches } from './batch.ts';
 import { corrected, finishClean, Out as CleanOut, prepareClean, storedClean, type Clean, type Rec } from './clean.ts';
+import { VERSION as CLEANING } from './clean.ts';
 import type { Who } from './who.ts';
 
 /** Meetings and documents: their length is substance. An email's is mostly quoted history and boilerplate, so mail gets none. */
@@ -23,11 +24,12 @@ const CardOut = z.object({ card: z.string() });
 export async function needCards(sql: Sql, limit: number, first: number | 'all' = 'all'): Promise<Rec[]> {
   const { rows } = await sql.query<Rec>(
     `select s.id, s.provider, s.title, s.last_at at, s.started_at start, s.topic from sessions s left join memories m on m.subject = 'record:' || s.id
-     where s.provider = any($1) and s.last_at <= now() - interval '30 minutes' and (m.subject is null or m.at < s.last_at)
+     where s.provider = any($1) and s.last_at <= now() - interval '30 minutes' and (m.subject is null or m.at < s.last_at
+         or not exists (select from memories c where c.subject = 'clean:' || s.id and c.text::jsonb->>'v' = $6)) -- a card follows its cleaning's rules
        and (s.provider = any($4) or (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > $2) -- stored size, not the text
        and ($5::int is null or s.id in (select id from sessions x where provider = any($4) and (select sum(octet_length(t.text))
          from turns t where t.session_id = x.id) > 5000 order by last_at desc limit $5)) order by s.last_at desc limit $3`,
-    [CARDED, LONG, limit, MEETINGS, first === 'all' ? null : first],
+    [CARDED, LONG, limit, MEETINGS, first === 'all' ? null : first, String(CLEANING)],
   );
   return rows;
 }
@@ -98,11 +100,7 @@ export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<strin
   return `cards batch: ${requests.length} sent (${Object.values(reqs).filter((q) => q.step === 'clean').length} cleanings)`;
 }
 
-async function file(
-  { sql, archive, home }: Ctx,
-  b: Batches,
-  p: { id: string; reqs: Record<string, Req> },
-): Promise<string> {
+async function file({ sql, archive, home }: Ctx, b: Batches, p: { id: string; reqs: Record<string, Req> }) {
   const out: string[] = [];
   for await (const res of await b.results(p.id)) {
     const q = p.reqs[res.custom_id];
