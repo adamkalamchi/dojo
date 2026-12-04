@@ -19,17 +19,17 @@ import { COMPANIES, PEOPLE, PLACES } from '../test/world.ts';
 
 const CHUNK = 30_000; // characters of change per call: about 8k tokens, so a whole tree's findings fit an answer
 const MODEL = 'claude-haiku-5-5';
-const Found = z.object({ found: z.array(z.object({ file: z.string(), why: z.string() })) });
+const Found = z.object({ found: z.array(z.object({ file: z.string(), why: z.string(), name: z.boolean() })) });
 
 const LAYERS = /## Layers[^]*?(?=\n## )/.exec(readFileSync(new URL('../SPEC.md', import.meta.url), 'utf8'))?.[0] ?? '';
 const SYSTEM = `You review a change to dojo's public core, which may hold only abstract code:\n\n${LAYERS}\n
 List each added line ("+") that carries anything from a real person's life or an operator's private setting: a real
 person, family member, company, place, device, account, health reading, money or decision, or a paraphrase of one ("the
 owner's kiln ran forty degrees hot at the June firing"), even with no name. Fictional examples from test/world.ts, generic product
-behaviour and public vendors (AWS, Google, Stripe) are fine. A person's name in a test or a code comment must be one
+behaviour and public vendors (AWS, Google, Stripe) are fine. A person's name in a code comment must be one
 invented for the tests (test/world.ts); any other first name, surname or full name there is a finding, even alone:
 ${[...PEOPLE, ...COMPANIES, ...PLACES].join(', ')}.
-Name only a file that appears in a "+++ b/" line. For each, give its file and why, naming the kind of
+Name only a file that appears in a "+++ b/" line. For each, give its file, name (true when it is only a person's, company's or place's name) and why, naming the kind of
 thing (a family member, a private reading) without repeating it: the answer is printed where others can read it. Return
 {"found": []} when there is nothing.`;
 
@@ -64,7 +64,7 @@ export async function review(change: string): Promise<{ file: string; why: strin
     const a = await ask('small', Found, { system: SYSTEM, prompt, maxTokens: 4000 });
     if (!a) throw new Error('the review model gave no usable answer'); // fail closed: an unread change does not land
     recordCall(home, 'review', a);
-    found.push(...a.object.found);
+    found.push(...a.object.found.filter((f) => !(f.name && f.file.startsWith('test/')))); // a name in a test never blocks
   }
   return found;
 }

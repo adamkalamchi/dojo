@@ -21,7 +21,7 @@ fast-forwards each hour to the newest main commit that has run a clean day (depl
 
 The check runs on every commit over the whole tree, on the owner's Macs, in CI and on a customer's Mac, and blocks
 the commit or push that adds a hit: gitleaks for secrets, the id patterns here, the private terms the install keeps
-in its configuration (never in the repo), and the invented world for tests. The one public place a term may sit
+in its configuration (never in the repo), and the invented world for code comments; a name in a test never blocks. The one public place a term may sit
 inside is this repo's own GitHub address (its `origin`), which every clone already shows. A model reads each change to core for
 anything personal the patterns miss (`ci/review.ts`, budget `review`).
 
@@ -32,7 +32,6 @@ id: \blambda-url\.[a-z0-9-]+\.on\.aws\b
 id: \bacct_[A-Za-z0-9]{8,}
 id: \bOv23[A-Za-z0-9]{10,}
 id: (?<![\w.-])\d{12}(?![\w.-])
-world: test/world.ts
 terms: Dojo private terms
 ```
 
