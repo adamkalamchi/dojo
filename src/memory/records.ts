@@ -19,7 +19,7 @@ const writer = (provider: string) =>
     : ({ model: 'claude-haiku-5-5', effort: 'high' } as const); // by value
 const CardOut = z.object({ card: z.string() });
 
-/** Which records get cards (the owner's `cards` setting): some sources, those filed under some topics, and all from a day on. */
+/** Which records get cards (the owner's `cards` setting): some sources, those filed under some topics (or named there by their own id), and all from a day on. */
 export type Scope = { providers: string[]; topics: string[]; since: string };
 /** Finished meetings of any length and long documents, newest first, without a current card; only those in scope when given. */
 export async function needCards(sql: Sql, limit: number, scope?: Scope): Promise<Rec[]> {
@@ -29,7 +29,7 @@ export async function needCards(sql: Sql, limit: number, scope?: Scope): Promise
          or not exists (select from memories c where c.subject = 'clean:' || s.id and c.text like '{"v":' || $6 || ',%' and c.at <= m.at)) -- a card follows its current cleaning's rules (clean.ts keeps v first); text, as not every memory is JSON
        and not exists (select from memories e where e.subject = 'clean:' || s.id and e.text like '{"v":' || $6 || ',%"facts":[]%' and e.at >= s.last_at) -- nothing in it to write from
        and (s.provider = any($4) or (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > $2) -- stored size, not the text
-       and ($5::text[] is null or s.provider = any($5) and (s.last_at >= $7::timestamptz
+       and ($5::text[] is null or s.provider = any($5) and (s.last_at >= $7::timestamptz or s.id = any($8)
          or exists (select from filing f where f.session_id = s.id and f.topic = any($8)))) order by s.last_at desc limit $3`,
     [
       CARDED,
