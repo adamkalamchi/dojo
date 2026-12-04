@@ -2,6 +2,7 @@ import { send as request } from '../../hooks/dojo-hook.mjs';
 import { serverUrl } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { learnable } from '../index/normalize/index.ts';
+import { unsettled } from '../memory/unsettled.ts';
 import { secret } from '../secrets.ts';
 
 /** Sources that keep growing whatever the owner uses that week (a quiet coding tool is just unused): a silent one
@@ -12,6 +13,7 @@ export type Needs = {
   people: number;
   silent: { source: string; days: number }[];
   unread?: { source: string; records: number }[];
+  names?: string[];
 };
 
 /** What needs the owner today: people to settle, sources that went quiet, sources captured but unreadable. */
@@ -44,7 +46,7 @@ export async function whatNeedsYou(
     ).rows.map((r) => r.provider),
   );
   const unread = counts.filter((c) => !read.has(c.source)).map((c) => ({ source: c.source, records: c.n }));
-  return { people, silent, unread };
+  return { people, silent, unread, names: await unsettled(sql) };
 }
 
 export function digestText(n: Needs): string | null {
@@ -53,6 +55,7 @@ export function digestText(n: Needs): string | null {
   for (const u of n.unread ?? [])
     lines.push(`Ask your agent to fix reading ${u.source}: ${u.records} records captured, none readable.`);
   if (n.people) lines.push(`Settle ${n.people} possible duplicate people: ask "review people".`);
+  if (n.names?.length) lines.push('Settle these names from your meetings, by voice in the Claude app:', ...n.names);
   return lines.length ? `Dojo needs you:\n${lines.join('\n')}` : null;
 }
 
@@ -63,16 +66,19 @@ export function telegram() {
   return token && chat ? { api: `https://api.telegram.org/bot${token}`, chat } : null;
 }
 
-/** Telegram, plain text: only for what the owner must do himself; whatever heals on its own never reaches it. */
+/** Telegram, plain text, in as many messages as its 4,096-character limit needs: only what the owner must do himself. */
 export async function sendTelegram(text: string): Promise<boolean> {
   const t = telegram();
   if (!t) return false;
-  const r = await fetch(`${t.api}/sendMessage`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: t.chat, text, disable_web_page_preview: true }),
-  });
-  return r.ok;
+  for (const part of text.match(/[^]{1,4000}(?:\n|$)/g) ?? []) {
+    const r = await fetch(`${t.api}/sendMessage`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ chat_id: t.chat, text: part, disable_web_page_preview: true }),
+    });
+    if (!r.ok) return false;
+  }
+  return true;
 }
 
 // The collector watches the server from outside. AWS auto-recovery and the service's restart usually bring it back

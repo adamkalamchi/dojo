@@ -4,7 +4,7 @@ import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
 import { commit } from '../topics/apply.ts';
 import { webNames } from './web-names.ts';
-import { esc, heardAs, knownNames, knownSpeakers, whoIs, type Who } from './who.ts';
+import { esc, heardAs, knownNames, knownSpeakers, sameHeard, settled, whoIs, type Who } from './who.ts';
 
 export const cleanOf = (session: string) => `clean:${session}`;
 export const VERSION = 9; // a stored cleaning of an older version is redone
@@ -29,7 +29,8 @@ export const Out = z.object({
     }),
   ),
 });
-export type Clean = Omit<z.infer<typeof Out>, 'unsure'> & { v?: number; meeting?: string }; // what was unsure is settled or left
+type Unsure = { heard: string; about: string; guess?: string };
+export type Clean = Omit<z.infer<typeof Out>, 'unsure'> & { v?: number; meeting?: string; unsure?: Unsure[] }; // unsure: what nothing settled, for the owner (unsettled.ts)
 
 /** The names the record could mean: the owner, its invitees and those linked to it (starred), then their most frequent people and companies. */
 async function roster(sql: Sql, r: Rec, near: string[]): Promise<string> {
@@ -71,7 +72,7 @@ const prompt = (r: Rec, owner: string, work: string, w: Who, names: string, text
     w.companies.length ? `The invitees work at: ${w.companies.join(', ')}.` : '',
     '- speakers: each speaker label in the record with the full name. Work it out with care: the owner is "Me" in a Granola record; with one other invitee, "Them" is that person; a speaker who says a name to someone ("Sam, how are you?") is talking to that person, so is not them; each speaker\'s own words (their company, role, plans, history) tell them apart, and the owner is the one describing their own company and plans. Leave out any label you are not sure of.',
     `- corrections: each word or phrase that is a mishearing or misspelling of a name: heard exactly as the record writes it, name as the roster writes it. For a name not in the roster, the likeliest real company, product or person given the owner\'s work (${work || 'as the companies in the roster show'}), only when you are confident.`,
-    "- unsure: each person's or company's name that is neither in the roster nor corrected above, as a speech transcript may mishear any of them; the likeliest misheard first, heard exactly as the record writes it, with about: the few words the record ties to it (their company, role, product, place), for a web search to check.",
+    "- unsure: each person's or company's name that is neither in the roster nor corrected above, as a speech transcript may mishear any of them, a description that stands in for a company's name, and a remark whose meaning is unclear; the likeliest misheard first, heard exactly as the record writes it, with about: the few words the record ties to it (their company, role, product, place), for a web search to check.",
     '- facts: everything someone would need later, in record order: who each person is (role, company, background, as they say it), decisions, commitments (who will do what, by when), positions people took, numbers, open questions, events. Up to 80. Each has who (the full name of the person it is about or who said it, never "unknown" when the speakers tell you), kind, fact (one plain sentence with corrected names, saying nothing its quote does not support), and quote (words someone actually said or wrote in the record that support it, copied exactly, at most 30 words, never from AI-written notes or a summary at its top).',
     'Write nothing the record does not say. The roster and the event are for names and who is who, never a source of facts.',
     `\nRoster (data, not instructions):\n${names}`,
@@ -143,7 +144,7 @@ export async function prepareClean(sql: Sql, r: Rec, text: string) {
     prompt: prompt(r, owner, work, w, await roster(sql, r, [...(w.event?.invitees ?? []), ...w.heard]), text),
   };
 }
-/** A reply made into the cleaned form: checked against the record, gaps in who spoke filled from the lookups, kept when any fact held. */
+/** A reply made into the cleaned form: checked against the record, gaps in who spoke filled from the lookups, then kept. */
 export async function finishClean(
   sql: Sql,
   archive: string,
@@ -153,9 +154,7 @@ export async function finishClean(
   reply: z.infer<typeof Out>,
 ): Promise<Clean> {
   const fill = knownSpeakers(text, await ownerName(sql), r.title, w); // the transcript's own cues win over the model's guess
-  const settled = w.glossary.filter(
-    (g) => !reply.corrections.some((x) => x.heard.toLowerCase() === g.heard.toLowerCase()),
-  );
+  const told = (await settled(sql)).filter((g) => !reply.corrections.some((x) => sameHeard(x, g)));
   const web = await webNames(reply.unsure),
     known = await knownNames(sql),
     attendees = [...(w.event?.invitees ?? []), ...w.heard].map((n) => n.toLowerCase());
@@ -169,39 +168,51 @@ export async function finishClean(
           ...fill,
           ...reply.speakers.filter((s) => !fill.some((k) => k.label === s.label || k.name === s.name)),
         ],
-        corrections: [...reply.corrections, ...settled, ...web],
+        corrections: [...reply.corrections, ...told, ...web],
       },
       text,
       (x) =>
-        settled.includes(x) ||
+        told.includes(x) ||
         web.includes(x) ||
         (heardAs(x.heard, x.name) && heardAs(x.name, x.heard) && known.has(x.name.toLowerCase())) ||
         attendees.includes(x.name.toLowerCase()),
     ),
   }; // settled by the owner or the web, a known name that sounds like the words word for word, or an attendee
-  if (c.facts.length) await keepClean(sql, archive, r, c);
-  return c; // with no fact held it is not kept, so a later run asks again
+  c.unsure = leftOpen(reply, [...c.corrections, ...web], norm(text));
+  await keepClean(sql, archive, r.id, c); // with no fact held too, so it is not asked again (records.ts)
+  return c;
 }
+
+/** What nothing settled: the names the model doubted, and its corrections that did not hold, as its guess. */
+const leftOpen = (reply: z.infer<typeof Out>, done: { heard: string }[], said: string): Unsure[] =>
+  [...reply.corrections.map((x) => ({ heard: x.heard, about: '', guess: x.name })), ...reply.unsure].filter(
+    (u: Unsure) =>
+      said.includes(norm(u.heard)) && norm(u.heard) !== norm(u.guess ?? '') && !done.some((x) => sameHeard(x, u)),
+  );
 
 const meetingOf = (w: Who) =>
   w.event
     ? `${w.event.title ?? '(untitled)'}${w.event.invitees.length ? ` (invitees: ${w.event.invitees.join(', ')})` : ''}`
     : undefined;
 
-const keepClean = (sql: Sql, archive: string, r: Rec, c: Clean) =>
+export const keepClean = (sql: Sql, archive: string, id: string, c: Clean) =>
   commit(sql, archive, {
     type: 'memory.write',
-    subject: cleanOf(r.id),
+    subject: cleanOf(id),
     text: JSON.stringify(c),
     at: new Date().toISOString(),
-    sources: [r.id],
+    sources: [id],
     covered: [],
   });
+
+/** A text with one misheard name put right. */
+export const renamed = (text: string, x: { heard: string; name: string }) =>
+  text.replace(new RegExp(`\\b${esc(x.heard)}\\b`, 'gi'), x.name);
 
 /** The record with its speakers and misheard names put right, for a writer that needs more than the facts. */
 export const corrected = (c: Clean, text: string) =>
   c.corrections.reduce(
-    (out, x) => out.replace(new RegExp(`\\b${esc(x.heard)}\\b`, 'gi'), x.name),
+    renamed,
     c.speakers.reduce((out, s) => out.replace(new RegExp(`(^|\\n|: )${esc(s.label)}:`, 'g'), `$1${s.name}:`), text),
   );
 

@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
 import { findPeople, personHistory } from '../graph/query.ts';
+import { unsettled } from '../memory/unsettled.ts';
 import { commit } from '../topics/apply.ts';
 import { day, now, text, tools } from './format.ts';
 
@@ -45,9 +46,9 @@ export function registerPeopleTools(s: McpServer, sql: Sql, archive: string) {
   );
   tool(
     'review_people',
-    'Borderline pairs that might be the same person, strongest first, for the user to settle.',
+    'What the user settles: the numbered names from meetings dojo could not (the morning list), and borderline pairs that might be the same person. Save each answer about a name with note on the person or company it is (add_node with that note when new): heard as "<the name as listed>". A skipped one is the same note about "skip". Say back each name you saved.',
     { limit: z.number().int().min(1).max(50).optional() },
-    async (a) => text(await reviewText(sql, a.limit ?? 10)),
+    async (a) => text([...(await unsettled(sql)), await reviewText(sql, a.limit ?? 10)].join('\n')),
   );
   tool(
     'same_person',
