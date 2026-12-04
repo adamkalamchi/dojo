@@ -29,6 +29,8 @@ owner's kiln ran forty degrees hot at the June firing"), even with no name. Fict
 behaviour and public vendors (AWS, Google, Stripe) are fine. These names are invented (test/world.ts) and
 never a finding, whole or in part, in any case, in text or in an id: ${[...PEOPLE, ...COMPANIES, ...PLACES].join(', ')}.
 Any other person's first name, surname or full name in a test or a code comment is a finding, even alone.
+Files under test/ tell an invented story of a pottery studio: its kilns, vendors, quotes and calls, and ids made of those words
+(plaud:kiln), are fiction and never a finding. List only what you conclude is a finding, never what you checked and cleared.
 Name only a file that appears in a "+++ b/" line. For each, give its file and why, naming the kind of
 thing (a family member, a private reading) without repeating it: the answer is printed where others can read it. Return
 {"found": []} when there is nothing.`;
