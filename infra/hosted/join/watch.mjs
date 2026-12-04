@@ -1,5 +1,5 @@
 // Every five minutes (EventBridge, join.tf): each customer's server is checked from outside, and the owner hears on
-// Telegram once it has been down 15 minutes and again when it is back (nothing of their data is read); a server left
+// Telegram once it has stayed down 30 minutes, past what heals on its own (nothing of their data is read); a server left
 // stopped outside a resize is started again; the hosted workflow's runs are followed to their end (jobs.mjs). At the
 // top of each hour each server's content-free health decides a resize (rules.mjs), which the hosted workflow carries
 // out (infra/hosted/resize.sh), each customer's place in the bucket is held to its quota, and their payment is checked
@@ -60,7 +60,7 @@ export async function instances() {
   return Object.fromEntries(all.map((i) => [tag(i), { id: i.InstanceId, state: i.State.Name, since: since(stopped(i)) }]));
 }
 
-/** Down 15 minutes (three checks) after it has served once: a server that never came up is a join failure instead. */
+/** Down 30 minutes (six checks) after it has served once: a server that never came up is a join failure instead. */
 async function health(c, s) {
   const ok = await fetch(`https://${address(c.id)}/health`, { signal: AbortSignal.timeout(10_000) }).then(
     (r) => r.ok,
@@ -69,12 +69,10 @@ async function health(c, s) {
   s.down[c.id] = ok ? 0 : (s.down[c.id] ?? 0) + 1;
   if (ok) s.seen[c.id] = true;
   if (TEST.test(c.id) || !s.seen[c.id]) return;
-  if (ok && s.alerted[c.id]) {
-    delete s.alerted[c.id];
-    await tellOwner(`Hosted dojo ${c.id} is back up.`);
-  } else if (s.down[c.id] >= 3 && !s.alerted[c.id]) {
+  if (ok) delete s.alerted[c.id]; // back on its own: nothing to tell
+  else if (s.down[c.id] >= 6 && !s.alerted[c.id]) {
     s.alerted[c.id] = true;
-    await tellOwner(`Hosted dojo ${c.id} has been unreachable for about 15 minutes (locked, or down).`);
+    await tellOwner(`Look at hosted dojo ${c.id}: unreachable for about 30 minutes (locked, or down).`);
   }
 }
 
@@ -86,8 +84,7 @@ async function restart(c, server, s, now) {
   const mac = await read(`customers/${c.id}/telemetry/mac-answering.json`);
   if (!mac || ago(now, mac.at) > 10 * 60_000) return;
   await ec2.send(new StartInstancesCommand({ InstanceIds: [server.id] }));
-  await event(c.id, 'restart', 'started');
-  await tellOwner(`Hosted dojo ${c.id} was left stopped outside a resize; started it again.`);
+  await event(c.id, 'restart', 'started'); // healed: the event is the record, the owner has nothing to do
 }
 
 /** Their last three days of the server's and the operator's events, oldest first (keys start with their time); what
@@ -107,7 +104,7 @@ async function resize(c, s, now) {
   if (!d || (d.alert && ago(now, s.capped[c.id]) < 24 * HOUR)) return;
   if (d.alert) {
     s.capped[c.id] = now.toISOString();
-    return tellOwner(`Hosted dojo ${c.id} needs more than dojo gives it on its own: ${d.alert}.`);
+    return tellOwner(`Approve a resize for hosted dojo ${c.id}: ${d.alert}.`);
   }
   s.resizing[c.id] = now.toISOString();
   await dispatch({ action: 'resize', customer: c.id, size: d.size }).then(
@@ -124,6 +121,6 @@ async function quota(c, s, now) {
   if ((whole && gb <= QUOTA_GB) || ago(now, s.quota[c.id]) < 24 * HOUR) return;
   s.quota[c.id] = now.toISOString();
   const held = whole ? `${Math.round(gb)} GB` : 'more than 50,000 objects';
-  await tellOwner(`Hosted dojo ${c.id} holds ${held} in the bucket, past its ${QUOTA_GB} GB quota.`);
+  await tellOwner(`Deal with hosted dojo ${c.id}'s storage: ${held} in the bucket, past its ${QUOTA_GB} GB quota.`);
 }
 

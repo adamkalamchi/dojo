@@ -32,7 +32,7 @@ test('the digest names only what needs the owner, and silent sources first', asy
   const { digestText } = await import('../../src/notify/digest.ts');
   assert.equal(digestText({ people: 0, silent: [] }), null, 'no message on a quiet day');
   const t = digestText({ people: 5, silent: [{ source: 'cursor', days: 4 }] })!;
-  assert.match(t, /^Dojo needs you:\n⚠️ cursor has captured nothing for 4 days\.\n5 possible duplicate/);
+  assert.match(t, /^Dojo needs you:\nReconnect cursor: nothing captured for 4 days\.\nSettle 5 possible duplicate/);
 });
 
 test("the owner's total cap stops every job together", () => {
@@ -69,7 +69,7 @@ test('one-time cleanup and monthly upkeep have separate owner caps', () => {
   assert.throws(() => requireBudget(home, 'embeddings', 0.1), /one-time/);
 });
 
-test('the watchdog alerts once after 15 minutes down, and once when the server is back', async () => {
+test('the watchdog alerts once after 30 minutes down, and says nothing when the server heals', async () => {
   const { watchServer } = await import('../../src/notify/digest.ts'); // fresh in this file's own process
   process.env.DOJO_URL ??= 'https://dojo.example.com';
   const sent: string[] = [];
@@ -83,11 +83,13 @@ test('the watchdog alerts once after 15 minutes down, and once when the server i
   const home = tempDir();
   writeFileSync(join(home, 'config.json'), JSON.stringify({ s3: { bucket: 'b', prefix: 'customers/c-test/' } }));
   for (let i = 0; i < 5; i++) await watchServer(home, send, down);
+  assert.equal(sent.length, 0, 'a short outage heals on its own');
+  for (let i = 0; i < 5; i++) await watchServer(home, send, down);
   assert.equal(sent.length, 1, 'one alert, not one per tick');
-  assert.match(sent[0], /unreachable for about 15 minutes/);
+  assert.match(sent[0], /^Restart the dojo server: unreachable for about 30 minutes/);
   assert.equal(await watchServer(home, send, up), 'server back');
   assert.equal(await watchServer(home, send, up), 'server ok');
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 1, 'nothing when it is back');
 });
 
 test('an ongoing cap with a start counts only spend from then on', () => {

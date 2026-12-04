@@ -4,8 +4,9 @@ import type { Sql } from '../index/db.ts';
 import { learnable } from '../index/normalize/index.ts';
 import { secret } from '../secrets.ts';
 
-/** Sources that must keep growing: a silent one loses what it should have captured, unseen. */
-const WATCHED = ['claude-code', 'codex', 'cursor', 'gmail', 'gcal', 'granola', 'google-meet', 'imessage'];
+/** Sources that keep growing whatever the owner uses that week (a quiet coding tool is just unused): a silent one
+ * lost a sign-in or a permission only the owner can give back. */
+const WATCHED = ['claude-code', 'gmail', 'gcal', 'granola', 'google-meet', 'imessage'];
 
 export type Needs = {
   people: number;
@@ -48,9 +49,10 @@ export async function whatNeedsYou(
 
 export function digestText(n: Needs): string | null {
   const lines: string[] = [];
-  for (const s of n.silent) lines.push(`⚠️ ${s.source} has captured nothing for ${s.days} days.`);
-  for (const u of n.unread ?? []) lines.push(`⚠️ ${u.source}: ${u.records} records captured but none readable yet.`);
-  if (n.people) lines.push(`${n.people} possible duplicate people to settle: ask "review people".`);
+  for (const s of n.silent) lines.push(`Reconnect ${s.source}: nothing captured for ${s.days} days.`);
+  for (const u of n.unread ?? [])
+    lines.push(`Ask your agent to fix reading ${u.source}: ${u.records} records captured, none readable.`);
+  if (n.people) lines.push(`Settle ${n.people} possible duplicate people: ask "review people".`);
   return lines.length ? `Dojo needs you:\n${lines.join('\n')}` : null;
 }
 
@@ -61,7 +63,7 @@ export function telegram() {
   return token && chat ? { api: `https://api.telegram.org/bot${token}`, chat } : null;
 }
 
-/** Telegram, plain text. Sends nothing when nothing needs the owner. */
+/** Telegram, plain text: only for what the owner must do himself; whatever heals on its own never reaches it. */
 export async function sendTelegram(text: string): Promise<boolean> {
   const t = telegram();
   if (!t) return false;
@@ -73,24 +75,25 @@ export async function sendTelegram(text: string): Promise<boolean> {
   return r.ok;
 }
 
-// The collector watches the server from outside: after three failed health checks in a row (one per
-// tick, about 15 minutes) it tells the owner on Telegram, once, and again when the server is back. Hosted customers'
-// servers are watched the same way by the join service (infra/hosted/join/watch.mjs), which holds their list.
+// The collector watches the server from outside. AWS auto-recovery and the service's restart usually bring it back
+// within minutes, so only six failed health checks in a row (one per tick, about 30 minutes) reach the owner, once:
+// by then it needs his hand. Coming back says nothing. Hosted customers' servers are watched by the join service
+// (infra/hosted/join/watch.mjs), which holds their list.
+const DOWN_TICKS = 6;
 let failures = 0, // failed checks in a row
   alerted = false;
 
-/** The server's state ('server ok', 'server down (n)', ...), and an alert when it goes down or comes back. */
+/** The server's state ('server ok', 'server down (n)', ...), and one alert once it has stayed down. */
 export async function watchServer(home: string, send = sendTelegram, check = defaultCheck): Promise<string> {
   const n = (failures = (await check(serverUrl(home))) ? 0 : failures + 1);
   if (!n && alerted) {
     alerted = false;
-    await send(`Dojo is back up: memory is available again.`);
     return 'server back';
   }
-  if (n < 3 || alerted) return n ? `server down (${n})` : 'server ok';
+  if (n < DOWN_TICKS || alerted) return n ? `server down (${n})` : 'server ok';
   alerted = true;
   await send(
-    `Dojo has been unreachable for about ${n * 5} minutes: memory is offline. AWS auto-recovery should bring it back; if not, tell your agent.`,
+    `Restart the dojo server: unreachable for about ${n * 5} minutes and it did not recover on its own. Ask your agent.`,
   );
   return 'server down: alerted';
 }

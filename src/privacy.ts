@@ -8,7 +8,6 @@ import { fileURLToPath } from 'node:url';
 import { putObject } from './archive/s3.ts';
 import { owner } from './config.ts';
 import { kv, setKv, type Sql } from './index/db.ts';
-import { sendTelegram } from './notify/digest.ts';
 import { secret } from './secrets.ts';
 
 export const KEY = ['DOJO_PII_KEY', 'PII hash key'] as const;
@@ -112,14 +111,11 @@ export function scanTree(key: string, list: Set<string>, root = ROOT): string[] 
 /**
  * CI blocks a push that adds a private name. This catches the rest: a name already in the code that a newer list
  * covers, or one shipped while CI could not read the list. The server scans the code it runs at every publish; any hit
- * shows in archive_status and reaches the owner on Telegram whenever the set changes, until it is fixed.
+ * shows in archive_status, for an agent to remove; it is never the owner's to do, so it stays off Telegram.
  */
 async function watchShipped(sql: Sql, key: string, list: Set<string>) {
   const found = scanTree(key, list).join(', ');
   const before = (await kv(sql, 'private_names_found')) ?? '';
   await setKv(sql, 'private_names_found', found);
-  if (!found || found === before) return;
-  await sendTelegram(`Private names in the shipped dojo code, to remove: ${found.slice(0, 1500)}`).catch((e) =>
-    console.error(`privacy: Telegram alert not sent (${(e as Error).message}); archive_status still shows it`),
-  );
+  if (found && found !== before) console.error(`privacy: private names in the shipped code: ${found.slice(0, 1500)}`);
 }

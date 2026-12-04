@@ -127,7 +127,7 @@ it decides (`infra/hosted/resize.sh`):
   a minute; while it is away the server waits with its disk closed and nothing served. AWS reboots
   a hung server and moves one off failed hardware (alarms per customer). `reboot` tests it.
 - **Down and cost alerts.** The join service checks each customer's `/health` every five minutes and tells the owner
-  on Telegram after 15 minutes down, and when it is back (`join/watch.mjs`); nothing of their data is read. Each
+  on Telegram once it has stayed down 30 minutes, and never when it heals (`join/watch.mjs`); nothing of their data is read. Each
   customer has an AWS budget on their `dojo-customer` tag that emails the owner when the month is forecast past the
   operator's `alert_usd_month`.
 - **A lost server or disk.** `rebuild` makes a new server, and a new disk when the old one is gone (`drop` deletes a

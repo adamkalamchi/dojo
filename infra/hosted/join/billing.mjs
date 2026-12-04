@@ -2,7 +2,7 @@
 // customers): paid sign-ups through the payment link become invitations, and a customer whose payment stopped has
 // their server stopped. Owner-invited test users have no subscription and are never stopped here.
 import { StopInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
-import { dispatch, editList, ec2, event, fail, param, read, tellOwner, write } from './store.mjs';
+import { dispatch, editList, ec2, event, fail, param, read, write } from './store.mjs';
 import { noticeKey, signups, unpaidExpired } from './rules.mjs';
 
 const KEEP_DAYS = 30; // a stopped customer's sealed data waits this long for them to pay again, then all of it goes
@@ -72,8 +72,7 @@ export async function billing(c, server, now) {
     if (server) await ec2.send(new StopInstancesCommand({ InstanceIds: [server.id] }));
     await mark({ suspended: now.toISOString() });
     await notice('stopped');
-    await event(c.id, 'billing', 'stopped');
-    return tellOwner(`Hosted dojo ${c.id}: payment stopped, so its server is stopped; deleted in ${KEEP_DAYS} days.`);
+    return event(c.id, 'billing', 'stopped'); // handled: the customer gets the notice, the owner has nothing to do
   }
   if (!lapsed && c.suspended) {
     if (server) await ec2.send(new StartInstancesCommand({ InstanceIds: [server.id] }));
