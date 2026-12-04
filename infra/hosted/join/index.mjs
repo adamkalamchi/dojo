@@ -28,7 +28,7 @@ import {
   write,
   writeIf,
 } from './store.mjs';
-import { billing, payment } from './billing.mjs';
+import { billing, cancel, payment } from './billing.mjs';
 import { instances, paid, watch } from './watch.mjs';
 
 // A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
@@ -139,16 +139,20 @@ async function holder(id, secret) {
   if (!c || c.body.claim !== sha(secret)) throw fail(403, 'not your server');
 }
 
-/** They asked to leave: everything of theirs is deleted (infra/hosted/leave.sh), with no step by the owner. */
+/** They asked to leave: their payment ends and everything of theirs is deleted (infra/hosted/leave.sh), with no step
+ * by the owner. */
 export async function leave(id, secret) {
   await holder(id, secret);
-  await event(id, 'leave', 'started');
+  const sub = ((await read('customers.json'))?.body ?? []).find((e) => e.id === id)?.subscription;
+  const cancelled = !sub || (await cancel(sub));
+  await event(id, 'leave', cancelled ? 'started' : 'cancel failed');
   await dispatch({ action: 'leave', customer: id }).catch((e) => {
     throw fail(503, `could not start the deletion (${e.message}); the operator sees this and deletes it by hand`);
   });
   return {
     leaving: id,
     deleted: 'within the hour: server, disk, address, everything in the bucket; the key in 7 days',
+    cancelled,
   };
 }
 

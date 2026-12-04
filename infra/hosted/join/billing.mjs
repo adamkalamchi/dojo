@@ -1,5 +1,5 @@
-// What the join service reads from Stripe, read-only (a restricted key: checkout sessions, subscriptions and
-// customers): paid sign-ups through the payment link become invitations, and a customer whose payment stopped has
+// What the join service does with Stripe, through a restricted key (read checkout sessions and customers; write
+// subscriptions, only to cancel one when its customer leaves): paid sign-ups through the payment link become invitations, and a customer whose payment stopped has
 // their server stopped. Owner-invited test users have no subscription and are never stopped here.
 import { StopInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
 import { dispatch, editList, ec2, event, fail, param, read, write } from './store.mjs';
@@ -13,12 +13,19 @@ async function stripe() {
   const key = await param('Stripe API key');
   return (
     key &&
-    ((path) =>
+    ((path, method = 'GET') =>
       fetch(`https://api.stripe.com/v1/${path}`, {
+        method,
         headers: { authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(10_000),
       }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`stripe-${r.status}`)))))
   );
+}
+
+/** A leaving customer's subscription ends now, so nothing more is charged: whether Stripe confirmed it. */
+export async function cancel(subscription) {
+  const api = await stripe();
+  return Boolean(api) && api(`subscriptions/${subscription}`, 'DELETE').then(() => true, () => false); // they are told to cancel it themselves
 }
 
 /** Paid sign-ups of the last 30 days, still subscribed and not invited yet, become invitations (none when `dry`): how

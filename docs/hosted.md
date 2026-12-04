@@ -18,7 +18,7 @@ server goes through one client that sends only to the TLS key their attested ser
    `suspended` in its `customers.json` entry). Once dojo is installed on their Mac, join.sh opens the operator's
    payment link (the operator's monthly price, `price_usd_month`, whatever size their server becomes), naming that
    account (`client_reference_id`); its next run asks the join service (`/paid`), which finds the paid checkout in Stripe
-   (a restricted key, read-only: checkout sessions, subscriptions, customers), keeps the subscription and starts the
+   (a restricted key: read checkout sessions and customers, write subscriptions), keeps the subscription and starts the
    server. A day unpaid, the watch deletes everything of theirs (`leave`), and the account can sign up again. One who
    paid on the payment page first is invited by the watch within five minutes, with its GitHub username field
    (`join/watch.mjs`). The owner
@@ -146,9 +146,8 @@ it decides (`infra/hosted/resize.sh`):
   address, alarms, budget, the Mac's user and keys; Terraform schedules their KMS key's deletion in AWS's shortest
   window, 7 days), then every version of every object in their place in the bucket (sealed archive, configuration,
   secrets, telemetry), their claim, their invitation and their Parameter Store entries. It ends by printing the objects
-  left (0) and the key's state (PendingDeletion). Leaving does not cancel their payment (dojo's Stripe key
-  only reads): their agent tells them to cancel it in the billing portal and gives them its link (the operator's `portal_link`); once
-  deleted, their name can be taken again.
+  left (0) and the key's state (PendingDeletion). Leaving first cancels their subscription in Stripe (`cancel`, the key's one
+  write); if that fails, their agent gives them the billing portal's link (the operator's `portal_link`); once deleted, their name can be taken again.
 
 Price, payment link, billing portal, join service and GitHub sign-in app are the operator's
 settings, served by the operator's site (`infra/hosted/operator.sh`, `robotdojo.ai/hosted.json`), never kept here. The code is MIT licensed (`LICENSE`).
