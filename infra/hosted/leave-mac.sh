@@ -14,7 +14,7 @@ GONE=("$A"/ai.dojo.*.plist "$HOME/Applications/Dojo.app" "$H" "$HOME/Desktop"/do
 HOOKS=$(jq 'any(.hooks[]?[]?.hooks[]?; .command | tostring | contains("dojo-hook.mjs"))' "$S" 2> /dev/null || echo false)
 
 if [ "${1:-}" != --yes ]; then
-  echo "Leaving deletes their hosted dojo at once and for good: server, disk, address, every copy in the bucket and"
+  echo "Leaving ends their payment and deletes their hosted dojo at once and for good: server, disk, address, every copy in the bucket and"
   echo "their invitation; nobody can bring it back. Then it removes from this Mac:"
   for f in "${GONE[@]}"; do [ ! -e "$f" ] || echo "  $f"; done
   [ "$HOOKS" != true ] || echo "  dojo's hooks in $S"
@@ -35,5 +35,6 @@ if [ "$HOOKS" = true ]; then
 fi
 rm -rf "${GONE[@]}"
 echo "Deleted $(jq -r .deleted <<< "$R"); this Mac no longer has dojo."
-echo "Left to them: cancel the payment at $PORTAL, and remove the dojo connector in Claude (Settings, Connectors)"
+jq -e .cancelled <<< "$R" > /dev/null || echo "Their payment could not be cancelled here: cancel it at $PORTAL."
+echo "Left to them: remove the dojo connector in Claude (Settings, Connectors)"
 echo "and the dojo line from any cloud environment's setup script."

@@ -90,5 +90,5 @@ Leaving deletes everything, at once and for good: your server and its disk, your
 AWS's shortest wait, 7 days. Nobody can bring it back, the operator included. Then everything dojo put on your Mac goes:
 its background jobs, Dojo.app, its Claude Code hooks, `~/.dojo` and the recovery file; your Claude Code transcripts
 stay. Claude runs `~/.dojo/app/infra/hosted/leave-mac.sh`, which lists what goes and changes nothing, shows you the
-list, and once you agree runs it again with `--yes`. Leaving does not stop the payment (dojo's key with Stripe can only
-read): Claude tells you to cancel it yourself in the billing portal, whose link the script prints.
+list, and once you agree runs it again with `--yes`. Leaving cancels your subscription; Stripe keeps its billing records.
+If Stripe cannot be reached, the script says so and prints the billing portal's link to cancel it there.
