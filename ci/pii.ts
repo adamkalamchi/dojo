@@ -1,7 +1,7 @@
 // The privacy check (SPEC.md, Layers): the whole tree, on every commit, holds only abstract code. It fails on emails,
 // phone numbers, home paths, Keychain reads, the id patterns and the private terms SPEC.md names (the terms kept in this
-// install's configuration, never the repo), hashed private names (src/privacy.ts), and any name in a code comment
-// that the invented world (test/world.ts) does not hold. gitleaks, for secrets, runs beside it.
+// install's configuration, never the repo), hashed private names (src/privacy.ts), and any person, company, place or
+// reading in the tests that the invented world (test/world.ts) does not hold. gitleaks, for secrets, runs beside it.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -25,6 +25,7 @@ function specRules() {
   const all = (k: string) => lines.filter((m) => m?.[1] === k).map((m) => m![2]);
   return {
     ids: all('id').map((p) => new RegExp(p, 'g')),
+    world: all('world')[0],
     terms: all('terms')[0],
   };
 }
@@ -60,9 +61,12 @@ function privateTerms(): string[] {
     .filter((t) => t.length >= 4);
 }
 
+// The invented world: a capitalized pair in a test names someone only if the world does.
 const WORLD = new Set([...PEOPLE, ...COMPANIES, ...PLACES, ...PHRASES]);
+const outsideWorld = (line: string) =>
+  [...line.matchAll(/\b[A-Z][a-z]+ [A-Z][a-z]+\b/g)].map((m) => m[0]).filter((n) => !WORLD.has(n));
 
-// Deny by default: a capitalized word in a code comment is a name unless the world declares it (its names, and
+// Deny by default: a capitalized word in a test or a code comment is a name unless the world declares it (its names, and
 // WORDS: the vendors, products and plain words the repo uses) or the repo's own text uses it lowercase, as a word
 // ("Lunch" is "lunch" somewhere; plain endings count, so "Adding" is "add"). A first name alone ("Renée") is caught.
 const DECLARED = new Set([...WORLD, ...WORDS].flatMap((n) => n.split(' ')));
@@ -114,7 +118,7 @@ vocabulary = new Set(
 );
 const hits: string[] = [];
 for (const [file, text] of texts) {
-  const test = file.startsWith('test/'); // a name in a test never blocks
+  const test = file.startsWith('test/') && file !== spec.world;
   text.split('\n').forEach((line, i) => {
     for (const [name, re] of RULES) {
       for (const m of line.matchAll(re)) {
@@ -126,8 +130,10 @@ for (const [file, text] of texts) {
     const lower = allowed.reduce((l, re) => l.replace(re, ' '), line).toLowerCase(); // its own address, out
     for (const t of terms) if (lower.includes(t)) hits.push(`${file}:${i + 1} private term`); // never printed: logs may be public
     if (hashed.size && privateRuns(key, hashed, lower).length) hits.push(`${file}:${i + 1} private name`);
-    if (!test)
-      for (const _ of undeclared(commentOf(file, line)))
+    if (test)
+      for (const _ of outsideWorld(line)) hits.push(`${file}:${i + 1} not in the invented world (test/world.ts)`);
+    if (file !== spec.world)
+      for (const _ of undeclared(test ? line : commentOf(file, line)))
         hits.push(`${file}:${i + 1} a name not declared in test/world.ts`); // never printed: logs may be public
   });
 }
