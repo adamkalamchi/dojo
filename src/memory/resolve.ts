@@ -30,6 +30,7 @@ export async function askWhich(sql: Sql, q: string, none: string, then = ''): Pr
 export async function resolveSubject(sql: Sql, q: string): Promise<Subject | null> {
   const t = q.trim();
   if (/^(me|myself|i)$/i.test(t)) return about('owner', 'me', 'Me');
+  if (t === 'skip') return about('owner', 'skip', 'skipped names'); // who.ts, answers
   if (FACETS.owner[t.toLowerCase()])
     return { id: docId('me', t.toLowerCase()), kind: 'owner', key: 'me', name: 'Me', facet: t.toLowerCase() };
   const node = (

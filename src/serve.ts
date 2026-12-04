@@ -23,6 +23,7 @@ import { hasFullDiskAccess } from './macapp.ts';
 import { listen } from './mcp/http.ts';
 import { anthropicBatches, collectBatch } from './memory/batch.ts';
 import { batchCards, needCards, type Scope } from './memory/records.ts';
+import { applyAnswers } from './memory/unsettled.ts';
 import { digest, nightly, understand } from './nightly.ts';
 import { watchServer } from './notify/digest.ts';
 import { mirrorIdentity } from './persona/style.ts';
@@ -131,6 +132,7 @@ async function batchJobs(sql: Sql, p: P, log: Log) {
     const b = anthropicBatches();
     if (!b) return;
     const n = await collectBatch({ sql, ...p }, b);
+    await applyAnswers({ sql, ...p });
     const scope = owner().cards as Scope | undefined; // the owner's rollout; none is off
     const cards = scope && (await batchCards({ sql, ...p }, b, await needCards(sql, 50, scope)));
     if (n || cards) log(`${stamp()} batch: ${n} summaries filed${cards && `; ${cards}`}`);

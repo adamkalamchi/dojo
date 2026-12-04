@@ -27,6 +27,7 @@ export async function needCards(sql: Sql, limit: number, scope?: Scope): Promise
     `select s.id, s.provider, s.title, s.last_at at, s.started_at start, s.topic from sessions s left join memories m on m.subject = 'record:' || s.id
      where s.provider = any($1) and s.last_at <= now() - interval '30 minutes' and (m.subject is null or m.at < s.last_at
          or not exists (select from memories c where c.subject = 'clean:' || s.id and c.text like '{"v":' || $6 || ',%' and c.at <= m.at)) -- a card follows its current cleaning's rules (clean.ts keeps v first); text, as not every memory is JSON
+       and not exists (select from memories e where e.subject = 'clean:' || s.id and e.text like '{"v":' || $6 || ',%"facts":[]%' and e.at >= s.last_at) -- nothing in it to write from
        and (s.provider = any($4) or (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > $2) -- stored size, not the text
        and ($5::text[] is null or s.provider = any($5) and (s.last_at >= $7::timestamptz
          or exists (select from filing f where f.session_id = s.id and f.topic = any($8)))) order by s.last_at desc limit $3`,

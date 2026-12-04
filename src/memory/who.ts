@@ -7,7 +7,7 @@ import type { Sql } from '../index/db.ts';
 import { MEETINGS } from '../index/providers.ts';
 
 export type Event = { title: string | null; at: string; invitees: string[]; domains: string[] };
-type Heard = { heard: string; name: string };
+export type Heard = { heard: string; name: string };
 export type Who = {
   event: Event | null;
   heard: string[];
@@ -184,15 +184,24 @@ async function soundsLike(sql: Sql, text: string, at: number, domains: string[])
     })
     .slice(0, 30);
 }
-/** Misheard names the owner settled: their note on a node that it is "heard as" something. Applied everywhere. */
-const settled = async (sql: Sql): Promise<Heard[]> =>
+export const sameHeard = (a: { heard: string }, b: { heard: string }) =>
+  a.heard.toLowerCase() === b.heard.toLowerCase();
+/** What the owner said of misheard names: their note on a node that it is "heard as" something; one they skipped has no name. */
+export const answers = async (sql: Sql): Promise<(Heard & { at: string })[]> =>
   (
-    await sql.query<{ name: string; text: string }>(
-      "select n.name, s.text from statements s join nodes n on n.id = s.node where s.text ~* 'heard as'",
+    await sql.query<{ name: string; text: string; at: string }>(
+      "select coalesce(n.name, '') as name, s.text, s.at from statements s left join nodes n on n.id = s.node where (n.id is not null or s.node = 'skip') and s.text ~* 'heard as'",
     )
   ).rows.flatMap((s) =>
-    [...s.text.matchAll(/heard as "?([^",.;]+)"?/gi)].map((m) => ({ heard: m[1].trim(), name: s.name })),
+    [...s.text.matchAll(/heard as (?:["“]([^"”]+)["”]|([^"“,.;]+))/gi)].map((m) => ({
+      heard: (m[1] ?? m[2]).trim(),
+      name: s.name,
+      at: s.at,
+    })),
   );
+/** The misheard names they settled, applied everywhere. */
+export const settled = async (sql: Sql): Promise<Heard[]> =>
+  (await answers(sql)).flatMap(({ heard, name }) => (name ? [{ heard, name }] : []));
 
 /** Speaker labels from the transcript's own cues (as in Adobe Research's text-based speaker identification, 2024): "I'm Kit" names the speaker;
     "Kit, how are you?" or "thanks, Kit" names whoever answers or spoke last, never the speaker; two votes or an introduction settle a label. */

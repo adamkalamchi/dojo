@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { collect, liveSteps } from '../../src/collector/run.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
+import { applyEvents } from '../../src/topics/apply.ts';
 import { recordEvents } from '../../src/topics/events.ts';
 import { CLAUDE_SESSION, makeHome } from '../fixtures.ts';
 
@@ -290,6 +291,71 @@ test('every meeting gets a card written with what the memory knows; messages and
     ['granola:hi'],
     'a meeting of any length gets a card',
   );
+  await sql.close();
+});
+
+// Ada Quill, and Aida Quil and Bo Fen as a transcript mishears them, are invented: test/world.ts declares them.
+test('a name no lookup settles is listed for the owner, whose answer corrects the cleaning and has the card written again', async (t) => {
+  const { batchCards, needCards } = await import('../../src/memory/records.ts');
+  const { applyAnswers, unsettled } = await import('../../src/memory/unsettled.ts');
+  process.env.BRAVE_API_KEY = 'x';
+  t.mock.method(globalThis, 'fetch', async () => Response.json({})); // the web knows none of them
+  const h = makeHome(),
+    sql = await openSql(h.pg),
+    c = { sql, archive: h.archive, home: h.home };
+  await deriveInto(sql, h.archive, false, quiet);
+  writeFileSync(join(h.home, 'budgets.json'), JSON.stringify({ dream: { max_usd: 1, approved_at: 'x' } }));
+  await sql.query(`insert into sessions (id, provider, title, last_at) values
+    ('granola:quill', 'granola', 'Kiln call', now() - interval '2 hours'), ('granola:empty', 'granola', 'Nothing said', now() - interval '3 hours')`);
+  await sql.query(`insert into turns (id, session_id, provider, role, text, text_hash) values
+    ('q1', 'granola:quill', 'granola', 'doc', 'Them: Aida Quil and Bo Fen will send the kiln quote', 'q1'), ('e1', 'granola:empty', 'granola', 'doc', 'Me: hm', 'e1')`);
+  const { b, asked } = fakeBatches((p) =>
+    !p.startsWith('Clean one record')
+      ? { card: 'A card.' }
+      : {
+          speakers: [],
+          corrections: [],
+          unsure: ['Aida Quil', 'Bo Fen'].map((heard) => ({ heard, about: 'kiln vendor' })),
+          facts: p.includes('Aida Quil')
+            ? [
+                {
+                  who: 'Aida Quil',
+                  kind: 'commitment',
+                  fact: 'Aida Quil will send it.',
+                  quote: 'will send the kiln quote',
+                },
+              ]
+            : [],
+        },
+  );
+  const step = async () => batchCards(c, b, await needCards(sql, 10));
+  assert.match(await step(), /2 sent \(2 cleanings\)/);
+  await step();
+  assert.deepEqual(
+    (await needCards(sql, 10)).map((r) => r.id),
+    ['granola:quill'],
+    'a record with nothing in it is not cleaned again',
+  );
+  await step();
+  await step();
+  assert.deepEqual(
+    (await unsettled(sql)).map((l) => l.replace(/\d{4}-\d\d-\d\d/, 'day')),
+    ['1. "Aida Quil" (kiln vendor), Kiln call, day', '2. "Bo Fen" (kiln vendor), Kiln call, day'],
+  );
+  const at = new Date().toISOString(),
+    said = { type: 'statement.add', facet: 'about', by: 'owner', at } as const;
+  await applyEvents(sql, [
+    { type: 'node.define', id: 'person:ada', nodeType: 'person', name: 'Ada Quill', note: null, at },
+    { ...said, id: 'a1', node: 'person:ada', text: 'heard as "Aida Quil"' },
+    { ...said, id: 'a2', node: 'skip', text: 'heard as "Bo Fen"' },
+  ]);
+  assert.deepEqual(await unsettled(sql), [], 'answered or skipped, a name is never asked again');
+  await applyAnswers(c);
+  assert.match(await step(), /1 sent \(0 cleanings\)/, 'only the card is written again');
+  assert.match(asked.at(-1)!, /Ada Quill: Ada Quill will send it/, 'from facts with the name put right');
+  await step();
+  await applyAnswers(c);
+  assert.deepEqual(await needCards(sql, 10), [], 'once');
   await sql.close();
 });
 
