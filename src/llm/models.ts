@@ -6,11 +6,12 @@ import { createAnthropic } from '@ai-sdk/anthropic';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAI } from '@ai-sdk/openai';
 import { createXai } from '@ai-sdk/xai';
-import { APICallError, generateText, LoadAPIKeyError, Output, RetryError, type LanguageModel } from 'ai';
+import { APICallError, generateText, LoadAPIKeyError, NoObjectGeneratedError, Output, RetryError } from 'ai';
+import type { LanguageModel } from 'ai';
 import type { z } from 'zod';
-import { owner } from '../config.ts';
+import { dojoHome, owner } from '../config.ts';
 import { secret } from '../secrets.ts';
-import type { PRICES } from './budget.ts';
+import { recordCall, type PRICES } from './budget.ts';
 
 /** Any model id from the four providers (its prefix names the provider); the priced ones are in PRICES. */
 export type Model = keyof typeof PRICES | (string & {});
@@ -71,10 +72,11 @@ export type Answer<T> = { object: T; model: Model; usage: Usage };
 
 /** A file the model reads beside the prompt: a PDF or an image, as bytes. */
 export type Attachment = { data: Uint8Array; mediaType: string };
-type Request = { system?: string; prompt: string; maxTokens: number; effort?: Effort; files?: Attachment[] };
+/** `job`: the budget the call spends from, so a reply that does not fit is counted there too. */
+type Ask = { job: string; system?: string; prompt: string; maxTokens: number; effort?: Effort; files?: Attachment[] };
 
 /** One model's structured answer, priced by what it used. Throws when the provider refuses or the reply does not fit. */
-async function askModel<T>(model: LanguageModel, id: Model, schema: z.ZodType<T>, o: Request): Promise<Answer<T>> {
+async function askModel<T>(model: LanguageModel, id: Model, schema: z.ZodType<T>, o: Ask): Promise<Answer<T>> {
   const instructions = o.system && {
     role: 'system' as const,
     content: o.system,
@@ -114,11 +116,19 @@ async function askModel<T>(model: LanguageModel, id: Model, schema: z.ZodType<T>
   };
 }
 
+/** A reply that did not fit is billed all the same: its spend goes on the job's log, where budgets see it. No answer. */
+function unfit(id: Model, job: string, e: unknown): null {
+  const u = NoObjectGeneratedError.isInstance(e) ? e.usage : undefined;
+  const usage = { input: u?.inputTokens ?? 0, output: u?.outputTokens ?? 0 };
+  if (u) recordCall(dojoHome(), job, { model: id, usage }, { kind: 'unfit' });
+  return null;
+}
+
 /**
  * The first model in the tier that answers. A malformed reply is null (no answer: the caller moves on); when every
  * provider refuses, the last refusal is thrown, so the caller stops and asks again later.
  */
-export async function ask<T>(tier: Tier, schema: z.ZodType<T>, o: Request, use = connect): Promise<Answer<T> | null> {
+export async function ask<T>(tier: Tier, schema: z.ZodType<T>, o: Ask, use = connect): Promise<Answer<T> | null> {
   let last: unknown = new NoProvider(`models: no provider in "${tier}" has a key`);
   for (const id of inOrder(TIERS[tier])) {
     const model = use(id);
@@ -126,7 +136,7 @@ export async function ask<T>(tier: Tier, schema: z.ZodType<T>, o: Request, use =
     try {
       return await askModel(model, id, schema, o);
     } catch (e) {
-      if (!refused(e)) return null;
+      if (!refused(e)) return unfit(id, o.job, e);
       last = e;
     }
   }

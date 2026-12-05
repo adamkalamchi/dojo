@@ -18,6 +18,7 @@ const JudgeOut = z.object({ reflected: z.boolean(), why: z.string() });
 export function haikuJudge(): Judge {
   return async (expect, memory) => {
     const a = await ask('small', JudgeOut, {
+      job: 'eval',
       maxTokens: 300,
       prompt: `Does this memory reflect the following point, in substance (wording may differ)?\nPoint: ${expect}\n\nMemory:\n${memory}`,
     });

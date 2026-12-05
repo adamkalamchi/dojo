@@ -72,7 +72,7 @@ async function dueSources(sql: Sql, archiveRoot: string, tries: Tries): Promise<
 /** The small tier's description of one source from its sample, within the budget; null when it gave none. */
 async function describe(home: string, source: string, recs: Stored[], asker: typeof ask) {
   requireBudget(home, 'topics', costUsd('claude-haiku-5-5', 12_000, 300));
-  const ans = await asker('small', Spec, { maxTokens: 600, prompt: prompt(source, recs) });
+  const ans = await asker('small', Spec, { job: 'topics', maxTokens: 600, prompt: prompt(source, recs) });
   if (!ans) return null;
   recordCall(home, 'topics', ans, { learn: source });
   return ans;

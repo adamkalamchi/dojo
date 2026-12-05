@@ -57,7 +57,8 @@ export function anthropicMemoryModel(): MemoryModel {
   return {
     check: triage,
     async write(i) {
-      const a = await ask(tierOf(i.facet), Out, { maxTokens: 16000, prompt: memoryPrompt(i), effort: i.facet.effort });
+      const o = { job: 'dream', maxTokens: 16000, prompt: memoryPrompt(i), effort: i.facet.effort };
+      const a = await ask(tierOf(i.facet), Out, o);
       return a && { ...a.object, model: a.model, usage: a.usage }; // null: the subject stays stale and retries
     },
   };
@@ -82,6 +83,7 @@ export async function triage(home: string, input: MemoryInput, done: Done, judge
   if (!input.previous || input.facet.model === 'claude-haiku-5-5' || !done.prev.includes(done.tag)) return 'material';
   requireBudget(home, 'dream', costUsd('claude-haiku-5-5', 12000, 50));
   const a = await judge('small', Triage, {
+    job: 'dream',
     maxTokens: 300,
     system: SYSTEM,
     prompt: `Current summary:\n${input.previous}\n\nNew material:\n${input.evidence}`,

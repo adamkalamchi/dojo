@@ -63,7 +63,7 @@ export async function review(change: string): Promise<{ file: string; why: strin
   for (let i = 0; i < diff.length; i += CHUNK) {
     const prompt = diff.slice(i, i + CHUNK);
     requireBudget(home, 'review', costUsd(MODEL, prompt.length / 3, 400));
-    const a = await ask('small', Found, { system: SYSTEM, prompt, maxTokens: 4000 });
+    const a = await ask('small', Found, { job: 'review', system: SYSTEM, prompt, maxTokens: 4000 });
     if (!a) throw new Error('the review model gave no usable answer'); // fail closed: an unread change does not land
     recordCall(home, 'review', a);
     found.push(...a.object.found);

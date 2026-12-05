@@ -20,6 +20,7 @@ export function haikuClassifier(): Classifier {
   return {
     async pick(topics, session) {
       const a = await ask('small', Out, {
+        job: 'topics',
         maxTokens: 200,
         prompt: session,
         system: `File the conversation under one topic of the user's life. Pick the most specific topic whose description fits; "none" if none clearly does (tests, warm-ups and one-off trivia are none).\nTopics (slug: name, parent — description):\n${topics}`,

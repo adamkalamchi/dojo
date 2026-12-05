@@ -295,7 +295,7 @@ test('topic inference files only confident picks and never pays for a session tw
   const { ask } = await import('../../src/llm/models.ts');
   const noKeys = {
     async pick(): Promise<never> {
-      await ask('small', z.object({}), { prompt: 'x', maxTokens: 5 }, () => null);
+      await ask('small', z.object({}), { job: 'topics', prompt: 'x', maxTokens: 5 }, () => null);
       throw new Error('unreachable');
     },
   };

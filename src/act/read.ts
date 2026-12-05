@@ -82,6 +82,7 @@ const plain = (s: string, mime: string) =>
 async function readPart(home: string, job: string, part: Part, extract?: App['extract']) {
   requireBudget(home, job, costUsd('claude-sonnet-5-5', PAGES * 3000, PAGES * 1500));
   const a = await ask('large', reading(extract?.fields), {
+    job,
     system: extract ? `${SYSTEM}\n${extract.ask}` : SYSTEM,
     prompt: part.text
       ? `This is part ${part.first} of a page saved as text; give it as page ${part.first}.\n\n${part.text}`

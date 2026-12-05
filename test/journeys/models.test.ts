@@ -1,11 +1,15 @@
 // Journey: a paid call asks a tier, not a model. When a provider refuses (usage limit, outage) the next one in the
-// tier answers and is the one priced; a reply that does not fit is no answer; when every provider refuses, the
-// refusal reaches the caller so it can stop and ask again later.
+// tier answers and is the one priced; a reply that does not fit is no answer, yet its spend is counted on its job; when
+// every provider refuses, the refusal reaches the caller so it can stop and ask again later.
 import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
+import { spendLog } from '../../src/llm/budget.ts';
 import { ask, type Model } from '../../src/llm/models.ts';
 
 const usage = {
@@ -45,7 +49,7 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
   const a = await ask(
     'small',
     Out,
-    { prompt: 'kiln?', maxTokens: 50 },
+    { job: 'topics', prompt: 'kiln?', maxTokens: 50 },
     with3({
       'claude-haiku-5-5': refuses,
       'grok-4.20-0309-non-reasoning': refuses,
@@ -62,21 +66,32 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
     ['claude-haiku-5-5', 'grok-4.20-0309-non-reasoning', 'gemini-3.8-flash'],
     "in the owner's order, stopping at the first answer",
   );
+  process.env.DOJO_HOME = mkdtempSync(join(tmpdir(), 'dojo-models-'));
   assert.equal(
-    await ask('small', Out, { prompt: 'kiln?', maxTokens: 50 }, with3({ 'claude-haiku-5-5': () => says('not json') })),
+    await ask(
+      'small',
+      Out,
+      { job: 'topics', prompt: 'kiln?', maxTokens: 50 },
+      with3({ 'claude-haiku-5-5': () => says('not json') }),
+    ),
     null,
+  );
+  assert.deepEqual(
+    spendLog(process.env.DOJO_HOME).map((e) => [e.job, e.kind, e.in]),
+    [['topics', 'unfit', 120]],
+    'the reply that did not fit was billed, so its spend is on its job',
   );
   await assert.rejects(
     ask(
       'large',
       Out,
-      { prompt: 'kiln?', maxTokens: 50 },
+      { job: 'topics', prompt: 'kiln?', maxTokens: 50 },
       with3({ 'claude-sonnet-5-5': refuses, 'grok-4.7': refuses, 'gemini-3.8-flash': refuses, 'gpt-5.4': refuses }),
     ),
     /usage limits/,
   );
   await assert.rejects(
-    ask('small', Out, { prompt: 'kiln?', maxTokens: 50 }, () => null),
+    ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, () => null),
     /no provider/,
   );
 });
