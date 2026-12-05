@@ -3,13 +3,14 @@
 // stopped outside a resize is started again; the hosted workflow's runs are followed to their end (jobs.mjs). At the
 // top of each hour each server's content-free health decides a resize (rules.mjs), which the hosted workflow carries
 // out (infra/hosted/resize.sh), each customer's place in the bucket is held to its quota, and their payment is checked
-// (billing.mjs); a paid sign-up through the payment link becomes an invitation (index.mjs, invite). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
+// (billing.mjs), and each morning the owner gets the day's customer count (usage.mjs); a paid sign-up through the payment link becomes an invitation (index.mjs, invite). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
 import { address, dispatch, ec2, event, keysUnder, read, tellOwner, write } from './store.mjs';
 import { billing, paid } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize } from './rules.mjs';
+import { usage, USAGE_HOUR } from './usage.mjs';
 
 export { paid };
 
@@ -23,7 +24,9 @@ export async function watch(invite, now = new Date()) {
   const was = (await read('watch.json'))?.body ?? {};
   // State only for customers still listed: one who left leaves nothing here either.
   const keep = (m = {}) => Object.fromEntries(list.filter((c) => c.id in m).map((c) => [c.id, m[c.id]]));
-  const s = Object.fromEntries(['down', 'seen', 'alerted', 'resizing', 'capped', 'quota'].map((k) => [k, keep(was[k])]));
+  const s = Object.fromEntries(
+    ['down', 'seen', 'alerted', 'resizing', 'capped', 'quota'].map((k) => [k, keep(was[k])]),
+  );
   const servers = await instances();
   const hourly = now.getUTCMinutes() < 5;
   await Promise.all(
@@ -39,15 +42,23 @@ export async function watch(invite, now = new Date()) {
     ),
   );
   await followJobs(now);
+  if (hourly && now.getUTCHours() >= USAGE_HOUR)
+    // each hour from then until the day is counted, so a failed count is tried again
+    await usage(
+      list.filter((c) => !TEST.test(c.id)),
+      recent,
+      now,
+    ).catch((e) => console.error(`usage: ${e.message}`));
   await write('watch.json', s);
   return { checked: list.length, signups: await paid(invite).catch((e) => e.message) };
 }
 
 /** One customer's work, given at most 40 seconds; a failure is logged for the owner and the others carry on. */
 const bounded = (id, work) =>
-  Promise.race([work(), new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 40_000).unref())]).catch(
-    (e) => console.error(`watch ${id}: ${e.message}`),
-  );
+  Promise.race([
+    work(),
+    new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 40_000).unref()),
+  ]).catch((e) => console.error(`watch ${id}: ${e.message}`));
 
 /** Each customer's newest server by its tag: its instance, state, and when it last stopped. */
 export async function instances() {
@@ -57,7 +68,9 @@ export async function instances() {
   const tag = (i) => i.Tags.find((t) => t.Key === 'dojo-customer').Value;
   const stopped = (i) => /\((\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) GMT\)/.exec(i.StateTransitionReason ?? '')?.[1];
   const since = (at) => at && new Date(`${at.replace(' ', 'T')}Z`);
-  return Object.fromEntries(all.map((i) => [tag(i), { id: i.InstanceId, state: i.State.Name, since: since(stopped(i)) }]));
+  return Object.fromEntries(
+    all.map((i) => [tag(i), { id: i.InstanceId, state: i.State.Name, since: since(stopped(i)) }]),
+  );
 }
 
 /** Down 30 minutes (six checks) after it has served once: a server that never came up is a join failure instead. */
@@ -69,7 +82,8 @@ async function health(c, s) {
   s.down[c.id] = ok ? 0 : (s.down[c.id] ?? 0) + 1;
   if (ok) s.seen[c.id] = true;
   if (TEST.test(c.id) || !s.seen[c.id]) return;
-  if (ok) delete s.alerted[c.id]; // back on its own: nothing to tell
+  if (ok)
+    delete s.alerted[c.id]; // back on its own: nothing to tell
   else if (s.down[c.id] >= 6 && !s.alerted[c.id]) {
     s.alerted[c.id] = true;
     await tellOwner(`Look at hosted dojo ${c.id}: unreachable for about 30 minutes (locked, or down).`);
@@ -123,4 +137,3 @@ async function quota(c, s, now) {
   const held = whole ? `${Math.round(gb)} GB` : 'more than 50,000 objects';
   await tellOwner(`Deal with hosted dojo ${c.id}'s storage: ${held} in the bucket, past its ${QUOTA_GB} GB quota.`);
 }
-

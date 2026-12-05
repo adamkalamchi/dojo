@@ -77,6 +77,9 @@ resource "aws_iam_role_policy" "server" {
       { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectAttributes"], Resource = "arn:aws:s3:::${local.archive}/*" },
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.deploy.arn}/*" },
       { Effect = "Allow", Action = ["s3:PutObject"], Resource = "${aws_s3_bucket.deploy.arn}/ci/*" }, # the hashed private-name list CI checks against
+      # The hosted customers' daily count (infra/hosted/join/usage.mjs), numbers only, for the owner's chart.
+      { Effect = "Allow", Action = ["s3:GetObject"], Resource = "arn:aws:s3:::dojo-hosted-${local.account}/telemetry/usage/*" },
+      { Effect = "Allow", Action = ["s3:ListBucket"], Resource = "arn:aws:s3:::dojo-hosted-${local.account}", Condition = { StringLike = { "s3:prefix" = "telemetry/usage/*" } } },
       { Effect = "Allow", Action = ["ssm:GetParameter", "ssm:GetParametersByPath"], Resource = ["arn:aws:ssm:us-east-1:${local.account}:parameter/dojo/*", "arn:aws:ssm:us-east-1:${local.account}:parameter/dojo"] },
       { Effect = "Allow", Action = ["ce:GetCostAndUsage"], Resource = "*" }, # the daily cost report's fixed layer (AWS by service)
       # Rotating sign-ins store their newest token (a Google reconnect, a refresh that rotates it; an app's too): only

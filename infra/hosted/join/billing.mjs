@@ -25,7 +25,13 @@ async function stripe() {
 /** A leaving customer's subscription ends now, so nothing more is charged: whether Stripe confirmed it. */
 export async function cancel(subscription) {
   const api = await stripe();
-  return Boolean(api) && api(`subscriptions/${subscription}`, 'DELETE').then(() => true, () => false); // they are told to cancel it themselves
+  return (
+    Boolean(api) &&
+    api(`subscriptions/${subscription}`, 'DELETE').then(
+      () => true,
+      () => false,
+    )
+  ); // they are told to cancel it themselves
 }
 
 /** Paid sign-ups of the last 30 days, still subscribed and not invited yet, become invitations (none when `dry`): how
@@ -74,7 +80,8 @@ export async function billing(c, server, now) {
   const api = c.subscription && (await stripe());
   if (!api) return;
   const lapsed = LAPSED.includes((await api(`subscriptions/${c.subscription}`)).status);
-  const notice = (status) => write(noticeKey(c.id, 'billing.json'), { status, since: now.toISOString(), keep_days: KEEP_DAYS });
+  const notice = (status) =>
+    write(noticeKey(c.id, 'billing.json'), { status, since: now.toISOString(), keep_days: KEEP_DAYS });
   if (lapsed && !c.suspended) {
     if (server) await ec2.send(new StopInstancesCommand({ InstanceIds: [server.id] }));
     await mark({ suspended: now.toISOString() });
@@ -93,4 +100,3 @@ export async function billing(c, server, now) {
     await event(c.id, 'billing', 'deleting');
   }
 }
-

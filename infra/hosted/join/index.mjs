@@ -75,7 +75,8 @@ async function free(name, list) {
   if (!named(name)) throw fail(400, NAMING);
   const used = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `customers/${name}/`, MaxKeys: 1 }));
   const inDns = await lookup(address(name)).then(Boolean, () => false); // an address the operator already uses
-  if (list.some((c) => c.id === name) || used.KeyCount || inDns) throw fail(409, `${name} is taken; choose another name`);
+  if (list.some((c) => c.id === name) || used.KeyCount || inDns)
+    throw fail(409, `${name} is taken; choose another name`);
 }
 
 const record = (id) => ({ id, bucket: BUCKET, url: `https://${address(id)}` });
@@ -115,7 +116,12 @@ export async function claim(login, name, secret, id) {
 
 /** A sign-up's own invitation: the account that signed in, by its id, with nothing paid yet. */
 async function signUp(login, id) {
-  await write(`invites/${login}.json`, { github: login, github_id: id, invited_at: new Date().toISOString(), by: 'signup' });
+  await write(`invites/${login}.json`, {
+    github: login,
+    github_id: id,
+    invited_at: new Date().toISOString(),
+    by: 'signup',
+  });
   await event(null, 'invite-signup', 'finished');
   return read(`invites/${login}.json`);
 }

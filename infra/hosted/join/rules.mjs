@@ -70,3 +70,30 @@ export const unpaidExpired = (c, now) => Boolean(c.unpaid && !c.leaving && now -
 /** Where the operator's side leaves a notice for a customer's Mac (billing.json): their telemetry, which
  * their Mac reads (src/hosted/telemetry.ts, keep) and cannot write (customer/main.tf). */
 export const noticeKey = (id, name) => `customers/${id}/telemetry/${name}`;
+
+// The morning customer count (usage.mjs): a customer is active when their own chat sessions grew since yesterday.
+const CHATS = new Set(['claude-code', 'claude', 'codex', 'cursor', 'gpt', 'gemini']); // a person's own sessions
+
+/** Chat records a server's newest health holds, or null when it has sent none. */
+export function chats(events) {
+  const h = events.findLast((e) => e.step === 'health' && e.counts);
+  return h ? Object.entries(h.counts).reduce((n, [s, c]) => n + (CHATS.has(s) ? c : 0), 0) : null;
+}
+
+/** The day's count from the customer list, each one's chat records now, and yesterday's count. */
+export function count(day, list, now, before, cloners) {
+  const was = before?.chats ?? {};
+  return {
+    day,
+    installs: list.length,
+    new: list.filter((c) => !(c.id in was)).length,
+    paying: list.filter((c) => c.subscription && !c.suspended).length,
+    active: list.filter((c) => now[c.id] != null && now[c.id] > (was[c.id] ?? Infinity)).length,
+    cloners,
+    chats: Object.fromEntries(list.map((c) => [c.id, now[c.id] ?? was[c.id] ?? 0])),
+  };
+}
+
+export const summary = (u) =>
+  `Customers today: ${u.installs} hosted (${u.new} new), ${u.paying} paying, ${u.active} active. ` +
+  `GitHub: ${u.cloners ?? 'unknown'} unique cloners in 14 days.`;
