@@ -28,13 +28,13 @@ const put = (c: Clean, a: Heard): Clean => ({
   facts: c.facts.map((f) => ({ ...f, who: renamed(f.who, a), fact: renamed(f.fact, a) })),
 });
 
-/** An answer newer than a stored cleaning whose record says the name corrects it; its card, now the older, is written again. */
+/** An answer puts right each stored cleaning whose record says the name and lacks it (answers given together all land). */
 export async function applyAnswers({ sql, archive }: Ctx) {
   for (const a of (await answers(sql)).filter((x) => x.name)) {
     const { rows } = await sql.query<{ id: string; text: string }>(
-      `select s.id, m.text from memories m join sessions s on m.subject = 'clean:' || s.id where m.at < $2
-       and s.id in (select session_id from turns where tsv @@ phraseto_tsquery('english', $1))`,
-      [a.heard, a.at],
+      `select s.id, m.text from memories m join sessions s on m.subject = 'clean:' || s.id where not (m.text::jsonb -> 'corrections')
+       @> jsonb_build_array(jsonb_build_object('heard', $1::text, 'name', $2::text)) and s.id in (select session_id from turns where tsv @@ phraseto_tsquery('english', $1))`,
+      [a.heard, a.name],
     );
     for (const r of rows) await keepClean(sql, archive, r.id, put(JSON.parse(r.text), a));
   }
