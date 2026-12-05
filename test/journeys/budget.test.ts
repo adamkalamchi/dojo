@@ -16,6 +16,15 @@ test('no budget, no call; spend counts against the cap', () => {
   assert.throws(() => requireBudget(home, 'dream', 0.01), /no approved budget/);
 });
 
+test('a job whose paid replies keep failing stops until the failures are a day old', () => {
+  const home = tempDir('dojo-budget-');
+  writeFileSync(join(home, 'budgets.json'), JSON.stringify({ topics: { max_usd: 1, approved_at: '2026-11-13' } }));
+  for (const kind of ['cut off', 'timeout']) recordSpend(home, 'topics', 0.01, { kind });
+  requireBudget(home, 'topics', 0.01);
+  recordSpend(home, 'topics', 0.01, { kind: 'unfit' });
+  assert.throws(() => requireBudget(home, 'topics', 0.01), /stopped/);
+});
+
 test('a monthly budget resets each month', () => {
   const home = tempDir('dojo-budget-');
   writeFileSync(
