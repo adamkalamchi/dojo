@@ -1,11 +1,15 @@
 name: stable
 # The release line customers follow (SPEC.md, Layers): each hour, `stable` fast-forwards to the newest main commit that
 # has run on the owner's setup for 24 hours cleanly: every main commit passed CI's gates to get there, and since this one
-# shipped the server stayed active, the latest deploy succeeded and neither server alarm fired. Never a rewrite.
+# shipped the server stayed active, the latest deploy succeeded and neither server alarm fired. Never a rewrite. The owner can dispatch it with fewer hours.
 on:
   schedule:
     - cron: '17 * * * *'
   workflow_dispatch:
+    inputs:
+      hours:
+        description: hours on the owner's setup before a commit ships (0 before customers depend on stable)
+        default: '24'
 concurrency: stable
 jobs:
   promote:
@@ -26,10 +30,11 @@ jobs:
       - name: the newest main commit that ran 24 hours cleanly becomes stable
         env:
           GH_TOKEN: ${{ github.token }}
+          HOURS: ${{ inputs.hours }}
           DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}
         run: |
           git rev-parse -q --verify origin/stable > /dev/null || { echo "no stable branch yet"; exit 0; }
-          C=$(git log -1 --first-parent --format=%H --before='24 hours ago' origin/main)
+          C=$(git log -1 --first-parent --format=%H --before="${HOURS:-24} hours ago" origin/main)
           [ -n "$C" ] && ! git merge-base --is-ancestor "$C" origin/stable || { echo "stable is current"; exit 0; }
           git merge-base --is-ancestor origin/stable "$C" || { echo "::error::main does not extend stable"; exit 1; }
           SINCE=$(git log -1 --format=%cI "$C")
