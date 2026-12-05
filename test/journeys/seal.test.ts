@@ -46,7 +46,11 @@ test('export: a customer takes everything in their sealed copy as a readable doj
   writeFileSync(join(mac.home, 'budgets.json'), '{"topics":{"max_usd":4}}'); // not the first test's: a saved version is not saved again
   await backupConfig(mine, mac.home);
   const dir = mkdtempSync(join(tmpdir(), 'dojo-export-'));
+  let fetched = 0;
+  const fetch = o.download;
+  o.download = (k, d) => (fetched++, fetch(k, d));
   const got = await exportHome(mine, dir);
+  assert.equal(fetched, got.segments + got.configs, 'each object fetched once: an opened seal needs no second look');
   assert.ok(held > 0 && got.segments > 0);
   assert.deepEqual({ records: got.records, configs: got.configs }, { records: held, configs: 1 });
   const out = openArchive(join(dir, 'archive'));
