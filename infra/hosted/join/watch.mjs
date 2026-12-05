@@ -7,9 +7,9 @@
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
 import { address, dispatch, ec2, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
-import { billing, paid } from './billing.mjs';
+import { billing, monthly, paid } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
-import { nextSize } from './rules.mjs';
+import { nextSize, noticeKey } from './rules.mjs';
 import { usage, USAGE_HOUR } from './usage.mjs';
 
 export { paid };
@@ -25,7 +25,7 @@ export async function watch(invite, now = new Date()) {
   // State only for customers still listed: one who left leaves nothing here either.
   const keep = (m = {}) => Object.fromEntries(list.filter((c) => c.id in m).map((c) => [c.id, m[c.id]]));
   const s = Object.fromEntries(
-    ['down', 'seen', 'alerted', 'resizing', 'capped', 'quota'].map((k) => [k, keep(was[k])]),
+    ['down', 'seen', 'alerted', 'resizing', 'capped', 'quota', 'offered'].map((k) => [k, keep(was[k])]),
   );
   const servers = await instances();
   const hourly = now.getUTCMinutes() < 5;
@@ -123,6 +123,7 @@ async function resize(c, s, now) {
   if (ago(now, s.resizing[c.id]) < 2 * HOUR) return;
   const d = nextSize(c, await recent(c.id, now));
   if (!d || (d.alert && ago(now, s.capped[c.id]) < 24 * HOUR)) return;
+  if (d.offer) return offer(c, d.offer, s, now);
   if (d.alert) {
     s.capped[c.id] = now.toISOString();
     return tellOwner(`Approve a resize for hosted dojo ${c.id}: ${d.alert}.`);
@@ -132,6 +133,16 @@ async function resize(c, s, now) {
     () => event(c.id, 'resize', 'started'),
     (e) => event(c.id, 'resize', 'failed', e.message),
   );
+}
+
+/** A size for them to accept (offer.json, which their agent tells them with both prices: src/hosted/setup.ts), once a
+ * day while their server's health still calls for it; they accept with infra/hosted/resize-mac.sh (index.mjs, accept). */
+async function offer(c, type, s, now) {
+  if (ago(now, s.offered[c.id]) < 24 * HOUR) return;
+  s.offered[c.id] = now.toISOString();
+  const [usd_from, usd_to] = [await monthly(c.type ?? 'm7g.medium'), await monthly(type)];
+  await write(noticeKey(c.id, 'offer.json'), { type_to: type, usd_from, usd_to, at: now.toISOString() });
+  await event(c.id, 'offer', 'sent');
 }
 
 /** Their place in the bucket against its quota (current objects; old versions expire in 30 days): past it, or too

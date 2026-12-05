@@ -11,7 +11,7 @@
 import { CreateAccessKeyCommand, DeleteAccessKeyCommand, ListAccessKeysCommand } from '@aws-sdk/client-iam';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { lookup } from 'node:dns/promises';
-import { HANDLE, invitedAccount } from './rules.mjs';
+import { HANDLE, invitedAccount, noticeKey } from './rules.mjs';
 import {
   BUCKET,
   address,
@@ -28,7 +28,7 @@ import {
   write,
   writeIf,
 } from './store.mjs';
-import { billing, cancel, payment } from './billing.mjs';
+import { billing, cancel, payment, reprice } from './billing.mjs';
 import { instances, paid, watch } from './watch.mjs';
 
 // A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
@@ -162,6 +162,20 @@ export async function leave(id, secret) {
   };
 }
 
+/** They accepted the size their agent offered (offer.json): their price moves first, so they never get a size they are
+ * not paying for, then their server (infra/hosted/resize.sh, which restarts it once their Mac answers). */
+export async function accept(id, secret) {
+  await holder(id, secret);
+  const c = ((await read('customers.json'))?.body ?? []).find((e) => e.id === id);
+  const o = (await read(noticeKey(id, 'offer.json')))?.body;
+  if (!c || !o?.type_to || o.accepted) throw fail(409, 'no new size is offered');
+  if (c.subscription) await reprice(c.subscription, o.type_to);
+  await dispatch({ action: 'resize', customer: id, size: o.type_to });
+  await write(noticeKey(id, 'offer.json'), { ...o, accepted: new Date().toISOString() });
+  await event(id, 'resize', 'accepted');
+  return { resizing: o.type_to, usd: o.usd_to };
+}
+
 /** The Mac's S3 keys, made now for whoever holds the claim secret; an earlier pair (a lost answer) is replaced. */
 export async function keys(id, secret) {
   await holder(id, secret);
@@ -207,7 +221,7 @@ export async function invite(email, handle, by = 'owner', subscription) {
   return { invited: "they paste this repo's link into Claude Code on their Mac" };
 }
 
-/** Function URL: POST /claim {github_token, name, claim}, /keys, /paid and /leave {id, claim}. A claim's token is
+/** Function URL: POST /claim {github_token, name, claim}, /keys, /paid, /resize and /leave {id, claim}. A claim's token is
  * an identity-only GitHub sign-in: GitHub says whose it is, and only the invited login's claims. A direct invoke (IAM, the
  * operator's own test) sends {trial: {github, name, claim}}: the same claim, for a fictional handle no token can prove;
  * the hosted workflow sends {invite: {email, github}}, {signups: true} and {dispatch: true}; EventBridge runs the watch every 5 minutes. */
@@ -231,6 +245,7 @@ export async function handler(e) {
     }
     if (route === '/keys') return reply(200, await keys(b.id, b.claim));
     if (route === '/paid') return reply(200, await settle(b.id, b.claim));
+    if (route === '/resize') return reply(200, await accept(b.id, b.claim));
     return reply(200, await leave(b.id, b.claim));
   } catch (err) {
     // Only the function's own log holds a refusal or failure (its kind, never who): the public URL must not let anyone
@@ -244,7 +259,8 @@ export async function handler(e) {
 /** The request's body, when its route and fields have the shapes join.sh sends; anything else is refused before the
  * service asks GitHub, IAM or the bucket anything. */
 function wellFormed(route, e) {
-  if (!['/claim', '/keys', '/paid', '/leave'].includes(route)) throw fail(400, 'POST /claim, /keys, /paid or /leave');
+  if (!['/claim', '/keys', '/paid', '/resize', '/leave'].includes(route))
+    throw fail(400, 'POST /claim, /keys, /paid, /resize or /leave');
   let b;
   try {
     b = JSON.parse((e.isBase64Encoded ? Buffer.from(e.body ?? '', 'base64').toString() : e.body) || '{}');

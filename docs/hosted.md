@@ -59,10 +59,16 @@ customer sees the same events with `dojo telemetry`. The owner reads them from t
 infra/hosted/telemetry.sh` (who each server belongs to, their newest events, how many times each was sized up and
 down, invitations not yet claimed, the join service's refusals from its log). Nothing in them is their data, a name or text.
 
-## Size (automatic within what the price pays for)
+## Size (the customer chooses, on dojo's recommendation)
 
-Every server starts as an m7g.medium with a 50 GB disk and stays on around the clock; the price stays the same whatever its
-size. Each hour the join service reads each server's health (`join/rules.mjs`) and the hosted workflow carries out what
+Every server starts as an m7g.medium with a 50 GB disk and stays on around the clock. Each size has its own price, held
+in Stripe and named by the "Stripe prices" setting ({instance type: price id}): Small m7g.medium, Medium m7g.large,
+Large m7g.xlarge. A paying customer's server changes size only when they accept an offer: the join service writes
+`offer.json` (`join/watch.mjs`) once 3 of the last 6 hours used three quarters of memory or more, swapped, or ran near
+its processors, before it slows; or, for the size down, after 3 roomy days. Their agent tells them both prices
+(`offerNews`), and `infra/hosted/resize-mac.sh` accepts: `/resize` moves their subscription to the new price (Stripe
+prorates) and only then dispatches the resize. An invited test user pays nothing, so theirs changes size on its own as
+below. Each hour the join service reads each server's health (`join/rules.mjs`) and the hosted workflow carries out what
 it decides (`infra/hosted/resize.sh`):
 
 - **Up** a size (m7g.medium, large, xlarge: memory and processors double) when 3 of the last 6 hours were short of
@@ -77,7 +83,7 @@ it decides (`infra/hosted/resize.sh`):
 - **A new machine size restarts the server**, so it starts only right after the customer's Mac says it is answering
   (it answers unlock requests every minute), and the server unlocks about two minutes later; with the Mac away nothing
   changes and the next hour tries again. A size that cannot start goes back to the one it had.
-- **Their agent tells them** at their next session what changed, why, and that their price does not change, in words
+- **Their agent tells them** at their next session what changed and why, in words
   dojo builds from the change's fields (`resizeNews`), never text from the operator.
 - **A resize never leaves it off.** A size that fails to start, or does not serve within 20 minutes, goes back to the
   size it had. A runner that dies between stopping and starting leaves it stopped: the join service's watch starts

@@ -80,7 +80,11 @@ meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done
 
 ## billing
 
-Your price stays the same whatever size your server grows to. To cancel, or to change the card you pay with, use the
+Your server comes in three sizes: Small, 4 GB of memory and 1 processor, $49 a month (every server starts here);
+Medium, 8 GB and 2 processors, $99; Large, 16 GB and 4 processors, $149. When yours nears its limit, while it still runs
+well, Claude recommends the next size and its price; it changes only if you agree, and Stripe charges just the difference
+for the rest of the month. After three days using far less than it has, Claude offers the smaller size. Its disk grows
+on its own as it fills, at no extra charge up to 150 GB. To cancel, or to change the card you pay with, use the
 billing portal: `~/.dojo/app/infra/hosted/operator.sh portal_link` prints its link (sign in with the email you paid with).
 
 ## leaving

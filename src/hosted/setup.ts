@@ -67,5 +67,25 @@ export function resizeNews(home: string): string {
   const what = r.type_to
     ? `moved to a ${r.up ? 'larger' : 'smaller'} server (${/^[a-z][a-z0-9-]{1,6}\.[a-z0-9]{4,10}$/.exec(r.type_to) ?? 'a new size'}; a restart of about two minutes), because it ${r.up ? 'was short of memory or processing power' : 'had more room than it used'}`
     : `disk grew to ${Number(r.disk_gb_to)} GB because it was filling up, with no downtime`;
-  return `Tell the user once in this session, in a sentence or two: their dojo server ${what}. Their price does not change.`;
+  return `Tell the user once in this session, in a sentence or two: their dojo server ${what}.`;
+}
+
+const SIZES: Record<string, string> = {
+  'm7g.medium': 'Small (4 GB of memory, 1 processor)',
+  'm7g.large': 'Medium (8 GB of memory, 2 processors)',
+  'm7g.xlarge': 'Large (16 GB of memory, 4 processors)',
+};
+
+/** The size the operator's side offers them (offer.json, join/watch.mjs), told until they accept it; the words are
+ * built here from its fields, as resizeNews's are. */
+export function offerNews(home: string): string {
+  const o = existsSync(join(home, 'offer.json')) && JSON.parse(readFileSync(join(home, 'offer.json'), 'utf8'));
+  const size = o && !o.accepted && SIZES[o.type_to];
+  if (!size) return '';
+  const [from, to] = [Number(o.usd_from), Number(o.usd_to)];
+  const why =
+    to > from
+      ? 'is nearing its limit of memory or processing, before answers slow down'
+      : 'has used far less than it has for three days';
+  return `Tell the user once in this session, in a few sentences: their dojo server ${why}. Recommend moving it to ${size}, $${to} a month instead of $${from}; Stripe charges or credits the difference for the rest of this month, and the move restarts it once, about two minutes, while their Mac is on. If they agree: ${onMac('infra/hosted/resize-mac.sh')}.`;
 }

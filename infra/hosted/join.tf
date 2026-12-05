@@ -45,7 +45,7 @@ resource "aws_iam_role_policy" "join" {
       { Effect = "Allow", Action = "s3:ListBucket", Resource = aws_s3_bucket.hosted.arn },
       {
         Effect   = "Allow", Action = "ssm:GetParameter",
-        Resource = [for t in ["GitHub_collaborator_token", "Google_desktop_OAuth_client_ID", "Google_desktop_OAuth_client_secret", "Stripe_API_key", "Telegram_bot_token", "Telegram_chat_ID"] : "arn:aws:ssm:us-east-1:${local.account}:parameter/dojo/secret/${t}"]
+        Resource = [for t in ["GitHub_collaborator_token", "Google_desktop_OAuth_client_ID", "Google_desktop_OAuth_client_secret", "Stripe_API_key", "Stripe_prices", "Telegram_bot_token", "Telegram_chat_ID"] : "arn:aws:ssm:us-east-1:${local.account}:parameter/dojo/secret/${t}"]
       },
       { Effect = "Allow", Action = "kms:Decrypt", Resource = "*", Condition = { StringEquals = { "kms:ViaService" = "ssm.us-east-1.amazonaws.com" } } },
       {

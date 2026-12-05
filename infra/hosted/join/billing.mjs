@@ -1,5 +1,5 @@
-// What the join service does with Stripe, through a restricted key (read checkout sessions and customers; write
-// subscriptions, only to cancel one when its customer leaves): paid sign-ups through the payment link become invitations, and a customer whose payment stopped has
+// What the join service does with Stripe, through a restricted key (read checkout sessions, customers and prices; write
+// subscriptions, to move one to the size its customer chose or cancel it when they leave): paid sign-ups through the payment link become invitations, and a customer whose payment stopped has
 // their server stopped. Owner-invited test users have no subscription and are never stopped here.
 import { StopInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
 import { dispatch, editList, ec2, event, fail, param, read, write } from './store.mjs';
@@ -13,9 +13,10 @@ async function stripe() {
   const key = await param('Stripe API key');
   return (
     key &&
-    ((path, method = 'GET') =>
+    ((path, method = 'GET', form) =>
       fetch(`https://api.stripe.com/v1/${path}`, {
         method,
+        body: form && new URLSearchParams(form),
         headers: { authorization: `Bearer ${key}` },
         signal: AbortSignal.timeout(10_000),
       }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`stripe-${r.status}`)))))
@@ -32,6 +33,30 @@ export async function cancel(subscription) {
       () => false,
     )
   ); // they are told to cancel it themselves
+}
+
+/** Stripe's API and the price of a server size (the "Stripe prices" setting: {instance type: price id}). */
+async function priced(type) {
+  const [api, prices] = [await stripe(), JSON.parse((await param('Stripe prices')) ?? '{}')];
+  if (!api || !prices[type]) throw fail(503, 'sizes are not priced yet; the operator sees this');
+  return { api, price: prices[type] };
+}
+
+/** What a server size costs a month, in dollars, as Stripe holds its price. */
+export async function monthly(type) {
+  const { api, price } = await priced(type);
+  return (await api(`prices/${price}`)).unit_amount / 100;
+}
+
+/** Their subscription moves to a size's price now; Stripe charges or credits the rest of the month. */
+export async function reprice(subscription, type) {
+  const { api, price } = await priced(type);
+  const item = (await api(`subscriptions/${subscription}`)).items.data[0].id;
+  await api(`subscriptions/${subscription}`, 'POST', {
+    'items[0][id]': item,
+    'items[0][price]': price,
+    proration_behavior: 'create_prorations',
+  });
 }
 
 /** Paid sign-ups of the last 30 days, still subscribed and not invited yet, become invitations (none when `dry`): how

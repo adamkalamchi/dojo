@@ -18,7 +18,7 @@ if [ "${1:-}" != --yes ]; then
   echo "their invitation; nobody can bring it back. Then it removes from this Mac:"
   for f in "${GONE[@]}"; do [ ! -e "$f" ] || echo "  $f"; done
   [ "$HOOKS" != true ] || echo "  dojo's hooks in $S"
-  echo "Their Claude Code transcripts stay. To keep a copy first: dojo export <folder>"
+  echo "Their Claude Code transcripts stay. To keep a copy first: cd $REPO && $H/node/bin/node src/cli.ts export <folder>"
   echo "Once they agree: $0 --yes"
   exit
 fi

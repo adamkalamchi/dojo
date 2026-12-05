@@ -5,9 +5,10 @@
 // and processors, so a step down halves them.
 export const TYPES = ['m7g.medium', 'm7g.large', 'm7g.xlarge'];
 export const DISK_GB = 50; // where a disk starts (infra/hosted/customer/main.tf); it only grows
-// What the operator's monthly price (price_usd_month) pays for, so the service resizes up to it on its own: an m7g.medium (about
-// $30 a month), its address ($4) and a disk up to 150 GB ($12). Anything larger costs the owner more than the customer
-// pays, so the owner is asked on Telegram instead and approves it with the hosted workflow's resize.
+// A paying customer's size is theirs to choose: each has its own price (billing.mjs, reprice), and their agent offers the
+// next size up while the server still runs well, or down after three roomy days. An invited test user pays nothing, so
+// theirs resizes on its own up to what the smallest price pays for: an m7g.medium (about $30 a month), its address ($4)
+// and a disk up to 150 GB ($12); anything larger the owner approves on Telegram with the hosted workflow's resize.
 export const AUTO = { type: 'm7g.medium', disk_gb: 150 };
 export const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/; // a GitHub username, lowercased
 
@@ -18,12 +19,16 @@ export const invitedAccount = (invite, id) => id === undefined || invite.github_
 // One hourly health sample (src/hosted/telemetry.ts): short of memory, swapping, or more work than processors.
 const tight = (h) =>
   h.memory.available < 0.1 * h.memory.total || h.memory.swap_used > 0.1 * h.memory.total || h.cpu.load[1] > h.cpu.count;
+// Nearing that: a size up is offered here, before it slows them down.
+const near = (h) =>
+  h.memory.available < 0.25 * h.memory.total || h.memory.swap_used > 0.05 * h.memory.total || h.cpu.load[1] > 0.8 * h.cpu.count;
 // Would fit, with room, on half the memory and half the processors.
 const roomy = (h) => h.memory.total - h.memory.available < 0.35 * h.memory.total && h.cpu.load[1] < 0.35 * h.cpu.count;
 
 /** The next size for one customer's server, from its events since its last resize: {size, reason} to resize (an
- * instance type, or a disk in GB), {alert} when it needs more than the price pays for, or null to leave it. Up on 3 tight hours
- * of the last 6; down only after 3 roomy days; the disk grows by half at 80% full. */
+ * instance type, or a disk in GB), {offer} of a size for a paying customer to accept, {alert} when it needs more than
+ * the price pays for, or null to leave it. Up on 3 tight hours of the last 6 (offered on 3 near ones); down only after
+ * 3 roomy days; the disk grows by half at 80% full. */
 export function nextSize(customer, events) {
   const sorted = [...events].sort((a, b) => (a.at < b.at ? -1 : 1));
   const since = sorted.findLast((e) => e.step === 'resize' && e.status === 'finished')?.at ?? '';
@@ -38,6 +43,8 @@ export function nextSize(customer, events) {
   }
   const i = TYPES.indexOf(customer.type ?? TYPES[0]);
   if (i < 0) return null; // a size the owner chose by hand stays
+  const paying = Boolean(customer.subscription);
+  if (paying && TYPES[i + 1] && health.slice(-6).filter(near).length >= 3) return { offer: TYPES[i + 1] };
   if (health.slice(-6).filter(tight).length >= 3) {
     const up = TYPES[i + 1];
     if (!up) return { alert: 'it is short of memory or processors at the largest size' };
@@ -45,7 +52,8 @@ export function nextSize(customer, events) {
       ? { alert: `it is short of memory or processors${approve(up)}` }
       : { size: up, reason: 'up' };
   }
-  if (i > 0 && health.length >= 72 && health.slice(-72).every(roomy)) return { size: TYPES[i - 1], reason: 'down' };
+  if (i > 0 && health.length >= 72 && health.slice(-72).every(roomy))
+    return paying ? { offer: TYPES[i - 1] } : { size: TYPES[i - 1], reason: 'down' };
   return null;
 }
 

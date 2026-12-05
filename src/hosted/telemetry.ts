@@ -74,13 +74,15 @@ export async function tellProgress(home: string, sql: Sql): Promise<void> {
     await tell('server', { step: 'health', status: 'running', version, counts, ...(await load(sql, home)) });
   }
   writeFileSync(file, JSON.stringify(now));
-  // The operator's newest resize of this server (infra/hosted/resize.sh), which the agent tells them about (setup.ts).
+  // The operator's newest resize of this server (infra/hosted/resize.sh) and size offer (join/watch.mjs), which the
+  // agent tells them about (setup.ts).
   await keep(home, 'resize.json');
+  await keep(home, 'offer.json');
 }
 
 /** A notice from the operator's side, kept in DOJO_HOME for the agent to tell them in dojo's own words: on the server
  * a resize; on their Mac whether their server is stopped for payment (infra/hosted/join/billing.mjs). */
-export async function keep(home: string, name: 'resize.json' | 'billing.json') {
+export async function keep(home: string, name: 'resize.json' | 'offer.json' | 'billing.json') {
   const r = await read(`${place()!.at}${name}`).catch((e) => {
     if (e.name !== 'NoSuchKey') throw e; // none: nothing to tell
   });

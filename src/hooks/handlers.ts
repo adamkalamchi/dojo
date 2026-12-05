@@ -15,7 +15,7 @@ import { fileSession, recordEventsSoon } from '../topics/events.ts';
 import { drainSpool, spool } from '../archive/spool.ts';
 import { sessionTopic } from '../topics/query.ts';
 import { route, topicIndex } from '../topics/route.ts';
-import { resizeNews, setupStep } from '../hosted/setup.ts';
+import { offerNews, resizeNews, setupStep } from '../hosted/setup.ts';
 
 export type { Ctx };
 
@@ -62,6 +62,7 @@ export async function onSessionStart(c: Ctx, b: { session_id?: string; modality?
       ),
       setupStep(c.home),
       resizeNews(c.home),
+      offerNews(c.home),
       b.session_id ? `session_id=${b.session_id}` : '',
     ],
     [8, 3, 4],
