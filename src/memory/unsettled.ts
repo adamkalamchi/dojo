@@ -32,7 +32,7 @@ const put = (c: Clean, a: Heard): Clean => ({
 export async function applyAnswers({ sql, archive }: Ctx) {
   for (const a of (await answers(sql)).filter((x) => x.name)) {
     const { rows } = await sql.query<{ id: string; text: string }>(
-      `select s.id, m.text from memories m join sessions s on m.subject = 'clean:' || s.id where not (m.text::jsonb -> 'corrections')
+      `select s.id, m.text from memories m join sessions s on m.subject = 'clean:' || s.id where not (case when m.text like '{%' then m.text::jsonb -> 'corrections' end)
        @> jsonb_build_array(jsonb_build_object('heard', $1::text, 'name', $2::text)) and s.id in (select session_id from turns where tsv @@ phraseto_tsquery('english', $1))`,
       [a.heard, a.name],
     );
