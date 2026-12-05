@@ -85,6 +85,9 @@ billing portal: `~/.dojo/app/infra/hosted/operator.sh portal_link` prints its li
 
 ## leaving
 
+To keep your data, first run `dojo export <folder>`: everything in your archive and your settings,
+readable, as a dojo home you can keep or run a dojo of your own from. Running it again adds only what is new.
+
 Leaving deletes everything, at once and for good: your server and its disk, your address, every copy in the bucket
 (the sealed archive, your settings and keys, setup progress), and your invitation; your server's key is destroyed after
 AWS's shortest wait, 7 days. Nobody can bring it back, the operator included. Then everything dojo put on your Mac goes:

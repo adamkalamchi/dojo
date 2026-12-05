@@ -18,7 +18,8 @@ if [ "${1:-}" != --yes ]; then
   echo "their invitation; nobody can bring it back. Then it removes from this Mac:"
   for f in "${GONE[@]}"; do [ ! -e "$f" ] || echo "  $f"; done
   [ "$HOOKS" != true ] || echo "  dojo's hooks in $S"
-  echo "Their Claude Code transcripts stay. Once they agree: $0 --yes"
+  echo "Their Claude Code transcripts stay. To keep a copy first: dojo export <folder>"
+  echo "Once they agree: $0 --yes"
   exit
 fi
 PORTAL=$("$REPO/infra/hosted/operator.sh" portal_link || echo "the billing portal")
