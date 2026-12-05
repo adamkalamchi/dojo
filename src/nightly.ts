@@ -27,7 +27,7 @@ export async function digest(sql: Sql, p: P): Promise<string> {
   try {
     const text = digestText(await whatNeedsYou(sql, a));
     if (!text) return 'nothing needs the owner';
-    return (await sendTelegram(text)) ? 'sent' : 'not configured';
+    return (await sendTelegram('needs-you', text)) ? 'sent' : 'not configured';
   } finally {
     a.close();
   }
