@@ -66,10 +66,14 @@ export function telegram() {
   return token && chat ? { api: `https://api.telegram.org/bot${token}`, chat } : null;
 }
 
-/** Telegram, plain text, in as many messages as its 4,096-character limit needs: only what the owner must do himself. */
-export async function sendTelegram(text: string): Promise<boolean> {
+/** The only messages Telegram carries, each something the owner must do himself; any other send is dropped, so a
+ * one-off script calling this can never page him. */
+export const ALERTS = ['needs-you', 'server-down', 'trades', 'prints-failed'] as const;
+
+/** Telegram, plain text, in as many messages as its 4,096-character limit needs. */
+export async function sendTelegram(kind: (typeof ALERTS)[number], text: string): Promise<boolean> {
   const t = telegram();
-  if (!t) return false;
+  if (!t || !ALERTS.includes(kind)) return false;
   for (const part of text.match(/[^]{1,4000}(?:\n|$)/g) ?? []) {
     const r = await fetch(`${t.api}/sendMessage`, {
       method: 'POST',
@@ -99,6 +103,7 @@ export async function watchServer(home: string, send = sendTelegram, check = def
   if (n < DOWN_TICKS || alerted) return n ? `server down (${n})` : 'server ok';
   alerted = true;
   await send(
+    'server-down',
     `Restart the dojo server: unreachable for about ${n * 5} minutes and it did not recover on its own. Ask your agent.`,
   );
   return 'server down: alerted';

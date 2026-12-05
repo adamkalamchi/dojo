@@ -73,8 +73,8 @@ test('the watchdog alerts once after 30 minutes down, and says nothing when the 
   const { watchServer } = await import('../../src/notify/digest.ts'); // fresh in this file's own process
   process.env.DOJO_URL ??= 'https://dojo.example.com';
   const sent: string[] = [];
-  const send = async (t: string) => {
-    sent.push(t);
+  const send = async (kind: string, t: string) => {
+    sent.push(`${kind}: ${t}`);
     return true;
   };
   const down = async () => false;
@@ -86,7 +86,7 @@ test('the watchdog alerts once after 30 minutes down, and says nothing when the 
   assert.equal(sent.length, 0, 'a short outage heals on its own');
   for (let i = 0; i < 5; i++) await watchServer(home, send, down);
   assert.equal(sent.length, 1, 'one alert, not one per tick');
-  assert.match(sent[0], /^Restart the dojo server: unreachable for about 30 minutes/);
+  assert.match(sent[0], /^server-down: Restart the dojo server: unreachable for about 30 minutes/);
   assert.equal(await watchServer(home, send, up), 'server back');
   assert.equal(await watchServer(home, send, up), 'server ok');
   assert.equal(sent.length, 1, 'nothing when it is back');
