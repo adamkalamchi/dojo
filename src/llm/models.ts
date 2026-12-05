@@ -11,7 +11,7 @@ import type { LanguageModel } from 'ai';
 import type { z } from 'zod';
 import { dojoHome, owner } from '../config.ts';
 import { secret } from '../secrets.ts';
-import { recordCall, type PRICES } from './budget.ts';
+import { BudgetError, recordCall, type PRICES } from './budget.ts';
 
 /** Any model id from the four providers (its prefix names the provider); the priced ones are in PRICES. */
 export type Model = keyof typeof PRICES | (string & {});
@@ -49,7 +49,7 @@ class NoProvider extends Error {}
 /** A tier's models from the providers the install lists, in its order (`providers`: "claude", "grok", "gemini", "gpt"). */
 const inOrder = (ids: readonly Model[], o = (owner().providers as string[] | undefined) ?? []) =>
   o.length ? o.flatMap((p) => ids.filter((id) => id.startsWith(`${p}-`))) : ids;
-const PER_CALL_MS = 120_000; // a hung provider gives way to the next one
+const PER_CALL_MS = 600_000; // a hung provider gives way to the next one; the longest reply (16,000 tokens) fits
 
 /** The provider refused the call itself (HTTP error, network, timeout, no key), as opposed to a reply that did not fit. */
 export const refused = (e: unknown) =>
@@ -58,6 +58,10 @@ export const refused = (e: unknown) =>
   LoadAPIKeyError.isInstance(e) ||
   e instanceof NoProvider ||
   (e instanceof Error && (e.name === 'AbortError' || e.name === 'TimeoutError'));
+
+/** A refusal for money (a spending limit or no credit left) stops the job: a budget spans every provider, so the
+ * next one never takes it over. An outage still goes to the next provider. */
+const capped = (e: unknown) => /usage limit|spend(ing)? limit|credit|billing|quota/i.test(String(e));
 
 /** How hard each provider thinks. Filing and checks need little (low, the default); summaries are the memory itself (high). */
 export type Effort = 'low' | 'medium' | 'high';
@@ -116,12 +120,17 @@ async function askModel<T>(model: LanguageModel, id: Model, schema: z.ZodType<T>
   };
 }
 
-/** A reply that did not fit is billed all the same: its spend goes on the job's log, where budgets see it. No answer. */
-function unfit(id: Model, job: string, e: unknown): null {
-  const u = NoObjectGeneratedError.isInstance(e) ? e.usage : undefined;
-  const usage = { input: u?.inputTokens ?? 0, output: u?.outputTokens ?? 0 };
-  if (u) recordCall(dojoHome(), job, { model: id, usage }, { kind: 'unfit' });
-  return null;
+/** A failed call is billed all the same: its spend goes on the job's log with why, where budgets see it and stop a job
+ * that keeps failing (budget.ts). A call given up on is priced at its most, as its bill is unknown. */
+function failed(id: Model, o: Ask, e: unknown) {
+  const end = NoObjectGeneratedError.isInstance(e) ? e : undefined,
+    u = end?.usage;
+  const late = e instanceof Error && /Abort|Timeout/.test(e.name);
+  const usage = late
+    ? { input: o.prompt.length / 4, output: o.maxTokens }
+    : { input: u?.inputTokens ?? 0, output: u?.outputTokens ?? 0 };
+  const kind = late ? 'timeout' : end?.finishReason === 'length' ? 'cut off' : 'unfit';
+  if (u || late) recordCall(dojoHome(), o.job, { model: id, usage }, { kind });
 }
 
 /**
@@ -136,7 +145,10 @@ export async function ask<T>(tier: Tier, schema: z.ZodType<T>, o: Ask, use = con
     try {
       return await askModel(model, id, schema, o);
     } catch (e) {
-      if (!refused(e)) return unfit(id, o.job, e);
+      failed(id, o, e);
+      if (!refused(e)) return null;
+      if (capped(e))
+        throw new BudgetError(`${id} reached its spending limit, so no other provider takes the job: ${e}`);
       last = e;
     }
   }

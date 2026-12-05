@@ -1,6 +1,7 @@
-// Journey: a paid call asks a tier, not a model. When a provider refuses (usage limit, outage) the next one in the
+// Journey: a paid call asks a tier, not a model. When a provider is down the next one in the
 // tier answers and is the one priced; a reply that does not fit is no answer, yet its spend is counted on its job; when
-// every provider refuses, the refusal reaches the caller so it can stop and ask again later.
+// every provider refuses, the refusal reaches the caller so it can stop and ask again later. A provider's spending limit
+// stops the job: budgets span every provider, so none takes over.
 import assert from 'node:assert/strict';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -9,7 +10,7 @@ import { test } from 'node:test';
 import { APICallError } from 'ai';
 import { MockLanguageModelV4 } from 'ai/test';
 import { z } from 'zod';
-import { spendLog } from '../../src/llm/budget.ts';
+import { BudgetError, spendLog } from '../../src/llm/budget.ts';
 import { ask, type Model } from '../../src/llm/models.ts';
 
 const usage = {
@@ -26,18 +27,13 @@ const says = (text: string) =>
         warnings: [],
       }) as never,
   });
-const refuses = () =>
+const refusing = (message: string) => () =>
   new MockLanguageModelV4({
     doGenerate: async () => {
-      throw new APICallError({
-        message: 'You have reached your specified API usage limits',
-        url: 'x',
-        requestBodyValues: {},
-        statusCode: 400,
-        isRetryable: false,
-      });
+      throw new APICallError({ message, url: 'x', requestBodyValues: {}, statusCode: 400, isRetryable: false });
     },
   });
+const refuses = refusing('the service is overloaded');
 const Out = z.object({ topic: z.string() });
 
 test('the next provider answers when one refuses; an unfitting reply is no answer; all refusing is thrown', async () => {
@@ -88,8 +84,18 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
       { job: 'topics', prompt: 'kiln?', maxTokens: 50 },
       with3({ 'claude-sonnet-5-5': refuses, 'grok-4.7': refuses, 'gemini-3.8-flash': refuses, 'gpt-5.4': refuses }),
     ),
-    /usage limits/,
+    /overloaded/,
   );
+  tried.length = 0;
+  const capped = {
+    'claude-haiku-5-5': refusing('You have reached your specified API usage limits'),
+    'gemini-3.8-flash': () => says('{"topic":"studio"}'),
+  };
+  await assert.rejects(
+    ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, with3(capped)),
+    BudgetError,
+  );
+  assert.deepEqual(tried, ['claude-haiku-5-5'], 'a spending limit is not passed to the next provider');
   await assert.rejects(
     ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, () => null),
     /no provider/,

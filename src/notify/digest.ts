@@ -1,5 +1,6 @@
 import { send as request } from '../../hooks/dojo-hook.mjs';
-import { serverUrl } from '../config.ts';
+import { dojoHome, serverUrl } from '../config.ts';
+import { stopped } from '../llm/budget.ts';
 import type { Sql } from '../index/db.ts';
 import { learnable } from '../index/normalize/index.ts';
 import { unsettled } from '../memory/unsettled.ts';
@@ -14,6 +15,7 @@ export type Needs = {
   silent: { source: string; days: number }[];
   unread?: { source: string; records: number }[];
   names?: string[];
+  stopped?: string[];
 };
 
 /** What needs the owner today: people to settle, sources that went quiet, sources captured but unreadable. */
@@ -46,7 +48,7 @@ export async function whatNeedsYou(
     ).rows.map((r) => r.provider),
   );
   const unread = counts.filter((c) => !read.has(c.source)).map((c) => ({ source: c.source, records: c.n }));
-  return { people, silent, unread, names: await unsettled(sql) };
+  return { people, silent, unread, names: await unsettled(sql), stopped: stopped(dojoHome()) };
 }
 
 export function digestText(n: Needs): string | null {
@@ -54,6 +56,7 @@ export function digestText(n: Needs): string | null {
   for (const s of n.silent) lines.push(`Reconnect ${s.source}: nothing captured for ${s.days} days.`);
   for (const u of n.unread ?? [])
     lines.push(`Ask your agent to fix reading ${u.source}: ${u.records} records captured, none readable.`);
+  for (const j of n.stopped ?? []) lines.push(`Ask your agent why ${j} stopped: its paid replies kept failing.`);
   if (n.people) lines.push(`Settle ${n.people} possible duplicate people: ask "review people".`);
   if (n.names?.length) lines.push('Settle these names from your meetings, by voice in the Claude app:', ...n.names);
   return lines.length ? `Dojo needs you:\n${lines.join('\n')}` : null;

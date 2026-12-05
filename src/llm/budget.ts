@@ -45,6 +45,17 @@ export function spent(home: string, job: string | ((j: string) => boolean), sinc
 
 export class BudgetError extends Error {}
 
+/** A failed reply is paid for: a job with this many in a day stops, so a call that keeps failing cannot loop. */
+const FAILS = 3;
+/** Jobs stopped by failed replies they paid for in the last day; each frees itself once its failures are a day old. */
+export function stopped(home: string): string[] {
+  const day = new Date(Date.now() - 864e5).toISOString();
+  const n = new Map<string, number>();
+  for (const e of spendLog(home))
+    if (e.at >= day && /unfit|cut off|timeout/.test(e.kind ?? '')) n.set(e.job, (n.get(e.job) ?? 0) + 1);
+  return [...n].filter(([, c]) => c >= FAILS).map(([j]) => j);
+}
+
 const spentToday = (home: string, job: string) => spent(home, job, new Date().toISOString().slice(0, 10));
 const usedSince = (home: string, job: string, b: Budget) => {
   const start = b.period === 'month' ? [new Date().toISOString().slice(0, 7), b.approved_at].sort()[1] : ''; // spend before approval never counts
@@ -68,6 +79,7 @@ export function requireBudget(home: string, job: string, estUsd: number) {
   const all = budgets(home);
   const b = all[job];
   if (!b) throw new BudgetError(`no approved budget for "${job}": run \`dojo quote\` and ask the owner`);
+  if (stopped(home).includes(job)) throw new BudgetError(`"${job}" stopped: ${FAILS} paid replies failed in a day`);
   const used = usedSince(home, job, b);
   if (used + estUsd > b.max_usd)
     throw new BudgetError(`"${job}" would exceed its $${b.max_usd} budget ($${used.toFixed(4)} spent)`);
