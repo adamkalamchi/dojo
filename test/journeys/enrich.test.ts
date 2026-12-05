@@ -295,8 +295,8 @@ test('every meeting gets a card written with what the memory knows; messages and
   await sql.close();
 });
 
-// Ada Quill, and Aida Quil and Bo Fen as a transcript mishears them, are invented: test/world.ts declares them.
-test('a name no lookup settles is listed for the owner, whose answer corrects the cleaning and has the card written again', async (t) => {
+// Ada Quill and Bo Fenn, Aida Quil and Bo Fen as a transcript mishears them, and Quill Group are invented: test/world.ts declares them.
+test('names no lookup settles are listed for the owner, whose answers, given together, all correct the cleaning and have the card written again', async (t) => {
   const { batchCards, needCards } = await import('../../src/memory/records.ts');
   const { applyAnswers, unsettled } = await import('../../src/memory/unsettled.ts');
   process.env.BRAVE_API_KEY = 'x';
@@ -309,23 +309,21 @@ test('a name no lookup settles is listed for the owner, whose answer corrects th
   await sql.query(`insert into sessions (id, provider, title, last_at) values
     ('granola:quill', 'granola', 'Kiln call', now() - interval '2 hours'), ('granola:empty', 'granola', 'Nothing said', now() - interval '3 hours')`);
   await sql.query(`insert into turns (id, session_id, provider, role, text, text_hash) values
-    ('q1', 'granola:quill', 'granola', 'doc', 'Them: Aida Quil and Bo Fen will send the kiln quote', 'q1'), ('e1', 'granola:empty', 'granola', 'doc', 'Me: hm', 'e1')`);
+    ('q1', 'granola:quill', 'granola', 'doc', 'Them: Aida Quil and Bo Fen of Quill Group will send the kiln quote', 'q1'), ('e1', 'granola:empty', 'granola', 'doc', 'Me: hm', 'e1')`);
   const { b, asked } = fakeBatches((p) =>
     !p.startsWith('Clean one record')
       ? { card: 'A card.' }
       : {
           speakers: [],
           corrections: [],
-          unsure: ['Aida Quil', 'Bo Fen'].map((heard) => ({ heard, about: 'kiln vendor' })),
+          unsure: ['Aida Quil', 'Bo Fen', 'Quill Group'].map((heard) => ({ heard, about: 'kiln vendor' })),
           facts: p.includes('Aida Quil')
-            ? [
-                {
-                  who: 'Aida Quil',
-                  kind: 'commitment',
-                  fact: 'Aida Quil will send it.',
-                  quote: 'will send the kiln quote',
-                },
-              ]
+            ? ['Aida Quil', 'Bo Fen'].map((who) => ({
+                who,
+                kind: 'commitment',
+                fact: `${who} will send it.`,
+                quote: 'will send the kiln quote',
+              }))
             : [],
         },
   );
@@ -341,19 +339,26 @@ test('a name no lookup settles is listed for the owner, whose answer corrects th
   await step();
   assert.deepEqual(
     (await unsettled(sql)).map((l) => l.replace(/\d{4}-\d\d-\d\d/, 'day')),
-    ['1. "Aida Quil" (kiln vendor), Kiln call, day', '2. "Bo Fen" (kiln vendor), Kiln call, day'],
+    [
+      '1. "Aida Quil" (kiln vendor), Kiln call, day',
+      '2. "Bo Fen" (kiln vendor), Kiln call, day',
+      '3. "Quill Group" (kiln vendor), Kiln call, day',
+    ],
   );
   const at = new Date().toISOString(),
     said = { type: 'statement.add', facet: 'about', by: 'owner', at } as const;
   await applyEvents(sql, [
     { type: 'node.define', id: 'person:ada', nodeType: 'person', name: 'Ada Quill', note: null, at },
+    { type: 'node.define', id: 'person:bo', nodeType: 'person', name: 'Bo Fenn', note: null, at },
     { ...said, id: 'a1', node: 'person:ada', text: 'heard as "Aida Quil"' },
-    { ...said, id: 'a2', node: 'skip', text: 'heard as "Bo Fen"' },
+    { ...said, id: 'a2', node: 'person:bo', text: 'heard as "Bo Fen"' },
+    { ...said, id: 'a3', node: 'skip', text: 'heard as "Quill Group"' },
   ]);
   assert.deepEqual(await unsettled(sql), [], 'answered or skipped, a name is never asked again');
   await applyAnswers(c);
   assert.match(await step(), /1 sent \(0 cleanings\)/, 'only the card is written again');
   assert.match(asked.at(-1)!, /Ada Quill: Ada Quill will send it/, 'from facts with the name put right');
+  assert.match(asked.at(-1)!, /Bo Fenn: Bo Fenn will send it/, 'and the name answered with it');
   await step();
   await applyAnswers(c);
   assert.deepEqual(await needCards(sql, 10), [], 'once');
