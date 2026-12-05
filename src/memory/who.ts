@@ -186,19 +186,16 @@ async function soundsLike(sql: Sql, text: string, at: number, domains: string[])
 }
 export const sameHeard = (a: { heard: string }, b: { heard: string }) =>
   a.heard.toLowerCase() === b.heard.toLowerCase();
-/** What the owner said of misheard names: their note on a node that it is "heard as" something; one they skipped has no name. */
+/** What the owner said of misheard names: their note on a node that it is "heard as" something; one they skipped has no name.
+ * The newest answer for a name holds, so a skip withdraws an earlier answer (the archive keeps both). */
 export const answers = async (sql: Sql): Promise<(Heard & { at: string })[]> =>
   (
-    await sql.query<{ name: string; text: string; at: string }>(
-      "select coalesce(n.name, '') as name, s.text, s.at from statements s left join nodes n on n.id = s.node where (n.id is not null or s.node = 'skip') and s.text ~* 'heard as'",
+    await sql.query<Heard & { at: string }>(
+      `select distinct on (lower(h.heard)) h.heard, coalesce(n.name, '') as name, s.at from statements s left join nodes n on n.id = s.node
+       cross join lateral regexp_matches(s.text, 'heard as (?:["“]([^"”]+)["”]|([^"“,.;]+))', 'gi') m cross join lateral (select trim(coalesce(m[1], m[2])) heard) h
+       where n.id is not null or s.node = 'skip' order by lower(h.heard), s.at desc`,
     )
-  ).rows.flatMap((s) =>
-    [...s.text.matchAll(/heard as (?:["“]([^"”]+)["”]|([^"“,.;]+))/gi)].map((m) => ({
-      heard: (m[1] ?? m[2]).trim(),
-      name: s.name,
-      at: s.at,
-    })),
-  );
+  ).rows;
 /** The misheard names they settled, applied everywhere. */
 export const settled = async (sql: Sql): Promise<Heard[]> =>
   (await answers(sql)).flatMap(({ heard, name }) => (name ? [{ heard, name }] : []));

@@ -1,0 +1,6 @@
+# The service behind HTTPS (imported by the Caddyfile bootstrap.sh writes). While it restarts (each deploy), Caddy holds
+# a request and retries until the service answers, instead of returning 502.
+reverse_proxy 127.0.0.1:4370 {
+	lb_try_duration 90s
+	lb_try_interval 500ms
+}
