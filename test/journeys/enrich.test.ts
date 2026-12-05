@@ -298,7 +298,7 @@ test('every meeting gets a card written with what the memory knows; messages and
 // Ada Quill and Bo Fenn, Aida Quil and Bo Fen as a transcript mishears them, and Quill Group are invented: test/world.ts declares them.
 test('names no lookup settles are listed for the owner, whose answers, given together, all correct the cleaning and have the card written again', async (t) => {
   const { batchCards, needCards } = await import('../../src/memory/records.ts');
-  const { applyAnswers, unsettled } = await import('../../src/memory/unsettled.ts');
+  const { applyAnswers, askNames, unsettled } = await import('../../src/memory/unsettled.ts');
   const { settled } = await import('../../src/memory/who.ts');
   process.env.BRAVE_API_KEY = 'x';
   t.mock.method(globalThis, 'fetch', async () => Response.json({})); // the web knows none of them
@@ -346,6 +346,9 @@ test('names no lookup settles are listed for the owner, whose answers, given tog
       '3. "Quill Group" (kiln vendor), Kiln call, day',
     ],
   );
+  const sent: string[] = [];
+  await askNames(sql, 'granola:quill', async (_kind, text) => !!sent.push(text));
+  assert.match(sent[0], /meeting just summarized\?\n1\. "Aida Quil" \(kiln vendor\), Kiln call/, 'asked right after');
   const at = new Date().toISOString(),
     said = { type: 'statement.add', facet: 'about', by: 'owner', at } as const;
   await applyEvents(sql, [

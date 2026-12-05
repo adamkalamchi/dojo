@@ -46,7 +46,7 @@ export function registerPeopleTools(s: McpServer, sql: Sql, archive: string) {
   );
   tool(
     'review_people',
-    'What the user settles: the numbered names from meetings dojo could not (the morning list), and borderline pairs that might be the same person. Save each answer about a name with note on the person or company it is (add_node with that note when new): heard as "<the name as listed>". A skipped one is the same note about "skip". Say back each name you saved.',
+    'What the user settles: the numbered names from meetings dojo could not (sent after each meeting, the last week), and borderline pairs that might be the same person. Save each answer about a name with note on the person or company it is (add_node with that note when new): heard as "<the name as listed>". A skipped one is the same note about "skip". Say back each name you saved.',
     { limit: z.number().int().min(1).max(50).optional() },
     async (a) => text([...(await unsettled(sql)), await reviewText(sql, a.limit ?? 10)].join('\n')),
   );

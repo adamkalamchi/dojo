@@ -1,9 +1,10 @@
 {
-  "core_lines": 11855,
+  "core_lines": 11857,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-05: core 11855 -> 11857 (+2) for asking about a meeting's unclear names right after it is summarized instead of in the morning list, approved by the owner.",
     "2026-12-05: core 11842 -> 11855 (+13) for counting the spend of model replies that do not fit their shape on the caller's budget, approved by the owner (about +10).",
     "2026-12-05: core 11825 -> 11842 (+17) for dojo export, a hosted install's archive and settings written out readable as a dojo home, approved by the owner.",
     "2026-12-04: core 11765 -> 11825 (+60) for review of names the cleaning cannot settle, approved by the owner.",

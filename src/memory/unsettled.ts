@@ -1,15 +1,19 @@
 // The names and remarks a cleaning left open, for the owner to settle by talking. Each answer is a "heard as" statement on
 // the node it names (or on "skip"): later cleanings read it (who.ts), and the stored ones it touches are put right here.
 import type { Sql } from '../index/db.ts';
+import { sendTelegram } from '../notify/digest.ts';
 import type { Ctx } from '../topics/apply.ts';
 import { keepClean, renamed, type Clean } from './clean.ts';
 import { answers, sameHeard, type Heard } from './who.ts';
 
-/** Every open name once, the newest meeting's first, as the numbered lines the owner reads and answers. */
-export async function unsettled(sql: Sql): Promise<string[]> {
+/** Every open name once from the last week's meetings (or one meeting), the newest first, as the numbered lines the owner
+ * answers: an older mention is too far back to remember. */
+export async function unsettled(sql: Sql, session: string | null = null): Promise<string[]> {
   const { rows } = await sql.query<{ text: string; title: string | null; day: string }>(
     `select m.text, s.title, to_char(s.last_at, 'YYYY-MM-DD') as day from memories m join sessions s on m.subject = 'clean:' || s.id
-     where m.text like '%"unsure":[{%' order by s.last_at desc, s.id`,
+     where m.text like '%"unsure":[{%' and s.last_at > now() - interval '7 days' and ($1::text is null or s.id = $1)
+     order by s.last_at desc, s.id`,
+    [session],
   );
   const seen = new Set((await answers(sql)).map((a) => a.heard.toLowerCase()));
   return rows
@@ -19,6 +23,12 @@ export async function unsettled(sql: Sql): Promise<string[]> {
       (u, i) =>
         `${i + 1}. "${u.heard}"${u.about && ` (${u.about})`}, ${u.title ?? 'untitled'}, ${u.day}${u.guess ? `: maybe ${u.guess}?` : ''}`,
     );
+}
+
+/** A meeting's open names, sent as soon as it is cleaned, while the owner still remembers who was meant. */
+export async function askNames(sql: Sql, session: string, send = sendTelegram) {
+  const names = await unsettled(sql, session);
+  if (names.length) await send('needs-you', ['Who were these, from the meeting just summarized?', ...names].join('\n'));
 }
 
 const put = (c: Clean, a: Heard): Clean => ({

@@ -8,6 +8,7 @@ import { commit, type Ctx } from '../topics/apply.ts';
 import { jsonFormat, keepBatch, pendingOf, type Batches } from './batch.ts';
 import { corrected, finishClean, Out as CleanOut, prepareClean, storedClean, type Clean, type Rec } from './clean.ts';
 import { VERSION as CLEANING } from './clean.ts';
+import { askNames } from './unsettled.ts';
 import type { Who } from './who.ts';
 
 /** Meetings and documents: their length is substance. An email's is mostly quoted history and boilerplate, so mail gets none. */
@@ -142,6 +143,7 @@ async function fileReply(sql: Sql, archive: string, q: Req, text: string): Promi
       q.step === 'clean' &&
       (await finishClean(sql, archive, q.r, await recordText(sql, q.r.id), q.who!, CleanOut.parse(reply))),
     card = c ? '' : CardOut.parse(reply).card.trim();
+  if (c) await askNames(sql, q.r.id);
   if (card)
     await commit(sql, archive, {
       type: 'memory.write',
