@@ -119,9 +119,9 @@ resource "aws_security_group" "server" {
 
 resource "aws_instance" "server" {
   ami = nonsensitive(data.aws_ssm_parameter.ubuntu.value)
-  # Sized for headroom: 4 cores so background jobs never starve
-  # serving; 32 GB so Postgres keeps the whole index in memory; non-burstable, so no CPU-credit throttling.
-  instance_type          = "r7g.xlarge"
+  # 16 GB holds what search reads, not the whole index: a new question answers in under a second once warm, slower for
+  # some minutes after a restart. Memory-heavy and non-burstable, so no CPU-credit throttling. After a resize: tune.sh.
+  instance_type          = "r7g.large"
   iam_instance_profile   = aws_iam_instance_profile.server.name
   vpc_security_group_ids = [aws_security_group.server.id]
   user_data = templatefile("${path.module}/bootstrap.sh", {

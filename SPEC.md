@@ -86,7 +86,7 @@ An app is a topic with its own data, such as a garden log or a reading list. It 
 - **Home repo** (private, config only): `.claude/settings.json` hooks and `.mcp.json`. Phone cloud sessions open it, so they get the same persona, routing and capture as the laptop.
 - **Chat capture** (every provider): a per-turn hook where the client has one (Claude Code Stop, Cursor stop, Codex notify). The collector also tails local transcript stores as a backstop. Records are deduplicated by hash, and each turn is tagged with its provider and model.
 - **Persona**: Miyagi is the product's agent and ships in the repo. The user's profile (preferences, voice) is user data.
-- **AWS**: a standalone account. S3 (versioned, object lock), one EC2 r7g.xlarge with local Postgres and pgvector, SSM for secrets and the token, auto-recovery and daily snapshots. The install's monthly cap across infrastructure and model jobs is its configuration (budgets.json).
+- **AWS**: a standalone account. S3 (versioned, object lock), one EC2 r7g.large with local Postgres and pgvector, SSM for secrets and the token, auto-recovery and daily snapshots. The install's monthly cap across infrastructure and model jobs is its configuration (budgets.json).
 
 ## Done = journeys pass in CI
 1. A fresh install with synthetic data passes every journey.

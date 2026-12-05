@@ -73,7 +73,7 @@ resource "aws_security_group" "drill" {
 
 resource "aws_instance" "drill" {
   ami                    = nonsensitive(data.aws_ssm_parameter.ubuntu.value)
-  instance_type          = "r7g.large" # the live box's shape at half size: enough to pull and index the whole archive
+  instance_type          = "r7g.large" # the live box's shape: enough to pull and index the whole archive
   iam_instance_profile   = aws_iam_instance_profile.drill.name
   vpc_security_group_ids = [aws_security_group.drill.id]
   # The live server's own first boot, then: no API sources, no nightly pass, a local token and its own address (no
