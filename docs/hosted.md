@@ -86,9 +86,9 @@ it decides (`infra/hosted/resize.sh`):
 
 ## Running it (workflow `hosted`, by hand)
 
-1. `image`: builds the image from main's commit on a throwaway builder (the pinned builder image in
-   `image/inputs.json`; `list` shows it beside the newest) and prints its release line; add it to `releases.json`
-   and push. The two newest lines are the approved ones.
+1. `image`: builds the image from stable's commit on a throwaway builder (the pinned builder image in
+   `image/inputs.json`; `list` shows it beside the newest) and adds its release line to main's `releases.json` (its
+   own `release` job, the only one that pushes). The two newest lines are the approved ones.
 2. `apply`: every customer in the bucket's `customers.json` on the newest release, and the join service. Each server
    starts small, an m7g.medium with a 50 GB data disk; `"type"` and `"disk_gb"` in their entry hold the size a resize
    gave it. The join service runs this itself when a customer claims a name.
@@ -119,8 +119,8 @@ it decides (`infra/hosted/resize.sh`):
 
 ## Keeping it running
 
-- **A new release.** Build an `image`, add its line to `releases.json`, push. Every customer's Mac follows main
-  (`infra/mac/follow.sh`), so it learns the new fingerprint. Then `apply`: each server is replaced by one on the new
+- **A new release.** Build an `image`; its line lands in `releases.json` on main. Every customer's Mac follows stable
+  (`infra/mac/follow.sh`), so it learns the new fingerprint once stable has it. Then `apply`: each server is replaced by one on the new
   image; the data disk is detached cleanly and attached to the new server, which asks the Mac again and reopens it.
   Terraform never replaces or destroys a data disk (`prevent_destroy`); the server follows the disk's zone.
 - **A restart.** Each boot asks the Mac afresh (`unlock/<instance>-<boot>.cbor`). The Mac's collector (launchd) answers within

@@ -30,11 +30,14 @@ const sha = (b: Buffer) => createHash('sha256').update(b).digest('base64');
 
 /** The customer's place in the shared bucket, sealed: callers keep using plain keys and plain checksums. */
 export function sealedOffsite(o: Offsite, key: Buffer, prefix: string): Offsite {
+  // A download that opened is authentic (the seal's tag), so its checksum is known without fetching it again.
+  const opened = new Map<string, string>();
   const read = async (k: string) => {
     const tmp = join(tmpdir(), `dojo-sealed-${process.pid}-${Date.now()}`);
     await o.download(prefix + k, tmp);
     const plain = open(key, readFileSync(tmp));
     unlinkSync(tmp);
+    opened.set(k, sha(plain));
     return plain;
   };
   return {
@@ -43,11 +46,9 @@ export function sealedOffsite(o: Offsite, key: Buffer, prefix: string): Offsite 
       return o.put(prefix + k, c, sha(c));
     },
     async checksum(k) {
-      return (await o.checksum(prefix + k)) && sha(await read(k)); // rare: an upload that found its copy already there
+      return opened.get(k) ?? ((await o.checksum(prefix + k)) && sha(await read(k))); // else rare: an upload that found its copy there
     },
     list: async (p) => (await o.list(prefix + p)).map((k) => k.slice(prefix.length)),
-    async download(k, dest) {
-      writeFileSync(dest, await read(k));
-    },
+    download: async (k, dest) => writeFileSync(dest, await read(k)),
   };
 }
