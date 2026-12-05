@@ -1,10 +1,9 @@
 name: stable
-# The release line customers follow (SPEC.md, Layers): each hour, `stable` fast-forwards to the newest main commit that
+# The release line customers follow (SPEC.md, Layers): each hour (dispatched by the join service's watch, since GitHub
+# drops most scheduled runs), `stable` fast-forwards to the newest main commit that
 # has run on the owner's setup for 24 hours cleanly: every main commit passed CI's gates to get there, and since this one
 # shipped the server stayed active, the latest deploy succeeded and neither server alarm fired. Never a rewrite. The owner can dispatch it with fewer hours.
 on:
-  schedule:
-    - cron: '17 * * * *'
   workflow_dispatch:
     inputs:
       hours:
@@ -23,7 +22,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
           aws-region: us-east-1

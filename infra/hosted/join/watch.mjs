@@ -6,7 +6,7 @@
 // (billing.mjs), and each morning the owner gets the day's customer count (usage.mjs); a paid sign-up through the payment link becomes an invitation (index.mjs, invite). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
-import { address, dispatch, ec2, event, keysUnder, read, tellOwner, write } from './store.mjs';
+import { address, dispatch, ec2, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
 import { billing, paid } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize } from './rules.mjs';
@@ -42,6 +42,7 @@ export async function watch(invite, now = new Date()) {
     ),
   );
   await followJobs(now);
+  if (hourly) await promote().catch((e) => console.error(`stable: ${e.message}`));
   if (hourly && now.getUTCHours() >= USAGE_HOUR)
     // each hour from then until the day is counted, so a failed count is tried again
     await usage(
@@ -51,6 +52,12 @@ export async function watch(invite, now = new Date()) {
     ).catch((e) => console.error(`usage: ${e.message}`));
   await write('watch.json', s);
   return { checked: list.length, signups: await paid(invite).catch((e) => e.message) };
+}
+
+/** The release line customers follow moves on (stable.yml), each hour: GitHub's own schedule drops most runs. */
+async function promote() {
+  const r = await github('/actions/workflows/stable.yml/dispatches', 'POST', { ref: 'main' });
+  if (!r.ok) throw new Error(`dispatch-${r.status}`);
 }
 
 /** One customer's work, given at most 40 seconds; a failure is logged for the owner and the others carry on. */

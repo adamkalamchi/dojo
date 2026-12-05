@@ -8,7 +8,7 @@ name: hosted
 #   dispatch the join service starts this workflow's list action with its own token: proof it can start apply and leave
 #   resize  one customer's server to a size (input size: an m7g type, or a disk in GB); the join service dispatches this
 #           on the evidence of their health (infra/hosted/resize.sh)
-#   image   build the attested image from main and print its release line for infra/hosted/releases.json
+#   image   build the attested image from stable and add its release line to main's infra/hosted/releases.json
 #   apply   bring every customer in the bucket's customers.json up on the newest release (and the join service); a
 #           running server moves onto it and keeps its data disk
 #   leave   a customer leaves and nothing of theirs is kept: disk, server, address, every version of everything in their
@@ -80,6 +80,8 @@ jobs:
     permissions:
       contents: read
       id-token: write
+    outputs:
+      release: ${{ steps.release.outputs.line }}
     env:
       TF: terraform -chdir=infra/hosted
     steps:
@@ -102,7 +104,7 @@ jobs:
           echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
           DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
-      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -182,18 +184,19 @@ jobs:
           infra/hosted/run-long.sh wait "$I" "$CID" 45 || [ $? = 2 ]
       - name: fresh credentials for the rest of the build
         if: inputs.action == 'image'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
       - name: the rest of the build, and its release line
+        id: release
         if: inputs.action == 'image'
         run: |
           infra/hosted/run-long.sh wait "$BUILDER" "$CID" 50
-          echo "release line for infra/hosted/releases.json:" && aws s3 cp "s3://$BUCKET/images/$SHA.json" -
+          echo "line=$(aws s3 cp "s3://$BUCKET/images/$SHA.json" - | jq -c . | tee /dev/stderr)" >> "$GITHUB_OUTPUT"
       - name: fresh credentials (the role's sessions last an hour)
         if: always()
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -241,7 +244,7 @@ jobs:
           done; exit 1
       - name: fresh credentials for the Mac's part
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -324,7 +327,7 @@ jobs:
           DOJO_HOME=$MACHOME nohup bash "$MACHOME/mac.sh" > "$MACHOME/answering.log" 2>&1 &
       - name: fresh credentials for the resize
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -381,7 +384,7 @@ jobs:
         run: infra/hosted/proof.sh "$C"
       - name: fresh credentials for the payment stop
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -397,7 +400,7 @@ jobs:
           $TF apply -input=false -auto-approve > /dev/null && echo "applied again: $(state)" && [ "$(state)" = stopped ]
       - name: fresh credentials for the teardown
         if: always() && inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -428,7 +431,8 @@ jobs:
           [ "$(left)" = 0 ]
       - name: parameter names
         if: inputs.action == 'names'
-        run: | # a sign-in's name carries its account (an address): everything after its kind is cut, the log being public
+        run:
+          | # a sign-in's name carries its account (an address): everything after its kind is cut, the log being public
           aws ssm describe-parameters --parameter-filters Key=Name,Option=BeginsWith,Values=/dojo/ --query 'Parameters[].Name' --output text \
             | tr '\t' '\n' | sed -E 's/((refresh|access)_token|token_expiry)_.*/\1_…/I' | sort | uniq -c
       - name: what hosted holds
@@ -449,7 +453,7 @@ jobs:
           echo "customer keys by state: $(for k in $K; do aws kms describe-key --key-id "$k" --query KeyMetadata.KeyState --output text; done | sort | uniq -c | xargs)"
       - name: fresh credentials for the job's record
         if: always() && env.JOB
-        uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4.3.1
+        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -458,3 +462,27 @@ jobs:
         run: |
           aws s3 cp --quiet "s3://$B/jobs/$JOB.json" - | jq -c --arg r "${{ job.status }}" '. + {result: $r, finished: (now | todate)}' \
             | aws s3 cp --quiet - "s3://$B/jobs/$JOB.json"
+  # A built image's release line is added to main's releases.json, in a job of its own: only it may push. Servers move
+  # onto it at the next apply once stable has it, which the customer's Mac checks the attested server against.
+  release:
+    needs: hosted
+    if: inputs.action == 'image' && needs.hosted.outputs.release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+      - env:
+          LINE: ${{ needs.hosted.outputs.release }}
+        run: |
+          git config user.name 'github-actions[bot]' && git config user.email 'github-actions[bot]@users.noreply.github.com'
+          for i in 1 2 3; do # CI may move main meanwhile
+            git pull -q --rebase origin main
+            jq -e --argjson r "$LINE" 'any(.version == $r.version)' infra/hosted/releases.json > /dev/null && exit 0
+            jq --indent 2 --argjson r "$LINE" '. + [$r]' infra/hosted/releases.json > r.json && mv r.json infra/hosted/releases.json
+            git commit -qam "Hosted release $(jq -r .version <<< "$LINE")" && git push -q origin HEAD:main && exit 0
+            git reset -q --hard origin/main
+          done
+          exit 1
