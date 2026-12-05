@@ -60,7 +60,7 @@ UNIT
 
 cat > /etc/caddy/Caddyfile <<CADDY
 ${domain} {
-  reverse_proxy 127.0.0.1:4370
+  import /opt/dojo/current/infra/server/proxy.caddy
 }
 CADDY
 

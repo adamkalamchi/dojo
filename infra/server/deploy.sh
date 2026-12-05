@@ -32,6 +32,9 @@ chown -R root:root \$R
 # The machine's name (cloud-init would set it back to its IP name on reboot).
 [ "\$(hostname)" = dojo-server ] || { hostnamectl set-hostname dojo-server; echo 'preserve_hostname: true' > /etc/cloud/cloud.cfg.d/99-dojo-hostname.cfg; }
 ln -sfn \$R /opt/dojo/current
+# HTTPS in front holds requests across the restart below (proxy.caddy); a box bootstrapped before the import gets it.
+grep -q proxy.caddy /etc/caddy/Caddyfile || sed -i 's|reverse_proxy 127.0.0.1:4370|import /opt/dojo/current/infra/server/proxy.caddy|' /etc/caddy/Caddyfile
+systemctl reload caddy
 [ -z '$APPS' ] || \$R/infra/server/apps.sh install '$APPS'
 # The service loads apps from beside the code (src/apps.ts).
 D=/etc/systemd/system/dojo.service.d
