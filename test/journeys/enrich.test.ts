@@ -299,6 +299,7 @@ test('every meeting gets a card written with what the memory knows; messages and
 test('names no lookup settles are listed for the owner, whose answers, given together, all correct the cleaning and have the card written again', async (t) => {
   const { batchCards, needCards } = await import('../../src/memory/records.ts');
   const { applyAnswers, unsettled } = await import('../../src/memory/unsettled.ts');
+  const { settled } = await import('../../src/memory/who.ts');
   process.env.BRAVE_API_KEY = 'x';
   t.mock.method(globalThis, 'fetch', async () => Response.json({})); // the web knows none of them
   const h = makeHome(),
@@ -362,6 +363,13 @@ test('names no lookup settles are listed for the owner, whose answers, given tog
   await step();
   await applyAnswers(c);
   assert.deepEqual(await needCards(sql, 10), [], 'once');
+  const later = new Date(Date.now() + 1000).toISOString();
+  await applyEvents(sql, [{ ...said, id: 'a4', node: 'skip', text: 'heard as "Aida Quil"', at: later }]);
+  assert.deepEqual(
+    (await settled(sql)).map((x) => x.name),
+    ['Bo Fenn'],
+    'a later skip withdraws an answer',
+  );
   await sql.close();
 });
 
