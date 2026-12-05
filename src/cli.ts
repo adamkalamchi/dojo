@@ -29,6 +29,7 @@ const HELP = `dojo <command>
   status                     record counts by source
   push                       upload sealed segments to the S3 archive (never overwrites)
   hooks --install <settings.json>   add the dojo hooks
+  export <folder>            everything in the S3 archive, readable, as a dojo home (theirs to keep or to move)
   restore                    a fresh machine takes this install's configuration back from the S3 archive
   verify                     every indexed record reads back from the archive
   reindex                    rebuild the archive index from segments

@@ -16,7 +16,7 @@ type Caps = {
   deep_blocks: number;
   long_params: number;
   silent_errors: number;
-  owner_raise?: string;
+  owner_raise?: string[]; // the rule, then each raise, newest first
 };
 const KEYS = [
   'core_lines',
@@ -111,8 +111,8 @@ for (const [k, list] of [
 
 const base = baseCaps();
 if (base) {
-  // A cap goes up only by the owner's decision, recorded in the same change as owner_raise ("date: what and why").
-  const decided = caps.owner_raise && caps.owner_raise !== base.owner_raise;
+  // A cap goes up only by the owner's decision, added to owner_raise in the same change ("date: what and why").
+  const decided = JSON.stringify(caps.owner_raise) !== JSON.stringify(base.owner_raise);
   for (const k of KEYS) {
     if (caps[k] > (base[k] ?? Infinity) && !decided)
       errors.push(

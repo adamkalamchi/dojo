@@ -1,8 +1,16 @@
 {
-  "core_lines": 11825,
+  "core_lines": 11842,
   "file_lines": 300,
   "function_lines": 40,
-  "owner_raise": "2026-12-04: core 11765 -> 11825 (+60) for the names meetings leave unsettled: listed each morning, answered by talking, and the cards they touch written again, approved by the owner. 2026-12-03: core 11736 -> 11765 (+29) for Granola folders kept as each meeting's topic, cards scoped by the owner's rollout setting, and prune taking a pruned meeting's own session out of the index, approved by the owner. 2026-12-03: core 11735 -> 11743 (+8) for images an API sends inside JSON, lifted out by the key relay, approved by the owner. 2026-12-03: core 11623 -> 11735 (+112) for call_api, the key relay (src/act/relay.ts), approved by the owner (about +110). Before it, 11577 -> 11625 (+48) for web name lookups: a misheard name the cleaning cannot settle is searched with what the record ties to it and taken by sound and recurrence, approved by the owner. How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+  "owner_raise": [
+    "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-05: core 11825 -> 11842 (+17) for dojo export, a hosted install's archive and settings written out readable as a dojo home, approved by the owner.",
+    "2026-12-04: core 11765 -> 11825 (+60) for review of names the cleaning cannot settle, approved by the owner.",
+    "2026-12-03: core 11736 -> 11765 (+29) for meeting folders as topics, a setting that limits which summaries are rewritten, and prune covering derived sessions, approved by the owner.",
+    "2026-12-03: core 11735 -> 11743 (+8) for images an API sends inside JSON, lifted out by the key relay, approved by the owner.",
+    "2026-12-03: core 11623 -> 11735 (+112) for call_api, the key relay (src/act/relay.ts), approved by the owner (about +110).",
+    "2026-12-03: core 11577 -> 11625 (+48) for web lookups of names the cleaning cannot settle, approved by the owner."
+  ],
   "inline_imports": 15,
   "deep_blocks": 0,
   "long_params": 7,

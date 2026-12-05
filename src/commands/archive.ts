@@ -2,8 +2,9 @@
 // style), the archive's own upkeep (status, push, verify, reindex, prune), and a hosted customer's Mac talking to
 // their place in the bucket (key, telemetry).
 import { mkdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { openArchive, rebuildIndex, type Archive, type Writer } from '../archive/store.ts';
-import { onlyOffsite, pushSegments } from '../archive/offsite.ts';
+import { onlyOffsite, pullSegments, pushSegments, type Offsite } from '../archive/offsite.ts';
 import { byKeys, pruneSegment, type Pruned } from '../archive/prune.ts';
 import { withArchive } from '../archive/serial.ts';
 import { collect, liveSteps } from '../collector/run.ts';
@@ -100,6 +101,17 @@ export async function offsite() {
   return o;
 }
 
+/** The archive and configuration in `o`, readable, written to `dir` as a dojo home. */
+export async function exportHome(o: Offsite, dir: string) {
+  const a = openArchive(join(dir, 'archive'));
+  try {
+    const segments = await pullSegments(a, o, () => {});
+    return { segments, records: a.count(), configs: (await restoreConfig(o, dir)).length };
+  } finally {
+    a.close();
+  }
+}
+
 export const archiveCommands: Record<string, (v: V) => Promise<void>> = {
   async collect(v) {
     const p = paths();
@@ -151,6 +163,15 @@ export const archiveCommands: Record<string, (v: V) => Promise<void>> = {
   async restore() {
     const got = await restoreConfig(await offsite(), paths().home);
     console.log(got.length ? `configuration restored: ${got.join(', ')}` : 'configuration: nothing to restore');
+  },
+  async export() {
+    // Everything the S3 archive holds for this install, readable: a dojo home to keep or to run a dojo from. A rerun
+    // into the same folder takes only what it lacks.
+    const dir = process.argv[3];
+    if (!dir) throw new Error('usage: dojo export <folder>');
+    const { segments, records, configs } = await exportHome(await offsite(), dir);
+    console.log(`${dir}: ${segments} segments more (${records} records) and ${configs} configuration files`);
+    console.log(`to run a dojo from it: DOJO_HOME=${dir} dojo derive --full`);
   },
   async verify() {
     // records whose segment lives only in S3 (a capture-only Mac) are not expected here
