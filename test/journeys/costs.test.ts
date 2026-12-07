@@ -6,6 +6,8 @@ import { test } from 'node:test';
 import { makeHome } from '../fixtures.ts';
 
 test('costs: intelligence and one-off tests by day; AWS and the Anthropic bill named as unknown without access', async () => {
+  delete process.env.OP_SERVICE_ACCOUNT_TOKEN; // no vault: a Mac whose vault holds the cost key must still test "without access"
+  process.env.HOME = makeHome().home;
   const { costReport, layerOf } = await import('../../src/llm/costs.ts');
   assert.deepEqual(
     [

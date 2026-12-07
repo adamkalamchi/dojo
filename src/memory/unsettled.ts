@@ -38,13 +38,15 @@ const put = (c: Clean, a: Heard): Clean => ({
   facts: c.facts.map((f) => ({ ...f, who: renamed(f.who, a), fact: renamed(f.fact, a) })),
 });
 
-/** An answer puts right each stored cleaning whose record says the name and lacks it (answers given together all land). */
+/** An answer puts right each stored cleaning whose record says the name and lacks it (answers given together all land),
+ * once: only a cleaning made before the answer, or one without that name yet, since a person's spelling can change
+ * between people rebuilds and must not rewrite cleanings (and their cards) again and again. */
 export async function applyAnswers({ sql, archive }: Ctx) {
   for (const a of (await answers(sql)).filter((x) => x.name)) {
     const { rows } = await sql.query<{ id: string; text: string }>(
       `select s.id, m.text from memories m join sessions s on m.subject = 'clean:' || s.id where not (case when m.text like '{%' then m.text::jsonb -> 'corrections' end)
-       @> jsonb_build_array(jsonb_build_object('heard', $1::text, 'name', $2::text)) and s.id in (select session_id from turns where tsv @@ phraseto_tsquery('english', $1))`,
-      [a.heard, a.name],
+       @> jsonb_build_array(jsonb_build_object('heard', $1::text, 'name', $2::text)) and s.id in (select session_id from turns where tsv @@ phraseto_tsquery('english', $1)) and (m.at < $3 or not m.text::jsonb -> 'corrections' @> jsonb_build_array(jsonb_build_object('heard', $1::text)))`,
+      [a.heard, a.name, a.at],
     );
     for (const r of rows) await keepClean(sql, archive, r.id, put(JSON.parse(r.text), a));
   }
