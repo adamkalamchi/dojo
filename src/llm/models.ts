@@ -11,7 +11,7 @@ import type { LanguageModel } from 'ai';
 import type { z } from 'zod';
 import { dojoHome, owner } from '../config.ts';
 import { secret } from '../secrets.ts';
-import { BudgetError, recordCall, type PRICES } from './budget.ts';
+import { BudgetError, inputOf, paidInputs, recordCall, type PRICES } from './budget.ts';
 
 /** Any model id from the four providers (its prefix names the provider); the priced ones are in PRICES. */
 export type Model = keyof typeof PRICES | (string & {});
@@ -72,7 +72,7 @@ const think = (e: Effort) => ({
 }); // xAI: its non-reasoning model
 
 export type Usage = { input: number; output: number; cacheRead?: number; cacheWrite?: number };
-export type Answer<T> = { object: T; model: Model; usage: Usage };
+export type Answer<T> = { object: T; model: Model; usage: Usage; input?: string };
 
 /** A file the model reads beside the prompt: a PDF or an image, as bytes. */
 export type Attachment = { data: Uint8Array; mediaType: string };
@@ -122,7 +122,7 @@ async function askModel<T>(model: LanguageModel, id: Model, schema: z.ZodType<T>
 
 /** A failed call is billed all the same: its spend goes on the job's log with why, where budgets see it and stop a job
  * that keeps failing (budget.ts). A call given up on is priced at its most, as its bill is unknown. */
-function failed(id: Model, o: Ask, e: unknown) {
+function failed(id: Model, o: Ask, e: unknown, input?: string) {
   const end = NoObjectGeneratedError.isInstance(e) ? e : undefined,
     u = end?.usage;
   const late = e instanceof Error && /Abort|Timeout/.test(e.name);
@@ -130,7 +130,7 @@ function failed(id: Model, o: Ask, e: unknown) {
     ? { input: o.prompt.length / 4, output: o.maxTokens }
     : { input: u?.inputTokens ?? 0, output: u?.outputTokens ?? 0 };
   const kind = late ? 'timeout' : end?.finishReason === 'length' ? 'cut off' : 'unfit';
-  if (u || late) recordCall(dojoHome(), o.job, { model: id, usage }, { kind });
+  if (u || late) recordCall(dojoHome(), o.job, { model: id, usage, input }, { kind });
 }
 
 /**
@@ -138,14 +138,16 @@ function failed(id: Model, o: Ask, e: unknown) {
  * provider refuses, the last refusal is thrown, so the caller stops and asks again later.
  */
 export async function ask<T>(tier: Tier, schema: z.ZodType<T>, o: Ask, use = connect): Promise<Answer<T> | null> {
+  const input = o.files?.length ? undefined : inputOf([o.system, o.prompt]); // a file's reader keeps each reading once
+  if (input && paidInputs(dojoHome(), o.job).has(input)) return null; // rework: this exact ask was paid for, answered or not
   let last: unknown = new NoProvider(`models: no provider in "${tier}" has a key`);
   for (const id of inOrder(TIERS[tier])) {
     const model = use(id);
     if (!model) continue;
     try {
-      return await askModel(model, id, schema, o);
+      return { ...(await askModel(model, id, schema, o)), input };
     } catch (e) {
-      failed(id, o, e);
+      failed(id, o, e, input);
       if (!refused(e)) return null;
       if (capped(e))
         throw new BudgetError(`${id} reached its spending limit, so no other provider takes the job: ${e}`);

@@ -10,7 +10,7 @@ import { appendRecords } from '../archive/serial.ts';
 import { readSegment } from '../archive/segment.ts';
 import { openArchive } from '../archive/store.ts';
 import type { Stored } from '../archive/types.ts';
-import { budgets, costUsd, requireBudget, recordCall } from '../llm/budget.ts';
+import { BudgetError, budgets, costUsd, requireBudget, recordCall } from '../llm/budget.ts';
 import { ask, type Attachment } from '../llm/models.ts';
 
 const PAGES = 8; // pages per call, so a long document's transcript fits one answer
@@ -155,14 +155,19 @@ async function readOne(home: string, archiveRoot: string, f: { hash: string; seg
   if (READABLE.test(k.mime)) {
     const got = [],
       extract = apps.find((a) => a.extract?.topic === k.topic)?.extract;
-    for (const part of await parts(Buffer.from(k.bytes, 'base64'), k.mime))
-      got.push(await readPart(home, `read-${k.topic}`, part, extract));
-    body = {
-      ...head,
-      model: got[0]?.model ?? '',
-      pages: got.flatMap((g) => g.pages),
-      values: got.flatMap((g) => g.values),
-    };
+    try {
+      for (const part of await parts(Buffer.from(k.bytes, 'base64'), k.mime))
+        got.push(await readPart(home, `read-${k.topic}`, part, extract));
+      body = {
+        ...head,
+        model: got[0]?.model ?? '',
+        pages: got.flatMap((g) => g.pages),
+        values: got.flatMap((g) => g.values),
+      };
+    } catch (e) {
+      if (e instanceof BudgetError) throw e; // unpaid: it waits for budget room
+      body = { ...head, skipped: `the reading failed: ${(e as Error).message}` }; // paid: archived, never paid for again
+    }
   }
   await appendRecords(archiveRoot, [
     { source: 'files', kind: 'read', key: `read:${f.hash}`, at: r.at ?? null, body: JSON.stringify(body) },
@@ -170,7 +175,7 @@ async function readOne(home: string, archiveRoot: string, f: { hash: string; seg
   return !('skipped' in body);
 }
 
-// Files whose topic has no budget room, or whose read failed, wait unloaded until the owner's budgets change.
+// Files whose topic has no budget room wait unloaded until the owner's budgets change.
 const waiting = new Set<string>();
 let budgetsSeen = '';
 
@@ -189,7 +194,7 @@ export async function readKept(home: string, archiveRoot: string): Promise<strin
       n += Number(await readOne(home, archiveRoot, f));
       retry.delete(f.hash);
     } catch (e) {
-      waiting.add(f.hash); // a failed read is not paid for again each tick: retried after a restart or a budget change
+      waiting.add(f.hash); // no budget room: retried after a restart or a budget change
       notes.push(`${f.hash.slice(0, 12)}: ${(e as Error).message}`);
     }
   }

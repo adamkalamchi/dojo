@@ -7,11 +7,12 @@
 // so a Mac's commit is checked against them too with no secret on the Mac.
 //   node ci/review.ts <diff file>      exits 1 when it finds something, naming the lines
 //   node ci/review.ts --check          a planted paraphrase must be found, and a clean change must pass
-import { readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { getBytes, s3Client } from '../src/archive/s3.ts';
 import { dojoHome } from '../src/config.ts';
-import { costUsd, recordCall, requireBudget } from '../src/llm/budget.ts';
+import { costUsd, inputOf, recordCall, requireBudget } from '../src/llm/budget.ts';
 import { ask } from '../src/llm/models.ts';
 import { deployBucket, HASHES, KEY, privateRuns } from '../src/privacy.ts';
 import { loadSsmSecrets, secret } from '../src/secrets.ts';
@@ -52,21 +53,28 @@ async function hashedNames(change: string): Promise<{ file: string; why: string 
   return [...files].map((f) => ({ file: f, why: 'a private name from the hashed list' })); // never the name: logs are public
 }
 
-/** What a change adds that is personal: only its added lines (and their "+++ b/" file names) are read. */
+/** What a change adds that is personal: only its added lines (and their "+++ b/" file names) are read, each line once: a
+ * line a review passed (DOJO_HOME/review-passed, shared by the pre-commit hook and CI) is not paid for again. */
 export async function review(change: string): Promise<{ file: string; why: string }[]> {
-  const home = dojoHome();
+  const home = dojoHome(),
+    kept = join(home, 'review-passed');
+  const passed = new Set(existsSync(kept) ? readFileSync(kept, 'utf8').split('\n') : []);
+  const added = (l: string) => l.startsWith('+') && !l.startsWith('+++ b/');
   const diff = change
     .split('\n')
-    .filter((l) => l.startsWith('+'))
+    .filter((l) => l.startsWith('+++ b/') || (added(l) && !passed.has(inputOf(l))))
     .join('\n');
   const found = await hashedNames(change);
   for (let i = 0; i < diff.length; i += CHUNK) {
-    const prompt = diff.slice(i, i + CHUNK);
+    const prompt = diff.slice(i, i + CHUNK),
+      lines = prompt.split('\n').filter(added);
+    if (!lines.length) continue;
     requireBudget(home, 'review', costUsd(MODEL, prompt.length / 3, 400));
     const a = await ask('small', Found, { job: 'review', system: SYSTEM, prompt, maxTokens: 4000 });
-    if (!a) throw new Error('the review model gave no usable answer'); // fail closed: an unread change does not land
+    if (!a) throw new Error('no usable answer, or this exact change was read already'); // fail closed: it does not land
     recordCall(home, 'review', a);
     found.push(...a.object.found);
+    if (!a.object.found.length) appendFileSync(kept, lines.map(inputOf).join('\n') + '\n');
   }
   return found;
 }

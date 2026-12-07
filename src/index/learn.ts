@@ -16,7 +16,6 @@ const SAMPLE = 20;
 const MIN_RECORDS = 5;
 const MUST_READ = 0.6; // share of the sample the description must turn into words
 const WORDS = /\p{L}{2,}\s+\p{L}{2,}/u; // words, not an id or a timestamp
-const RETRY_H = (tries: number) => Math.min(2 ** tries, 168); // a source that would not learn is asked again after 1, 2, 4… hours, at most weekly
 
 const Spec = z.object({
   text: z
@@ -50,10 +49,11 @@ const prompt = (source: string, recs: Stored[]) =>
   `Say where each record keeps the words a person would want to search and remember, who said them, when, and which conversation they belong to. ` +
   `Paths are dot paths into each record's JSON (array indexes as numbers).\n\n${recs.map((r, i) => `#${i + 1} key=${r.key}\n${String(r.body).slice(0, 1500)}`).join('\n\n')}`;
 
-type Tries = Record<string, { n: number; at: number }>;
+type Tries = Record<string, { n: number }>; // records the source held when last asked
 
-/** Learnable sources with enough records, no description yet, and no failed attempt still waiting out its retry. */
-async function dueSources(sql: Sql, archiveRoot: string, tries: Tries): Promise<string[]> {
+/** Learnable sources with enough records and no description yet: asked once, and again only once the source has doubled,
+ * so a new sample can teach what the last one could not (never the same sample paid for twice). */
+async function dueSources(sql: Sql, archiveRoot: string, tries: Tries): Promise<{ source: string; n: number }[]> {
   const a = openArchive(archiveRoot);
   const counts = a.db.prepare('select source, count(*) n from records group by source').all() as {
     source: string;
@@ -63,10 +63,9 @@ async function dueSources(sql: Sql, archiveRoot: string, tries: Tries): Promise<
   const known = new Set(
     (await sql.query<{ source: string }>('select source from source_specs')).rows.map((r) => r.source),
   );
-  const due = (s: string) => !tries[s] || Date.now() - tries[s].at > RETRY_H(tries[s].n) * 3600_000;
-  return counts
-    .filter((c) => learnable(c.source) && !known.has(c.source) && c.n >= MIN_RECORDS && due(c.source))
-    .map((c) => c.source);
+  return counts.filter(
+    (c) => learnable(c.source) && !known.has(c.source) && c.n >= Math.max(MIN_RECORDS, 2 * (tries[c.source]?.n ?? 0)),
+  );
 }
 
 /** The small tier's description of one source from its sample, within the budget; null when it gave none. */
@@ -98,8 +97,8 @@ export async function learnSources(
 ): Promise<string[]> {
   const tries = await state<Tries>(sql, 'learn_tries', {});
   const learned: string[] = [];
-  for (const source of await dueSources(sql, archiveRoot, tries)) {
-    tries[source] = { n: (tries[source]?.n ?? 0) + 1, at: Date.now() };
+  for (const { source, n } of await dueSources(sql, archiveRoot, tries)) {
+    tries[source] = { n };
     await save(sql, 'learn_tries', tries);
     const recs = await sample(archiveRoot, source);
     const ans = await describe(home, source, recs, io.ask);

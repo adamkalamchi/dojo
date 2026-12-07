@@ -132,10 +132,15 @@ type Usage = { input: number; output: number; cacheRead?: number; cacheWrite?: n
 
 /** One model call's spend, priced from its model, with what it was for and its tokens (cache reads and writes
  * included, so each job's cache hit rate can be measured). */
-export function recordCall(home: string, job: string, call: { model: string; usage: Usage }, detail = {}) {
-  const { model, usage: u } = call;
+export function recordCall(
+  home: string,
+  job: string,
+  call: { model: string; usage: Usage; input?: string },
+  detail = {},
+) {
+  const { model, usage: u, input } = call;
   const t = { in: u.input, out: u.output, cr: u.cacheRead ?? 0, cw: u.cacheWrite ?? 0 };
-  recordSpend(home, job, costUsd(model, u.input, u.output), { model, ...detail, ...t });
+  recordSpend(home, job, costUsd(model, u.input, u.output), { model, input, ...detail, ...t });
 }
 
 export function recordSpend(home: string, job: string, usd: number, detail: Record<string, unknown> = {}) {

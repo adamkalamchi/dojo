@@ -56,6 +56,7 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
     object: { topic: 'studio' },
     model: 'gemini-3.8-flash',
     usage: { input: 120, output: 8, cacheRead: 0, cacheWrite: 0 },
+    input: a?.input,
   });
   assert.deepEqual(
     tried,
@@ -77,11 +78,15 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
     [['topics', 'unfit', 120]],
     'the reply that did not fit was billed, so its spend is on its job',
   );
+  tried.length = 0;
+  const again = await ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, with3({}));
+  assert.equal(again, null, 'the same ask is never paid for twice, answered or not');
+  assert.deepEqual(tried, [], 'no provider was asked');
   await assert.rejects(
     ask(
       'large',
       Out,
-      { job: 'topics', prompt: 'kiln?', maxTokens: 50 },
+      { job: 'topics', prompt: 'glaze?', maxTokens: 50 },
       with3({ 'claude-sonnet-5-5': refuses, 'grok-4.7': refuses, 'gemini-3.8-flash': refuses, 'gpt-5.4': refuses }),
     ),
     /overloaded/,
@@ -92,12 +97,12 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
     'gemini-3.8-flash': () => says('{"topic":"studio"}'),
   };
   await assert.rejects(
-    ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, with3(capped)),
+    ask('small', Out, { job: 'topics', prompt: 'glaze?', maxTokens: 50 }, with3(capped)),
     BudgetError,
   );
   assert.deepEqual(tried, ['claude-haiku-5-5'], 'a spending limit is not passed to the next provider');
   await assert.rejects(
-    ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, () => null),
+    ask('small', Out, { job: 'topics', prompt: 'glaze?', maxTokens: 50 }, () => null),
     /no provider/,
   );
 });

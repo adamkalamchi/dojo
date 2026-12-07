@@ -62,9 +62,9 @@ test('a new source: unreadable and flagged, then learned in one call and searcha
   assert.deepEqual(
     await learnSources(sql, h.archive, h.home, { log: quiet, ask: says(good) }),
     [],
-    'a source that would not learn waits before it is asked again',
+    'a source that would not learn is not asked again for the same records',
   );
-  await sql.query('update derive_state set v = \'{"acme-chat":{"n":1,"at":0}}\' where k = \'learn_tries\''); // an hour later
+  await sql.query('update derive_state set v = \'{"acme-chat":{"n":4}}\' where k = \'learn_tries\''); // as if it had since doubled from 4 to 9
   assert.deepEqual(await learnSources(sql, h.archive, h.home, { log: quiet, ask: says(good) }), ['acme-chat']);
   assert.deepEqual(await learnSources(sql, h.archive, h.home, { log: quiet, ask: says(good) }), [], 'learned once');
   await deriveInto(sql, h.archive, false, quiet);
