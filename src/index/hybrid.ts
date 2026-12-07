@@ -1,4 +1,6 @@
-import { EMBED_ID, openaiEmbedder } from '../llm/openai-embed.ts';
+import { dojoHome } from '../config.ts';
+import { pay } from '../llm/budget.ts';
+import { EMBED_ID, EMBED_USD_PER_M, openaiEmbedder } from '../llm/openai-embed.ts';
 import type { Sql } from './db.ts';
 import { hasPgvector } from './embeddings.ts';
 import { RECENCY, search, type Hit, type SearchOpts } from './query.ts';
@@ -46,9 +48,10 @@ export async function hybridSearch(sql: Sql, o: SearchOpts): Promise<Hit[]> {
   const kw = o.query.trim() ? search(sql, { ...o, limit: 30 }) : Promise.resolve([] as Hit[]);
   const mn = (async () => {
     if (!(await hasPgvector(sql))) return null;
+    pay(dojoHome(), 'embeddings', (100 * EMBED_USD_PER_M) / 1e6, { kind: 'query' }); // a query is under 100 tokens
     const [qv] = await openaiEmbedder().embed([o.meaning ?? o.query]);
     return byMeaning(sql, qv, o, 30);
-  })().catch(() => null); // no key or the API is down: keyword results still answer
+  })().catch(() => null); // no key, no budget room or the API is down: keyword results still answer
   const [keyword, meaning] = await Promise.all([kw, mn]);
   if (!meaning) return current(sql, keyword.slice(0, limit));
   const fused = new Map<string, { hit: Hit; s: number }>();

@@ -143,6 +143,13 @@ export function recordCall(
   recordSpend(home, job, costUsd(model, u.input, u.output), { model, input, ...detail, ...t });
 }
 
+/** A paid call outside the model tiers (a search, a page read, a relayed API): refused without budget room, else recorded
+ * with why before it is made, so nothing dojo pays for is off the books. */
+export function pay(home: string, job: string, usd: number, detail: Record<string, unknown> = {}) {
+  requireBudget(home, job, usd);
+  recordSpend(home, job, usd, detail);
+}
+
 export function recordSpend(home: string, job: string, usd: number, detail: Record<string, unknown> = {}) {
   appendFileSync(
     join(home, 'spend.jsonl'),

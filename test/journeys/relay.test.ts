@@ -1,7 +1,11 @@
 // Journey: a session calls an outside API through the server; the server attaches the owner's key for that host only,
 // and the key never comes back, not in the answer (plain or encoded) and not by a redirect.
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from '../fixtures.ts';
+import { spendLog } from '../../src/llm/budget.ts';
 import { keyOf, relayCall, type Item } from '../../src/act/relay.ts';
 
 const item = (name: string, fields: Record<string, string>): Item => ({
@@ -10,6 +14,11 @@ const item = (name: string, fields: Record<string, string>): Item => ({
     ...Object.entries(fields).map(([label, value]) => ({ label, value })),
   ],
 });
+const home = (process.env.DOJO_HOME = tempDir('dojo-relay-'));
+writeFileSync(
+  join(home, 'budgets.json'),
+  JSON.stringify({ relay: { max_usd: 1, approved_at: '2026-12-07', period: 'month' } }),
+);
 const first = item('first', { hostname: 'API.example.com, up.example.com' });
 const second = item('second', { hostname: 'api.example.org', header: 'X-Api-Key' });
 const op = async (args: string[]) =>
@@ -36,7 +45,13 @@ test('a key is read from its item: Bearer on authorization by default, no prefix
     header: 'authorization',
     prefix: 'Bearer',
     value: 'sk-first',
+    price: 0.01,
   });
+  assert.equal(
+    keyOf(item('priced', { hostname: 'a.example.com', price: '0.04' }))?.price,
+    0.04,
+    'an item names its price',
+  );
   assert.equal(keyOf(second)?.header, 'x-api-key');
   assert.equal(keyOf(second)?.prefix, '');
   assert.equal(keyOf(item('none', {})), undefined, 'no hostname: not relayed');
@@ -56,6 +71,11 @@ test('each key goes to its own host only; the answer never shows it; infrastruct
     async () => {
       const [r] = await relayCall({ url: 'https://api.example.org/v1/things' }, op);
       assert.equal(sent[0].get('x-api-key'), 'sk-second');
+      assert.deepEqual(
+        spendLog(home).at(-1)?.kind,
+        'api.example.org',
+        'each call is paid on the relay budget, by host',
+      );
       assert.equal(sent[0].get('authorization'), null);
       assert.equal((r as { text: string }).text, 'HTTP 200 application/json: withheld, the answer holds the key.');
       const encoded = await relayCall({ url: 'https://api.example.org/b64' }, op);

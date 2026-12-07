@@ -1,14 +1,17 @@
 // A key relay: any Claude session asks the server to call an outside API, and the server attaches the owner's key, which
 // never goes back to the session. A key is relayed only when its 1Password item opts in: tag `relay`, its `hostname`
 // field naming the host(s) it may go to, and optional `header` and `prefix` fields for how the API reads it. Each key
-// goes only to its own hosts, over https, and never follows a redirect (custom headers would go with it, cross-origin).
+// goes only to its own hosts, over https, and never follows a redirect (custom headers would go with it, cross-origin). Each
+// call is paid on the "relay" budget at the item's `price` field (USD a call), $0.01 when it names none.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { cut } from '../mcp/format.ts';
+import { dojoHome } from '../config.ts';
+import { BudgetError, pay } from '../llm/budget.ts';
 import { opJson } from '../secrets.ts';
 
 type Field = { id?: string; label?: string; value?: string; purpose?: string };
 export type Item = { fields?: Field[] };
-type Key = { hosts: string[]; header: string; prefix: string; value: string };
+type Key = { hosts: string[]; header: string; prefix: string; value: string; price: number };
 type Call = { url: string; method?: string; headers?: Record<string, string>; body?: unknown; session_id?: string };
 type Content = CallToolResult['content'][number];
 
@@ -29,7 +32,8 @@ export function keyOf(i: Item): Key | undefined {
   const hosts = (field(i, 'hostname') ?? '').toLowerCase().match(/[^\s,]+/g) ?? [];
   if (!value || !hosts.length) return undefined;
   const header = field(i, 'header')?.toLowerCase() || 'authorization';
-  return { hosts, header, prefix: field(i, 'prefix') ?? (header === 'authorization' ? 'Bearer' : ''), value };
+  const prefix = field(i, 'prefix') ?? (header === 'authorization' ? 'Bearer' : '');
+  return { hosts, header, prefix, value, price: Number(field(i, 'price') ?? 0.01) };
 }
 
 let cache: { at: number; keys: Key[] } | undefined;
@@ -106,6 +110,12 @@ export async function relayCall(c: Call, op = opJson): Promise<Content[]> {
   if (!raw && !headers.has('content-type')) headers.set('content-type', 'application/json');
   headers.set(key.header, key.prefix ? `${key.prefix} ${key.value}` : key.value);
   const body = raw ? (c.body as string | undefined) : JSON.stringify(c.body);
+  try {
+    pay(dojoHome(), 'relay', key.price, { kind: u.hostname });
+  } catch (e) {
+    if (e instanceof BudgetError) return [{ type: 'text', text: e.message }];
+    throw e;
+  }
   const signal = AbortSignal.timeout(30_000);
   const r = await fetch(u, { method: c.method, headers, body, redirect: 'manual', signal });
   console.log(`relay ${c.session_id ?? '-'} ${u.hostname} ${r.status}`);

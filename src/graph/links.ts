@@ -4,7 +4,8 @@ import { z } from 'zod';
 import { kv, setKv, type Sql } from '../index/db.ts';
 import { CHAT } from '../index/providers.ts';
 import type { DojoEvent, Ident } from '../index/types.ts';
-import { costUsd, requireBudget, recordCall } from '../llm/budget.ts';
+import { dojoHome } from '../config.ts';
+import { costUsd, pay, requireBudget, recordCall } from '../llm/budget.ts';
 import { ask } from '../llm/models.ts';
 import { secret } from '../secrets.ts';
 import { commit } from '../topics/apply.ts';
@@ -59,6 +60,7 @@ async function frontPage(host: string): Promise<{ domain: string; text: string }
   const exa = secret('EXA_API_KEY', 'Exa API key');
   if (exa)
     try {
+      pay(dojoHome(), 'topics', 0.001, { kind: 'exa' }); // Exa contents: $1 per 1,000 pages (exa.ai/pricing)
       const r = await fetch('https://api.exa.ai/contents', {
         method: 'POST',
         signal: AbortSignal.timeout(15_000),
