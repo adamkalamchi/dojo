@@ -62,10 +62,18 @@ export const inputOf = (prompt: unknown) =>
 export const paidInputs = (home: string, job: string) =>
   new Set(spendLog(home).flatMap((e) => (e.job === job && e.input ? [e.input] : [])));
 
-/** Paid work on one item a second time in a week is rework: it runs only when a check finds it adds something material. */
-export function reworked(home: string, job: string, subject: string): boolean {
-  const week = new Date(Date.now() - 7 * 864e5).toISOString();
-  return spendLog(home).filter((e) => e.job === job && e.subject === subject && e.at >= week).length >= 1;
+/**
+ * Paid work by what it bought. New: an item's first (summary, cleaning, card) or an update for a material change or the owner's
+ * correction. Rework: an input paid for before; it should stay 0, as every guard refuses one.
+ */
+export function workSplit(home: string, since: string) {
+  const seen = new Set<string>(),
+    t = { new: 0, rework: 0 };
+  for (const e of spendLog(home).filter((x) => x.input)) {
+    if (e.at >= since) t[seen.has(e.job + e.input) ? 'rework' : 'new'] += e.usd;
+    seen.add(e.job + e.input);
+  }
+  return { new: +t.new.toFixed(2), rework: +t.rework.toFixed(2) };
 }
 
 /** A failed reply is paid for: a job with this many in a day stops, so a call that keeps failing cannot loop. */

@@ -20,7 +20,7 @@ export type MemoryOutput = {
 } | null;
 /** check: how much new material changes a summary (triage below); a model without one always rewrites. */
 export type MemoryModel = { write(i: MemoryInput): Promise<MemoryOutput>; check?: Check };
-export type Check = (home: string, i: MemoryInput, d: Done) => Promise<Change>;
+export type Check = (home: string, i: MemoryInput, d: Done) => Promise<Change | null>;
 
 export const Out = z.object({ memory: z.string() });
 /** The facet's model picks the tier (its fallbacks follow); max_tokens leaves room for the thinking. */
@@ -64,23 +64,22 @@ export function anthropicMemoryModel(): MemoryModel {
   };
 }
 
-// Triage. Most new material changes nothing that matters: a calendar invite repeats, a thread restates what the summary
-// says. Before an Opus or Sonnet writer rewrites a summary, Haiku reads the summary and what is new and says how much it
-// changes: nothing (the material is marked read, no rewrite), a little (Haiku writes the update) or materially (the
-// tier's writer does). A first summary or a new correction from the owner skips the check.
-export type Change = 'none' | 'minor' | 'material';
+// Triage. Paying again for a summary is rework unless what is new changes what an agent relies on, so before any rewrite
+// Haiku reads the summary and the new material: only a material change is written; anything less is marked read, unpaid.
+// A first summary or a new correction from the owner is new work and skips the check; a failed check pays for nothing.
+export type Change = 'none' | 'material';
 const Triage = z.object({
   change: z
-    .enum(['none', 'minor', 'material'])
+    .enum(['none', 'material'])
     .describe(
-      'none: nothing an agent needs; minor: a detail to add or update; material: the state, a decision, a relationship or an open question changed',
+      'material: the state, a decision, a relationship, a plan or an open question changed; none: anything less',
     ),
 });
 const SYSTEM =
-  'You decide whether new material changes a summary that AI agents rely on. Answer "none" when it repeats or adds nothing an agent needs, "minor" for a small fact or date to add, "material" when the current state, a decision, a relationship, a plan or an open question changed, or the summary is now wrong.';
+  'You decide whether new material changes a summary that AI agents rely on. Answer "material" only when the current state, a decision, a relationship, a plan or an open question changed, or the summary is now wrong; "none" for anything less, small facts and dates included.';
 
-export async function triage(home: string, input: MemoryInput, done: Done, judge = ask): Promise<Change> {
-  if (!input.previous || !done.prev.includes(done.tag)) return 'material'; // a Haiku-tier summary too: new material that changes nothing must not rewrite it
+export async function triage(home: string, input: MemoryInput, done: Done, judge = ask): Promise<Change | null> {
+  if (!input.previous || !done.prev.includes(done.tag)) return 'material';
   requireBudget(home, 'dream', costUsd('claude-haiku-5-5', 12000, 50));
   const a = await judge('small', Triage, {
     job: 'dream',
@@ -88,10 +87,7 @@ export async function triage(home: string, input: MemoryInput, done: Done, judge
     system: SYSTEM,
     prompt: `Current summary:\n${input.previous}\n\nNew material:\n${input.evidence}`,
   });
-  if (!a) return 'material';
+  if (!a) return null;
   recordCall(home, 'dream', a, { kind: 'triage', change: a.object.change });
   return a.object.change;
 }
-
-/** A minor change is Haiku's to write. */
-export const minorWriter = (f: Facet): Facet => ({ ...f, model: 'claude-haiku-5-5', effort: 'high' });

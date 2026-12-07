@@ -1,11 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { Sql } from '../index/db.ts';
 import type { DojoEvent } from '../index/types.ts';
-import { BudgetError, costUsd, inputOf, paidInputs, reworked, requireBudget, recordCall } from '../llm/budget.ts';
+import { BudgetError, costUsd, inputOf, paidInputs, requireBudget, recordCall } from '../llm/budget.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { cite } from './cite.ts';
 import { fmtMaterial, material, nodesWithMaterial } from './evidence.ts';
-import { minorWriter, triage, type Check, type MemoryInput, type MemoryModel } from './model.ts';
+import { triage, type Check, type MemoryInput, type MemoryModel } from './model.ts';
 import { facetOf, listSubjects, type Subject } from './facets.ts';
 
 export type Memory = { subject: string; text: string; at: string; sources: string[] };
@@ -75,18 +75,13 @@ async function writeNow(c: Ctx, m: MemoryModel, w: Prepared, record?: (e: DojoEv
 
 type Prepared = { subject: string; input: MemoryInput; done: Done };
 
-/**
- * Who writes an update (triage in src/memory/model.ts): nothing that matters is marked read with the summary unchanged (null);
- * a minor change goes to Haiku, unless the subject was already rewritten this week (rework); a material one to the subject's own writer.
- */
+/** An update is written only for a material change (triage in src/memory/model.ts); anything less is marked read, unpaid. */
 export async function routed(c: Ctx, w: Prepared | null, check: Check = triage): Promise<Prepared | null> {
   if (!w) return null;
   const change = await check(c.home, w.input, w.done);
-  if (change === 'none' || (change === 'minor' && reworked(c.home, 'dream', w.subject))) {
-    await commit(c.sql, c.archive, ...writeEvents(w.subject, w.done, w.input.previous ?? ''));
-    return null;
-  }
-  return change === 'minor' ? { ...w, input: { ...w.input, facet: minorWriter(w.input.facet) } } : w;
+  if (change === 'material') return w;
+  if (change === 'none') await commit(c.sql, c.archive, ...writeEvents(w.subject, w.done, w.input.previous ?? ''));
+  return null; // a failed check leaves the material for the next run
 }
 
 /** What a summary update was written from, kept so a reply that comes back later (a batch) is filed the same way. */

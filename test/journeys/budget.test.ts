@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../fixtures.ts';
-import { BudgetError, recordSpend, requireBudget, reworked } from '../../src/llm/budget.ts';
+import { BudgetError, recordSpend, requireBudget, workSplit } from '../../src/llm/budget.ts';
 
 test('no budget, no call; spend counts against the cap', () => {
   const home = tempDir('dojo-budget-');
@@ -25,13 +25,13 @@ test('a job whose paid replies keep failing stops until the failures are a day o
   assert.throws(() => requireBudget(home, 'topics', 0.01), /stopped/);
 });
 
-test('paid work on one item a second time in a week is rework', () => {
+test('paid work is new or rework: an input paid for before is rework', () => {
   const home = tempDir('dojo-budget-');
-  recordSpend(home, 'dream', 0.01, { subject: 'topic:kilns', at: '2020-01-01T00:00:00Z' }); // older than a week
-  assert.equal(reworked(home, 'dream', 'topic:kilns'), false, 'a week on, new work is not rework');
-  recordSpend(home, 'dream', 0.01, { subject: 'topic:kilns' });
-  assert.equal(reworked(home, 'dream', 'topic:kilns'), true, 'a second time needs a material change');
-  assert.equal(reworked(home, 'dream', 'topic:glazes'), false, 'per item');
+  recordSpend(home, 'dream', 0.5, { subject: 'topic:kilns', input: 'a' });
+  recordSpend(home, 'dream', 0.25, { subject: 'topic:kilns', input: 'b' }); // a material update: new input
+  recordSpend(home, 'dream', 0.1, { subject: 'topic:kilns', input: 'a' });
+  recordSpend(home, 'dream', 0.05, { kind: 'triage' }); // a check, not work
+  assert.deepEqual(workSplit(home, ''), { new: 0.75, rework: 0.1 });
 });
 
 test('a monthly budget resets each month', () => {

@@ -123,10 +123,11 @@ test('Haiku decides how much new material changes a summary; budgets can be pace
     asOf: null,
   };
   const done = { prev: ['standing:t'], base: '', tag: 'standing:t', items: [] };
-  const says = (change: 'none' | 'minor' | 'material') =>
+  const says = (change: 'none' | 'material') =>
     (async () => ({ object: { change }, model: 'claude-haiku-5-5', usage: { input: 900, output: 5 } })) as never;
   assert.equal(await triage(h.home, input, done, says('none')), 'none');
-  assert.equal(await triage(h.home, input, done, says('minor')), 'minor');
+  assert.equal(await triage(h.home, input, done, says('material')), 'material');
+  assert.equal(await triage(h.home, input, done, (async () => null) as never), null, 'a failed check pays for nothing');
   assert.equal(
     await triage(h.home, { ...input, previous: null }, done, says('none')),
     'material',

@@ -12,7 +12,7 @@ import { registerMemoryTools } from './memory-tools.ts';
 import { registerPrefTools, registerTopicTools } from './topic-tools.ts';
 import { registerGraphTools } from './graph-tools.ts';
 import { registerActTools } from './act-tools.ts';
-import { spendByJob } from '../llm/budget.ts';
+import { spendByJob, workSplit } from '../llm/budget.ts';
 import { namesStatus } from '../privacy.ts';
 import { CHAT } from '../index/providers.ts';
 import { registerChatTools } from './chat-tools.ts';
@@ -180,6 +180,7 @@ async function statusText(sql: Sql, p: P): Promise<string> {
     ...(await filingStats(sql)).map((r) => `  ${r.how}: ${r.n}`),
     await namesStatus(sql),
     'Model spend, last 7 days (by job):',
+    `  paid work: ${JSON.stringify(workSplit(p.home, new Date(Date.now() - 7 * 864e5).toISOString()))} USD (rework: an input paid for before)`,
     ...spendByJob(p.home),
   ].join('\n');
 }

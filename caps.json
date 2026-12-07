@@ -1,9 +1,10 @@
 {
-  "core_lines": 11926,
+  "core_lines": 11930,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-07: core 11926 -> 11930 (+4) for paying only for new work: an update is written only for a material change, and the status report shows paid work as new or rework, approved by the owner.",
     "2026-12-07: core 11895 -> 11926 (+31) for zero rework: filing judges a thread once, cheap summaries get the change check, new cleaning rules never redo past meetings, the same input is never paid for twice, and a third paid run on one item in a week needs a material change or is killed, approved by the owner (+17, then +14 for the loop rule).",
     "2026-12-05: core 11877 -> 11895 (+18) for hosted size offers: the agent recommends the next size with both prices and the customer accepts, approved by the owner.",
     "2026-12-05: core 11875 -> 11877 (+2) for asking about a meeting's unclear names right after it is summarized instead of in the morning list, approved by the owner.",
