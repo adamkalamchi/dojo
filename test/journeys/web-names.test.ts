@@ -2,7 +2,11 @@
 // the name that sounds like it and recurs in the results is taken, and nothing is taken on one stray hit. Every name
 // here, misheard forms included, is declared in the invented world (test/world.ts: PEOPLE, COMPANIES).
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
+import { tempDir } from '../fixtures.ts';
+import { spendLog } from '../../src/llm/budget.ts';
 import { webNames } from '../../src/memory/web-names.ts';
 
 const results: Record<string, { title: string; url: string; description: string }[]> = {
@@ -21,6 +25,11 @@ const results: Record<string, { title: string; url: string; description: string 
 
 test('web names: a misheard name is settled by sound across results, never on one hit', async () => {
   process.env.BRAVE_API_KEY = 'test-key';
+  const home = (process.env.DOJO_HOME = tempDir('dojo-web-'));
+  writeFileSync(
+    join(home, 'budgets.json'),
+    JSON.stringify({ web: { max_usd: 1, approved_at: '2026-12-07', period: 'month' } }),
+  );
   const asked: string[] = [];
   globalThis.fetch = (async (url: string) => {
     const q = new URL(url).searchParams.get('q')!;
@@ -36,6 +45,9 @@ test('web names: a misheard name is settled by sound across results, never on on
     'seen twice and sounding alike, it is taken; seen once, it is left as heard',
   );
   assert.equal(asked.length, 2);
+  assert.equal(spendLog(home).length, 2, 'each search is paid on the web budget');
+  await webNames([{ heard: 'Aida Quil', about: 'Heron Labs founder' }]);
+  assert.equal(asked.length, 2, 'the same query within a week is not paid for again');
   globalThis.fetch = (async () => new Response('limit', { status: 429 })) as typeof fetch;
   assert.deepEqual(
     await webNames([{ heard: 'Aida Quil', about: 'Heron Labs' }]),

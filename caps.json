@@ -1,9 +1,10 @@
 {
-  "core_lines": 11946,
+  "core_lines": 11961,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-07: core 11946 -> 11961 (+15) for web searches on the spend leash: each Brave search recorded on the web budget when it is made, and the same query within a week answered from the last paid one, approved by the owner.",
     "2026-12-07: core 11940 -> 11946 (+6) for summaries kept current only where used (top value tier, owner statements, named or looked up in 30 days) and the long tail written on demand when looked up, approved by the owner.",
     "2026-12-07: core 11930 -> 11940 (+10) for no repeated paid asks: the same model question is never paid for twice, a failed file reading is not paid again, a source is asked to learn again only once it has doubled, and a review line that passed is not read again, approved by the owner.",
     "2026-12-07: core 11926 -> 11930 (+4) for paying only for new work: an update is written only for a material change, and the status report shows paid work as new or rework, approved by the owner.",
