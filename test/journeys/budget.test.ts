@@ -27,11 +27,11 @@ test('a job whose paid replies keep failing stops until the failures are a day o
 
 test('paid work on one item a second time in a week is rework', () => {
   const home = tempDir('dojo-budget-');
-  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan-vale', at: '2020-01-01T00:00:00Z' }); // older than a week
-  assert.equal(reworked(home, 'dream', 'person:rowan-vale'), false, 'a week on, new work is not rework');
-  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan-vale' });
-  assert.equal(reworked(home, 'dream', 'person:rowan-vale'), true, 'a second time needs a material change');
-  assert.equal(reworked(home, 'dream', 'company:kiln'), false, 'per item');
+  recordSpend(home, 'dream', 0.01, { subject: 'topic:kilns', at: '2020-01-01T00:00:00Z' }); // older than a week
+  assert.equal(reworked(home, 'dream', 'topic:kilns'), false, 'a week on, new work is not rework');
+  recordSpend(home, 'dream', 0.01, { subject: 'topic:kilns' });
+  assert.equal(reworked(home, 'dream', 'topic:kilns'), true, 'a second time needs a material change');
+  assert.equal(reworked(home, 'dream', 'topic:glazes'), false, 'per item');
 });
 
 test('a monthly budget resets each month', () => {
