@@ -35,20 +35,22 @@ export function registerMemoryTools(s: McpServer, c: Ctx, model: () => MemoryMod
   );
 }
 
-/** The subject's memory (written now if it has none yet and the budget allows), with what they said, its timeline and links. */
+/** The subject's memory, brought up to date now (the long tail is written on demand, within the budget), with what they said,
+ * its timeline and links. A look-up counts as use, so the background keeps it current for 30 days. */
 async function aboutOf({ sql, archive, home }: Ctx, model: () => MemoryModel, subject: string) {
   if (subject.startsWith('dojo:')) return guide(subject.slice(5).trim().toLowerCase());
   const subj = await resolveSubject(sql, subject);
   if (!subj) return askWhich(sql, subject, `Nothing found for "${subject}". Try search.`);
-  let mem = await getMemory(sql, subj.id);
-  if (!mem) {
-    try {
-      if (await writeMemory({ sql, archive, home }, model(), subj)) mem = await getMemory(sql, subj.id);
-    } catch {
-      /* no budget or key: timeline only */
-    }
+  await sql.query(
+    `insert into thread_seen values ('about', $1, now()) on conflict (session_id, node) do update set at = now()`,
+    [subj.key],
+  );
+  try {
+    await writeMemory({ sql, archive, home }, model(), subj);
+  } catch {
+    /* no budget or key: the summary as it stands, or the timeline only */
   }
-  return aboutText(sql, subj, mem);
+  return aboutText(sql, subj, await getMemory(sql, subj.id));
 }
 
 /** How dojo works, for the user, from its one source (docs/dojo.md): the overview and its parts, or one part. */

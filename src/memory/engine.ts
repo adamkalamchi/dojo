@@ -191,7 +191,9 @@ export async function refreshMemories(
   { log = console.log, limit = Infinity, chats = false, only }: Refresh = {},
 ) {
   let n = 0;
-  const subjects = (await listSubjects(c.sql)).filter((s) => !only || s.id === only || s.id.startsWith(`${only}#`));
+  const subjects = (await listSubjects(c.sql, !!only)).filter(
+    (s) => !only || s.id === only || s.id.startsWith(`${only}#`),
+  );
   for (const s of await stale(c.sql, subjects, limit, chats)) {
     try {
       if (await writeMemory(c, m, s)) n++;

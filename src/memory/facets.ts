@@ -182,23 +182,29 @@ async function rank(sql: Sql, type: string, f: Facet) {
   ).rows;
 }
 
-/** Every subject of every facet worth a document right now. */
-export async function listSubjects(sql: Sql): Promise<Subject[]> {
-  const out: Subject[] = [];
+/**
+ * Every subject of every facet worth a document right now that is in use: the owner's documents, topics, the top value tier,
+ * what the owner made statements about, and what a thread named or looked up in the last 30 days. The rest is written when asked for (about). `all`: every one.
+ */
+export async function listSubjects(sql: Sql, all = false): Promise<Subject[]> {
+  const out: Subject[] = [],
+    q = `select node from thread_seen where at > now() - interval '30 days' union select node from statements`,
+    used = new Set((await sql.query<{ node: string }>(q)).rows.map((r) => r.node));
   for (const [type, facets] of Object.entries(await allFacets(sql))) {
     for (const [facet, f] of Object.entries(facets)) {
       const nodes = type === 'owner' ? [{ id: 'me', name: 'Me' }] : await byValue(sql, type, await rank(sql, type, f));
       const [a, b] = VALUE_TIERS[type] ?? [0, 0];
-      nodes.forEach((n, i) =>
-        out.push({
-          id: docId(n.id, facet),
-          kind: type,
-          key: n.id,
-          name: n.name,
-          facet,
-          ...(i < a ? { tier: 0 as const } : i < a + b ? { tier: 1 as const } : {}),
-        }),
-      );
+      nodes.forEach((n, i) => {
+        if (all || type === 'owner' || type === 'topic' || i < a || used.has(n.id))
+          out.push({
+            id: docId(n.id, facet),
+            kind: type,
+            key: n.id,
+            name: n.name,
+            facet,
+            ...(i < a ? { tier: 0 as const } : i < a + b ? { tier: 1 as const } : {}),
+          });
+      });
     }
   }
   return out;
