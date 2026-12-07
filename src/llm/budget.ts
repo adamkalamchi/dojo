@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig } from '../config.ts';
@@ -23,7 +24,16 @@ export type Budget = {
 export const budgets = (home: string) =>
   readConfig<Record<string, Budget>>('budgets.json', home) as Record<string, Budget>;
 
-type Spend = { at: string; job: string; usd: number; kind?: string; in?: number; cr?: number };
+type Spend = {
+  at: string;
+  job: string;
+  usd: number;
+  kind?: string;
+  in?: number;
+  cr?: number;
+  input?: string;
+  subject?: string;
+};
 
 /** Every entry of the spend log, oldest first. */
 export function spendLog(home: string): Spend[] {
@@ -44,6 +54,19 @@ export function spent(home: string, job: string | ((j: string) => boolean), sinc
 }
 
 export class BudgetError extends Error {}
+
+/** The fingerprint of what a paid call reads: the same input is never paid for twice, whatever asks again (rework). */
+export const inputOf = (prompt: unknown) =>
+  createHash('sha256').update(JSON.stringify(prompt)).digest('hex').slice(0, 16);
+/** Every input a job has paid for. */
+export const paidInputs = (home: string, job: string) =>
+  new Set(spendLog(home).flatMap((e) => (e.job === job && e.input ? [e.input] : [])));
+
+/** Paid work on one item past its second time in a week is a loop: it runs only when a check finds a material change. */
+export function looping(home: string, job: string, subject: string): boolean {
+  const week = new Date(Date.now() - 7 * 864e5).toISOString();
+  return spendLog(home).filter((e) => e.job === job && e.subject === subject && e.at >= week).length >= 2;
+}
 
 /** A failed reply is paid for: a job with this many in a day stops, so a call that keeps failing cannot loop. */
 const FAILS = 3;

@@ -5,7 +5,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { z } from 'zod';
 import { save, state, type Sql } from '../index/db.ts';
 import { parse, type DojoEvent } from '../index/types.ts';
-import { costUsd, recordSpend, room, type PRICES } from '../llm/budget.ts';
+import { costUsd, inputOf, paidInputs, recordSpend, room, type PRICES } from '../llm/budget.ts';
 import { secret } from '../secrets.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { prepareWrite, routed, stale, writeEvents, type Done } from './engine.ts';
@@ -14,7 +14,11 @@ import { memoryPrompt, Out as MemoryOut } from './model.ts';
 
 const KEY = 'memory_batch';
 type Model = keyof typeof PRICES;
-type Pending = { id: string; at: string; reqs: Record<string, { subject: string; model: Model; done: Done }> };
+type Pending = {
+  id: string;
+  at: string;
+  reqs: Record<string, { subject: string; model: Model; done: Done; input?: string }>;
+};
 export type Batches = Pick<Anthropic['messages']['batches'], 'create' | 'retrieve' | 'results'>;
 
 /** Anthropic's batch endpoint, or null without a key (the nightly run then writes directly). */
@@ -69,10 +73,11 @@ export async function submitBatch(c: Ctx, b: Batches): Promise<number> {
   const reqs: Pending['reqs'] = {},
     requests: Anthropic.Messages.BatchCreateParams.Request[] = [];
   let est = 0;
+  const paid = paidInputs(home, 'dream');
   for (const s of (await due(sql, await stale(sql, await listSubjects(sql)))).sort((x, y) => worth(x) - worth(y))) {
     if (est >= room(home, 'dream')) break;
     const w = await routed(c, await prepareWrite(sql, s));
-    if (!w) continue;
+    if (!w || paid.has(inputOf(w.input))) continue; // nothing new, or this exact input was paid for already (rework)
     est += costUsd(w.input.facet.model, 8000, 2000, true);
     const id = `s${requests.length}`,
       model = w.input.facet.model as Model; // custom ids allow no colons
@@ -85,7 +90,7 @@ export async function submitBatch(c: Ctx, b: Batches): Promise<number> {
         output_config: { effort: w.input.facet.effort, format: jsonFormat(MemoryOut) },
       },
     });
-    reqs[id] = { subject: s.id, model, done: w.done };
+    reqs[id] = { subject: s.id, model, done: w.done, input: inputOf(w.input) };
   }
   if (requests.length) await keepBatch(sql, KEY, await b.create({ requests }), reqs);
   return requests.length;
@@ -103,6 +108,7 @@ export async function collectBatch({ sql, archive, home }: Ctx, b: Batches): Pro
       u = m.usage;
     recordSpend(home, 'dream', costUsd(q.model, u.input_tokens, u.output_tokens, true), {
       subject: q.subject,
+      input: q.input,
       kind: 'batch',
       in: u.input_tokens,
       out: u.output_tokens,

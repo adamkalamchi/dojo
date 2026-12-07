@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
 import { MEETINGS } from '../index/providers.ts';
-import { costUsd, recordSpend, room, type PRICES } from '../llm/budget.ts';
+import { costUsd, inputOf, looping, paidInputs, recordSpend, room, type PRICES } from '../llm/budget.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { jsonFormat, keepBatch, pendingOf, type Batches } from './batch.ts';
 import { corrected, finishClean, Out as CleanOut, prepareClean, storedClean, type Clean, type Rec } from './clean.ts';
@@ -27,7 +27,7 @@ export async function needCards(sql: Sql, limit: number, scope?: Scope): Promise
   const { rows } = await sql.query<Rec>(
     `select s.id, s.provider, s.title, s.last_at at, s.started_at start, s.topic from sessions s left join memories m on m.subject = 'record:' || s.id
      where s.provider = any($1) and s.last_at <= now() - interval '30 minutes' and (m.subject is null or m.at < s.last_at
-         or not exists (select from memories c where c.subject = 'clean:' || s.id and c.text like '{"v":' || $6 || ',%' and c.at <= m.at)) -- a card follows its current cleaning's rules (clean.ts keeps v first); text, as not every memory is JSON
+         or exists (select from memories c where c.subject = 'clean:' || s.id and c.at > m.at)) -- a corrected cleaning; never new cleaning rules alone, so past meetings are not cleaned again
        and not exists (select from memories e where e.subject = 'clean:' || s.id and e.text like '{"v":' || $6 || ',%"facts":[]%' and e.at >= s.last_at) -- nothing in it to write from
        and (s.provider = any($4) or (select sum(octet_length(t.text)) from turns t where t.session_id = s.id) > $2) -- stored size, not the text
        and ($5::text[] is null or s.provider = any($5) and (s.last_at >= $7::timestamptz or s.id = any($8)
@@ -74,7 +74,7 @@ const cardPrompt = (r: Rec, c: Clean, text: string) =>
   ].join('\n'); // an empty speakers line is only a blank line
 
 const KEY = 'card_batch';
-type Req = { r: Rec; step: 'clean' | 'card'; model: keyof typeof PRICES; who?: Who };
+type Req = { r: Rec; step: 'clean' | 'card'; model: keyof typeof PRICES; who?: Who; input: string };
 
 /** File a finished batch, or send the next one: each record's next step, within today's budget. A line for the log, or ''. */
 export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<string> {
@@ -84,6 +84,7 @@ export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<strin
   const reqs: Record<string, Req> = {},
     requests: Parameters<Batches['create']>[0]['requests'] = [];
   let est = 0;
+  const paid = paidInputs(home, 'dream');
   for (const r of recs) {
     const w = writer(r.provider),
       text = await recordText(sql, r.id),
@@ -91,6 +92,7 @@ export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<strin
     const prep = c
       ? { prompt: cardPrompt(r, c, corrected(c, text)), who: undefined }
       : await prepareClean(sql, r, text);
+    if (paid.has(inputOf(prep.prompt)) || looping(home, 'dream', `${c ? 'card' : 'clean'}:${r.id}`)) continue; // rework or a loop
     if ((est += costUsd(w.model, prep.prompt.length / 4, c ? 2000 : 6000, true)) > room(home, 'dream')) break;
     const id = `r${requests.length}`; // custom ids allow no colons
     requests.push({
@@ -102,7 +104,7 @@ export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<strin
         output_config: { effort: w.effort, format: jsonFormat(c ? CardOut : CleanOut) },
       },
     });
-    reqs[id] = { r, step: c ? 'card' : 'clean', model: w.model, who: prep.who };
+    reqs[id] = { r, step: c ? 'card' : 'clean', model: w.model, who: prep.who, input: inputOf(prep.prompt) };
   }
   if (!requests.length)
     return recs.length ? `cards batch: none sent, $${room(home, 'dream').toFixed(2)} of today's budget left` : '';
@@ -122,6 +124,8 @@ async function file({ sql, archive, home }: Ctx, b: Batches, p: { id: string; re
       u = m.usage;
     recordSpend(home, 'dream', costUsd(q.model, u.input_tokens, u.output_tokens, true), {
       kind: `${q.step}:batch`,
+      subject: `${q.step}:${q.r.id}`,
+      input: q.input,
       provider: q.r.provider,
       in: u.input_tokens,
       out: u.output_tokens,

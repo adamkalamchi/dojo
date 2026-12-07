@@ -253,11 +253,7 @@ test('every meeting gets a card written with what the memory knows; messages and
   await sql.query(
     `update memories set text = jsonb_set(text::jsonb, '{v}', '1')::text where subject = 'clean:plaud:kiln'`,
   );
-  assert.deepEqual(
-    (await needCards(sql, 10)).map((r) => r.id),
-    ['plaud:kiln'],
-    "a card written under an older cleaning's rules is",
-  );
+  assert.deepEqual(await needCards(sql, 10), [], 'new cleaning rules alone never clean or card a past meeting again');
   await sql.query(`update memories set text = $1, at = at + interval '1 day' where subject = 'clean:plaud:kiln'`, [
     JSON.stringify(kept),
   ]);

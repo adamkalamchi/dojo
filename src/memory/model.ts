@@ -67,7 +67,7 @@ export function anthropicMemoryModel(): MemoryModel {
 // Triage. Most new material changes nothing that matters: a calendar invite repeats, a thread restates what the summary
 // says. Before an Opus or Sonnet writer rewrites a summary, Haiku reads the summary and what is new and says how much it
 // changes: nothing (the material is marked read, no rewrite), a little (Haiku writes the update) or materially (the
-// tier's writer does). A first summary, a Haiku-tier one or a new correction from the owner skips the check.
+// tier's writer does). A first summary or a new correction from the owner skips the check.
 export type Change = 'none' | 'minor' | 'material';
 const Triage = z.object({
   change: z
@@ -80,7 +80,7 @@ const SYSTEM =
   'You decide whether new material changes a summary that AI agents rely on. Answer "none" when it repeats or adds nothing an agent needs, "minor" for a small fact or date to add, "material" when the current state, a decision, a relationship, a plan or an open question changed, or the summary is now wrong.';
 
 export async function triage(home: string, input: MemoryInput, done: Done, judge = ask): Promise<Change> {
-  if (!input.previous || input.facet.model === 'claude-haiku-5-5' || !done.prev.includes(done.tag)) return 'material';
+  if (!input.previous || !done.prev.includes(done.tag)) return 'material'; // a Haiku-tier summary too: new material that changes nothing must not rewrite it
   requireBudget(home, 'dream', costUsd('claude-haiku-5-5', 12000, 50));
   const a = await judge('small', Triage, {
     job: 'dream',

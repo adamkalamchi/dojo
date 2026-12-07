@@ -134,8 +134,8 @@ test('Haiku decides how much new material changes a summary; budgets can be pace
   );
   assert.equal(
     await triage(h.home, { ...input, facet: { ...facet, model: 'claude-haiku-5-5' } }, done, says('none')),
-    'material',
-    'Haiku tier: no check',
+    'none',
+    'Haiku tier: checked too, so new material that changes nothing rewrites nothing',
   );
   assert.equal(
     await triage(h.home, input, { ...done, tag: 'standing:new' }, says('none')),

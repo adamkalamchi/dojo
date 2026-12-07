@@ -89,6 +89,8 @@ export async function fileNew(
   text: string,
   cls = haikuClassifier(),
 ): Promise<DojoEvent> {
+  if ((await c.sql.query('select 1 from inferred where session_id = $1', [session])).rows.length)
+    throw new Error('judged already'); // once a thread: a thread left unfiled is not judged again on each turn
   requireBudget(c.home, 'topics', costUsd('claude-haiku-5-5', 700, 30));
   return decide(cls, await choices(c.sql), c.home, { id: session, text: text.slice(0, 1500) });
 }
