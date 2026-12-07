@@ -3,7 +3,7 @@
 import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
 import { MEETINGS } from '../index/providers.ts';
-import { costUsd, inputOf, looping, paidInputs, recordSpend, room, type PRICES } from '../llm/budget.ts';
+import { costUsd, inputOf, paidInputs, recordSpend, reworked, room, type PRICES } from '../llm/budget.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { jsonFormat, keepBatch, pendingOf, type Batches } from './batch.ts';
 import { corrected, finishClean, Out as CleanOut, prepareClean, storedClean, type Clean, type Rec } from './clean.ts';
@@ -92,7 +92,9 @@ export async function batchCards(c: Ctx, b: Batches, recs: Rec[]): Promise<strin
     const prep = c
       ? { prompt: cardPrompt(r, c, corrected(c, text)), who: undefined }
       : await prepareClean(sql, r, text);
-    if (paid.has(inputOf(prep.prompt)) || looping(home, 'dream', `${c ? 'card' : 'clean'}:${r.id}`)) continue; // rework or a loop
+    // Rework: an input paid for already, or a second cleaning (an owner's answer edits a cleaning, it never redoes it). A second card
+    // needs new material or an owner's correction, which is all needCards returns.
+    if (paid.has(inputOf(prep.prompt)) || (!c && reworked(home, 'dream', `clean:${r.id}`))) continue;
     if ((est += costUsd(w.model, prep.prompt.length / 4, c ? 2000 : 6000, true)) > room(home, 'dream')) break;
     const id = `r${requests.length}`; // custom ids allow no colons
     requests.push({

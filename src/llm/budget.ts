@@ -62,10 +62,10 @@ export const inputOf = (prompt: unknown) =>
 export const paidInputs = (home: string, job: string) =>
   new Set(spendLog(home).flatMap((e) => (e.job === job && e.input ? [e.input] : [])));
 
-/** Paid work on one item past its second time in a week is a loop: it runs only when a check finds a material change. */
-export function looping(home: string, job: string, subject: string): boolean {
+/** Paid work on one item a second time in a week is rework: it runs only when a check finds it adds something material. */
+export function reworked(home: string, job: string, subject: string): boolean {
   const week = new Date(Date.now() - 7 * 864e5).toISOString();
-  return spendLog(home).filter((e) => e.job === job && e.subject === subject && e.at >= week).length >= 2;
+  return spendLog(home).filter((e) => e.job === job && e.subject === subject && e.at >= week).length >= 1;
 }
 
 /** A failed reply is paid for: a job with this many in a day stops, so a call that keeps failing cannot loop. */

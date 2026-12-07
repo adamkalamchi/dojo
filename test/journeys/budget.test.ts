@@ -4,7 +4,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../fixtures.ts';
-import { BudgetError, looping, recordSpend, requireBudget } from '../../src/llm/budget.ts';
+import { BudgetError, recordSpend, requireBudget, reworked } from '../../src/llm/budget.ts';
 
 test('no budget, no call; spend counts against the cap', () => {
   const home = tempDir('dojo-budget-');
@@ -25,14 +25,13 @@ test('a job whose paid replies keep failing stops until the failures are a day o
   assert.throws(() => requireBudget(home, 'topics', 0.01), /stopped/);
 });
 
-test('paid work on one item past its second time in a week is a loop', () => {
+test('paid work on one item a second time in a week is rework', () => {
   const home = tempDir('dojo-budget-');
-  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan', at: '2020-01-01T00:00:00Z' }); // older than a week
-  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan' });
-  assert.equal(looping(home, 'dream', 'person:rowan'), false, 'a second time is fine');
-  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan' });
-  assert.equal(looping(home, 'dream', 'person:rowan'), true, 'a third needs a material change');
-  assert.equal(looping(home, 'dream', 'company:kiln'), false, 'per item');
+  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan-vale', at: '2020-01-01T00:00:00Z' }); // older than a week
+  assert.equal(reworked(home, 'dream', 'person:rowan-vale'), false, 'a week on, new work is not rework');
+  recordSpend(home, 'dream', 0.01, { subject: 'person:rowan-vale' });
+  assert.equal(reworked(home, 'dream', 'person:rowan-vale'), true, 'a second time needs a material change');
+  assert.equal(reworked(home, 'dream', 'company:kiln'), false, 'per item');
 });
 
 test('a monthly budget resets each month', () => {

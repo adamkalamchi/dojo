@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Sql } from '../index/db.ts';
 import type { DojoEvent } from '../index/types.ts';
-import { BudgetError, costUsd, inputOf, looping, paidInputs, requireBudget, recordCall } from '../llm/budget.ts';
+import { BudgetError, costUsd, inputOf, paidInputs, reworked, requireBudget, recordCall } from '../llm/budget.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { cite } from './cite.ts';
 import { fmtMaterial, material, nodesWithMaterial } from './evidence.ts';
@@ -77,12 +77,12 @@ type Prepared = { subject: string; input: MemoryInput; done: Done };
 
 /**
  * Who writes an update (triage in src/memory/model.ts): nothing that matters is marked read with the summary unchanged (null);
- * a minor change goes to Haiku, unless the subject was already rewritten twice this week (a loop); a material one to the subject's own writer.
+ * a minor change goes to Haiku, unless the subject was already rewritten this week (rework); a material one to the subject's own writer.
  */
 export async function routed(c: Ctx, w: Prepared | null, check: Check = triage): Promise<Prepared | null> {
   if (!w) return null;
   const change = await check(c.home, w.input, w.done);
-  if (change === 'none' || (change === 'minor' && looping(c.home, 'dream', w.subject))) {
+  if (change === 'none' || (change === 'minor' && reworked(c.home, 'dream', w.subject))) {
     await commit(c.sql, c.archive, ...writeEvents(w.subject, w.done, w.input.previous ?? ''));
     return null;
   }
