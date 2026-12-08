@@ -1,8 +1,6 @@
 /** Web search by Brave's keyword index, one copy for the chat tool and the name lookups. */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { dojoHome } from '../config.ts';
-import { inputOf, pay } from '../llm/budget.ts';
+import { inputOf, keep, kept, pay } from '../llm/budget.ts';
 import { secret } from '../secrets.ts';
 
 export type Hit = { title: string; url: string; description: string };
@@ -16,8 +14,8 @@ export async function braveSearch(query: string, count = 10): Promise<Hit[] | nu
   if (!key) return null;
   const home = dojoHome(),
     input = inputOf([query, count]),
-    kept = join(home, 'web', `${input}.json`);
-  if (existsSync(kept) && Date.now() - statSync(kept).mtimeMs < FRESH) return JSON.parse(readFileSync(kept, 'utf8'));
+    last = kept<Hit[]>(home, 'web', input, FRESH);
+  if (last) return last;
   pay(home, 'web', USD, { kind: 'brave', input });
   const r = await fetch(
     `https://api.search.brave.com/res/v1/web/search?${new URLSearchParams({ q: query, count: String(count) })}`,
@@ -27,7 +25,5 @@ export async function braveSearch(query: string, count = 10): Promise<Hit[] | nu
   const hits = ((await r.json()) as { web?: { results?: Partial<Hit>[] } }).web?.results ?? [];
   const plain = (s = '') => s.replace(/<\/?strong>/g, '');
   const out = hits.map((h) => ({ title: plain(h.title), url: h.url ?? '', description: plain(h.description) }));
-  mkdirSync(join(home, 'web'), { recursive: true });
-  writeFileSync(kept, JSON.stringify(out));
-  return out;
+  return keep(home, 'web', input, out);
 }

@@ -37,6 +37,7 @@ const refuses = refusing('the service is overloaded');
 const Out = z.object({ topic: z.string() });
 
 test('the next provider answers when one refuses; an unfitting reply is no answer; all refusing is thrown', async () => {
+  process.env.DOJO_HOME = mkdtempSync(join(tmpdir(), 'dojo-models-'));
   const tried: Model[] = [];
   const with3 = (m: Partial<Record<Model, () => MockLanguageModelV4>>) => (id: Model) => {
     tried.push(id);
@@ -63,12 +64,11 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
     ['claude-haiku-5-5', 'grok-4.20-0309-non-reasoning', 'gemini-3.8-flash'],
     "in the owner's order, stopping at the first answer",
   );
-  process.env.DOJO_HOME = mkdtempSync(join(tmpdir(), 'dojo-models-'));
   assert.equal(
     await ask(
       'small',
       Out,
-      { job: 'topics', prompt: 'kiln?', maxTokens: 50 },
+      { job: 'topics', prompt: 'wheel?', maxTokens: 50 },
       with3({ 'claude-haiku-5-5': () => says('not json') }),
     ),
     null,
@@ -79,9 +79,18 @@ test('the next provider answers when one refuses; an unfitting reply is no answe
     'the reply that did not fit was billed, so its spend is on its job',
   );
   tried.length = 0;
-  const again = await ask('small', Out, { job: 'topics', prompt: 'kiln?', maxTokens: 50 }, with3({}));
+  const again = await ask('small', Out, { job: 'topics', prompt: 'wheel?', maxTokens: 50 }, with3({}));
   assert.equal(again, null, 'the same ask is never paid for twice, answered or not');
   assert.deepEqual(tried, [], 'no provider was asked');
+  const studio = { 'claude-haiku-5-5': () => says('{"topic":"studio"}') };
+  await ask('small', Out, { job: 'topics', prompt: 'clay?', maxTokens: 50 }, with3(studio));
+  tried.length = 0;
+  const kept = await ask('small', Out, { job: 'topics', prompt: 'clay?', maxTokens: 50 }, with3(studio));
+  assert.deepEqual(
+    [kept?.object, kept?.usage.input, tried],
+    [{ topic: 'studio' }, 0, []],
+    'asked again: the paid answer, free',
+  );
   await assert.rejects(
     ask(
       'large',

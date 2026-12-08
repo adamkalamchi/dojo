@@ -1,5 +1,5 @@
 import { dojoHome } from '../config.ts';
-import { pay } from '../llm/budget.ts';
+import { inputOf, keep, kept, pay } from '../llm/budget.ts';
 import { EMBED_ID, EMBED_USD_PER_M, openaiEmbedder } from '../llm/openai-embed.ts';
 import type { Sql } from './db.ts';
 import { hasPgvector } from './embeddings.ts';
@@ -38,6 +38,14 @@ async function byMeaning(sql: Sql, qv: number[], o: SearchOpts, limit: number): 
   return rows.sort((a, b) => b.score - a.score).slice(0, limit);
 }
 
+/** A query's meaning, paid for once per wording. */
+async function queryVector(text: string, home = dojoHome(), input = inputOf([EMBED_ID, text])) {
+  const last = kept<number[]>(home, 'query-vectors', input);
+  if (last) return last;
+  pay(home, 'embeddings', (100 * EMBED_USD_PER_M) / 1e6, { kind: 'query', input }); // a query is under 100 tokens
+  return keep(home, 'query-vectors', input, (await openaiEmbedder().embed([text]))[0]);
+}
+
 /**
  * Keyword and meaning results fused by reciprocal rank: a hit both find ranks highest; either
  * alone still appears; a replaced decision gives way to the newest on its subject. Without vectors (local, tests) this is keyword search.
@@ -48,9 +56,7 @@ export async function hybridSearch(sql: Sql, o: SearchOpts): Promise<Hit[]> {
   const kw = o.query.trim() ? search(sql, { ...o, limit: 30 }) : Promise.resolve([] as Hit[]);
   const mn = (async () => {
     if (!(await hasPgvector(sql))) return null;
-    pay(dojoHome(), 'embeddings', (100 * EMBED_USD_PER_M) / 1e6, { kind: 'query' }); // a query is under 100 tokens
-    const [qv] = await openaiEmbedder().embed([o.meaning ?? o.query]);
-    return byMeaning(sql, qv, o, 30);
+    return byMeaning(sql, await queryVector(o.meaning ?? o.query), o, 30);
   })().catch(() => null); // no key, no budget room or the API is down: keyword results still answer
   const [keyword, meaning] = await Promise.all([kw, mn]);
   if (!meaning) return current(sql, keyword.slice(0, limit));

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readConfig } from '../config.ts';
 
@@ -58,6 +58,16 @@ export class BudgetError extends Error {}
 /** The fingerprint of what a paid call reads: the same input is never paid for twice, whatever asks again (rework). */
 export const inputOf = (prompt: unknown) =>
   createHash('sha256').update(JSON.stringify(prompt)).digest('hex').slice(0, 16);
+/** What a paid call returned, kept under DOJO_HOME/<kind>/<input>.json, so asking again is answered free (within `fresh` ms). */
+export function kept<T>(home: string, kind: string, input: string, fresh = Infinity): T | undefined {
+  const f = join(home, kind, `${input}.json`);
+  if (existsSync(f) && Date.now() - statSync(f).mtimeMs < fresh) return JSON.parse(readFileSync(f, 'utf8')) as T;
+}
+export function keep<T>(home: string, kind: string, input: string, value: T): T {
+  mkdirSync(join(home, kind), { recursive: true });
+  writeFileSync(join(home, kind, `${input}.json`), JSON.stringify(value));
+  return value;
+}
 /** Every input a job has paid for. */
 export const paidInputs = (home: string, job: string) =>
   new Set(spendLog(home).flatMap((e) => (e.job === job && e.input ? [e.input] : [])));

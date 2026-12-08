@@ -11,7 +11,7 @@ import type { LanguageModel } from 'ai';
 import type { z } from 'zod';
 import { dojoHome, owner } from '../config.ts';
 import { secret } from '../secrets.ts';
-import { BudgetError, inputOf, paidInputs, recordCall, type PRICES } from './budget.ts';
+import { BudgetError, inputOf, keep, kept, paidInputs, recordCall, type PRICES } from './budget.ts';
 
 /** Any model id from the four providers (its prefix names the provider); the priced ones are in PRICES. */
 export type Model = keyof typeof PRICES | (string & {});
@@ -138,14 +138,18 @@ function failed(id: Model, o: Ask, e: unknown, input?: string) {
  * provider refuses, the last refusal is thrown, so the caller stops and asks again later.
  */
 export async function ask<T>(tier: Tier, schema: z.ZodType<T>, o: Ask, use = connect): Promise<Answer<T> | null> {
-  const input = o.files?.length ? undefined : inputOf([o.system, o.prompt]); // a file's reader keeps each reading once
-  if (input && paidInputs(dojoHome(), o.job).has(input)) return null; // rework: this exact ask was paid for, answered or not
+  const home = dojoHome(),
+    input = o.files?.length ? undefined : inputOf([o.system, o.prompt]); // a file's reader keeps each reading once
+  const again = input && kept<Answer<T>>(home, 'answers', input);
+  if (again) return { ...again, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } }; // asked before: the paid answer, free
+  if (input && paidInputs(home, o.job).has(input)) return null; // paid for and unanswered: not paid again
   let last: unknown = new NoProvider(`models: no provider in "${tier}" has a key`);
   for (const id of inOrder(TIERS[tier])) {
     const model = use(id);
     if (!model) continue;
     try {
-      return { ...(await askModel(model, id, schema, o)), input };
+      const a = { ...(await askModel(model, id, schema, o)), input };
+      return input ? keep(home, 'answers', input, a) : a;
     } catch (e) {
       failed(id, o, e, input);
       if (!refused(e)) return null;
