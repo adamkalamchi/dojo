@@ -2,7 +2,8 @@
 // never goes back to the session. A key is relayed only when its 1Password item opts in: tag `relay`, its `hostname`
 // field naming the host(s) it may go to, and optional `header` and `prefix` fields for how the API reads it. Each key
 // goes only to its own hosts, over https, and never follows a redirect (custom headers would go with it, cross-origin). Each
-// call is paid on the "relay" budget at the item's `price` field (USD a call), $0.01 when it names none.
+// call is paid on the "relay" budget at the item's `price` field (USD a call), $0.01 when it names none. Several keys
+// may serve one host (two accounts of one API): a call then names its key by the item's title, and none is guessed.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { cut } from '../mcp/format.ts';
 import { dojoHome } from '../config.ts';
@@ -10,8 +11,8 @@ import { BudgetError, pay } from '../llm/budget.ts';
 import { opJson } from '../secrets.ts';
 
 type Field = { id?: string; label?: string; value?: string; purpose?: string };
-export type Item = { fields?: Field[] };
-type Key = { hosts: string[]; header: string; prefix: string; value: string; price: number };
+export type Item = { title?: string; fields?: Field[] };
+type Key = { name: string; hosts: string[]; header: string; prefix: string; value: string; price: number };
 type Call = { url: string; method?: string; headers?: Record<string, string>; body?: unknown; session_id?: string };
 type Content = CallToolResult['content'][number];
 
@@ -33,7 +34,7 @@ export function keyOf(i: Item): Key | undefined {
   if (!value || !hosts.length) return undefined;
   const header = field(i, 'header')?.toLowerCase() || 'authorization';
   const prefix = field(i, 'prefix') ?? (header === 'authorization' ? 'Bearer' : '');
-  return { hosts, header, prefix, value, price: Number(field(i, 'price') ?? 0.01) };
+  return { name: i.title ?? '', hosts, header, prefix, value, price: Number(field(i, 'price') ?? 0.01) };
 }
 
 let cache: { at: number; keys: Key[] } | undefined;
@@ -42,8 +43,7 @@ async function relayKeys(op: typeof opJson): Promise<Key[]> {
   const list = (await op(['item', 'list', '--tags', 'relay'])) as { id: string; vault: { id: string } }[];
   // a service account must name the vault even for an item id: the one the list found it in
   const items = await Promise.all(list.map((i) => op(['item', 'get', i.id, '--vault', i.vault.id]) as Promise<Item>));
-  cache = { at: Date.now(), keys: items.map(keyOf).filter((k) => !!k) };
-  return cache.keys;
+  return (cache = { at: Date.now(), keys: items.map(keyOf).filter((k) => !!k) }).keys;
 }
 
 /** Why a URL may not carry a key at all, or nothing when it may. */
@@ -97,14 +97,14 @@ async function answer(r: Response, uri: string, key: Key): Promise<Content[]> {
 }
 
 /** One HTTPS call with the owner's key for its host attached; one log line per call, never the path, query, body or key. */
-export async function relayCall(c: Call, op = opJson): Promise<Content[]> {
+export async function relayCall(c: Call & { key?: string }, op = opJson): Promise<Content[]> {
   const u = URL.parse(c.url);
   const refused = refusal(u);
   if (refused || !u) return [{ type: 'text', text: refused ?? '' }];
   const keys = await relayKeys(op);
-  const key = keys.find((k) => k.hosts.includes(u.hostname));
-  const hosts = keys.flatMap((k) => k.hosts).join(', ') || 'none';
-  if (!key) return [{ type: 'text', text: `No relayed key for ${u.hostname}. Relayed hosts: ${hosts}.` }];
+  const [key, more] = keys.filter((k) => k.hosts.includes(u.hostname) && (!c.key || k.name === c.key));
+  const all = keys.map((k) => `${k.name} (${k.hosts.join(', ')})`).join('; ') || 'none';
+  if (!key || more) return [{ type: 'text', text: `No key named for ${u.hostname}. Relayed keys: ${all}.` }];
   const headers = new Headers(c.headers);
   const raw = c.body === undefined || typeof c.body === 'string';
   if (!raw && !headers.has('content-type')) headers.set('content-type', 'application/json');

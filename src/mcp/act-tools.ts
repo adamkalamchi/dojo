@@ -123,6 +123,7 @@ function registerRelayTool(s: McpServer) {
     "One HTTPS request to an outside API with the owner's key for its host attached by the server; the key never comes back. Only hosts the owner has opted a key in for (a refusal lists them). Redirects are shown, not followed. Images come back as images, other files as a resource, text cut at 20,000 characters.",
     {
       url: z.url(),
+      key: z.string().optional().describe('which key, by name, when a host has several (a refusal lists them)'),
       method: z.enum(['GET', 'POST', 'PATCH', 'PUT', 'DELETE']).optional(),
       headers: z.record(z.string(), z.string()).optional().describe('extra headers'),
       body: z.unknown().optional().describe('JSON, or a string sent as is'),

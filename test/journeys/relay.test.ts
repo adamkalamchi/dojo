@@ -1,4 +1,5 @@
-// Journey: a session calls an outside API through the server; the server attaches the owner's key for that host only,
+// Journey: a session calls an outside API through the server; the server attaches the owner's key for that host only
+// (the one the call names when a host has several),
 // and the key never comes back, not in the answer (plain or encoded) and not by a redirect.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -9,6 +10,7 @@ import { spendLog } from '../../src/llm/budget.ts';
 import { keyOf, relayCall, type Item } from '../../src/act/relay.ts';
 
 const item = (name: string, fields: Record<string, string>): Item => ({
+  title: name,
   fields: [
     { id: 'credential', value: `sk-${name}` },
     ...Object.entries(fields).map(([label, value]) => ({ label, value })),
@@ -21,13 +23,11 @@ writeFileSync(
 );
 const first = item('first', { hostname: 'API.example.com, up.example.com' });
 const second = item('second', { hostname: 'api.example.org', header: 'X-Api-Key' });
+const third = item('third', { hostname: 'up.example.com' });
 const op = async (args: string[]) =>
   args[1] === 'list'
-    ? [
-        { id: 'first', vault: { id: 'v' } },
-        { id: 'second', vault: { id: 'v' } },
-      ]
-    : { first, second }[args[2]];
+    ? ['first', 'second', 'third'].map((id) => ({ id, vault: { id: 'v' } }))
+    : { first, second, third }[args[2]];
 
 async function withFetch(reply: (u: URL, init: RequestInit) => Response, run: () => Promise<void>) {
   const real = globalThis.fetch;
@@ -41,6 +41,7 @@ async function withFetch(reply: (u: URL, init: RequestInit) => Response, run: ()
 
 test('a key is read from its item: Bearer on authorization by default, no prefix on its own header, plain hosts', () => {
   assert.deepEqual(keyOf(first), {
+    name: 'first',
     hosts: ['api.example.com', 'up.example.com'],
     header: 'authorization',
     prefix: 'Bearer',
@@ -85,7 +86,7 @@ test('each key goes to its own host only; the answer never shows it; infrastruct
       const [other] = await relayCall({ url: 'https://api.example.net/' }, op);
       assert.match(
         (other as { text: string }).text,
-        /No relayed key for api\.example\.net\. Relayed hosts: api\.example\.com/,
+        /No key named for api\.example\.net\. Relayed keys: first \(api\.example\.com, up\.example\.com\)/,
       );
       for (const url of [
         'http://api.example.com/',
@@ -112,9 +113,14 @@ test('a redirect is shown, never followed; an image comes back as an image, also
     async () => {
       const [moved] = await relayCall({ url: 'https://api.example.com/moved' }, op);
       assert.equal((moved as { text: string }).text, 'HTTP 302: redirect to [key], not followed.');
-      const [, img] = await relayCall({ url: 'https://up.example.com/pic' }, op);
+      const [unnamed] = await relayCall({ url: 'https://up.example.com/pic' }, op);
+      assert.equal(
+        (unnamed as { text: string }).text,
+        'No key named for up.example.com. Relayed keys: first (api.example.com, up.example.com); second (api.example.org); third (up.example.com).',
+      );
+      const [, img] = await relayCall({ url: 'https://up.example.com/pic', key: 'first' }, op);
       assert.deepEqual(img, { type: 'image', data: 'AQID', mimeType: 'image/png' });
-      const [said, made] = await relayCall({ url: 'https://up.example.com/gen' }, op);
+      const [said, made] = await relayCall({ url: 'https://up.example.com/gen', key: 'third' }, op);
       assert.match((said as { text: string }).text, /"b64_json":"\[image 1\]"/);
       assert.deepEqual(made, { type: 'image', data: png, mimeType: 'image/png' });
     },
