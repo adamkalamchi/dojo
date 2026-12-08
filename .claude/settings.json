@@ -1,5 +1,15 @@
 {
   "permissions": {
-    "allow": ["mcp__dojo"]
+    "allow": [
+      "mcp__dojo",
+      "mcp__dojo__google",
+      "mcp__dojo__call_api",
+      "mcp__dojo__asana_task",
+      "mcp__dojo__asana_card",
+      "mcp__dojo__remember",
+      "mcp__dojo__note",
+      "mcp__dojo__card",
+      "mcp__dojo__app_record"
+    ]
   }
 }
