@@ -22,13 +22,14 @@ const wrap = (s: string) => s.replace(/.{76}/g, '$&\r\n');
 
 const part = (heads: string[], data: string) => [...heads, 'Content-Transfer-Encoding: base64', '', wrap(data)];
 // Gmail's composer writes each line as a <div> and a blank line as <div><br></div>, not <p>; drafts match it so
-// they read as written in Gmail, and its "remove formatting" leaves them unchanged.
+// they read as written in Gmail, and its "remove formatting" leaves them unchanged. A list follows its lead-in line
+// with no blank line, as the owner writes it.
 const lines = (_: string, p: string) => p.replace(/(.+?)(<br>\n?|$)/g, '<div>$1</div>') + '<div><br></div>';
 const html = (md: string) =>
   `<div dir="ltr">${marked
     .parse(md, { async: false, breaks: true })
     .replace(/<p>(.*?)<\/p>\n?/gs, lines)
-    .replace(/(<div><br><\/div>)+$/, '')}</div>`;
+    .replace(/<div><br><\/div>(?=\s*(<[ou]l>|$))/g, '')}</div>`;
 const text = (type: string, s: string) => part([`Content-Type: text/${type}; charset=UTF-8`], b64(s));
 /** One MIME container of the given parts, each already headed. */
 function multipart(kind: string, parts: string[][]) {
