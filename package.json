@@ -51,6 +51,6 @@
     "@types/node": "24.10.1",
     "@types/pg": "8.23.1",
     "prettier": "3.6.2",
-    "typescript": "6.0.3"
+    "typescript": "7.0.2"
   }
 }
