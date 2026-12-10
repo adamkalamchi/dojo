@@ -11,9 +11,9 @@ const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
 /** A header value: ASCII as is, otherwise RFC 2047 words of 11 code points (at most 44 bytes), one per folded line. */
 const header = (s: string) =>
   /^[\x20-\x7e]*$/.test(s) ? s : s.replace(/[^]{1,11}/gu, (w) => `=?UTF-8?B?${b64(w)}?=\r\n `).trimEnd();
-/** A filename parameter: plain when safe ASCII, otherwise RFC 2231 percent-encoded. */
-const fileParam = (key: string, n: string) =>
-  /^[\x20-\x7e]*$/.test(n) && !/["\\]/.test(n) ? `${key}="${n}"` : `${key}*=UTF-8''${encodeURIComponent(n)}`;
+/** An attachment's disposition: the filename plain when safe ASCII, otherwise RFC 2231 percent-encoded. */
+const disposition = (n: string) =>
+  `Content-Disposition: attachment; ${/^[\x20-\x7e]*$/.test(n) && !/["\\]/.test(n) ? `filename="${n}"` : `filename*=UTF-8''${encodeURIComponent(n)}`}`;
 const oneLine = (field: string, v: string) => {
   if (/[\r\n]/.test(v)) throw new Error(`${field} must be one line`);
   return v;
@@ -21,6 +21,14 @@ const oneLine = (field: string, v: string) => {
 const wrap = (s: string) => s.replace(/.{76}/g, '$&\r\n');
 
 const part = (heads: string[], data: string) => [...heads, 'Content-Transfer-Encoding: base64', '', wrap(data)];
+// Gmail's composer writes each line as a <div> and a blank line as <div><br></div>, not <p>; drafts match it so
+// they read as written in Gmail, and its "remove formatting" leaves them unchanged.
+const lines = (_: string, p: string) => p.replace(/(.+?)(<br>\n?|$)/g, '<div>$1</div>') + '<div><br></div>';
+const html = (md: string) =>
+  `<div dir="ltr">${marked
+    .parse(md, { async: false, breaks: true })
+    .replace(/<p>(.*?)<\/p>\n?/gs, lines)
+    .replace(/(<div><br><\/div>)+$/, '')}</div>`;
 const text = (type: string, s: string) => part([`Content-Type: text/${type}; charset=UTF-8`], b64(s));
 /** One MIME container of the given parts, each already headed. */
 function multipart(kind: string, parts: string[][]) {
@@ -42,18 +50,9 @@ export function mime(d: Draft): string {
     `Subject: ${header(d.subject)}`,
     'MIME-Version: 1.0',
   ];
-  const body = multipart('alternative', [
-    text('plain', d.body),
-    text('html', marked.parse(d.body, { async: false, breaks: true })),
-  ]);
+  const body = multipart('alternative', [text('plain', d.body), text('html', html(d.body))]);
   const files = (d.attachments ?? []).map((a) =>
-    part(
-      [
-        `Content-Type: ${a.type ?? 'application/octet-stream'}; ${fileParam('name', a.name)}`,
-        `Content-Disposition: attachment; ${fileParam('filename', a.name)}`,
-      ],
-      a.data,
-    ),
+    part([`Content-Type: ${a.type ?? 'application/octet-stream'}`, disposition(a.name)], a.data),
   );
   return [...head, ...(files.length ? multipart('mixed', [body, ...files]) : body)].join('\r\n');
 }

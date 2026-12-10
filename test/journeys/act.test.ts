@@ -201,8 +201,8 @@ test('drafts: Gmail-ready text and formatting with attachments; the code has no 
   assert.equal(parts[2], 'Hi,\n\n- Yes\n- **No**', 'the text part is the body as written');
   assert.match(
     parts[3],
-    /<p>Hi,<\/p>\s*<ul>\s*<li>Yes<\/li>\s*<li><strong>No<\/strong><\/li>/,
-    'Gmail gets real bullets',
+    /^<div dir="ltr"><div>Hi,<\/div><div><br><\/div><ul>\s*<li>Yes<\/li>\s*<li><strong>No<\/strong><\/li>/,
+    "Gmail's own markup: a div per line, a <br> div between paragraphs, real bullets",
   );
   assert.doesNotMatch(
     readFileSync(new URL('../../src/act/gmail.ts', import.meta.url), 'utf8'),
