@@ -186,7 +186,7 @@ test('follow-up: the latest meeting in full (a note without its invite found by 
   await sql.close();
 });
 
-test('drafts: Gmail-ready text with attachments; the code has no send path', () => {
+test('drafts: Gmail-ready text and formatting with attachments; the code has no send path', () => {
   const m = mime({
     to: 'a@x.example',
     subject: 'Résumé',
@@ -195,9 +195,14 @@ test('drafts: Gmail-ready text with attachments; the code has no send path', () 
   });
   assert.match(m, /^To: a@x.example\r\nSubject: =\?UTF-8\?B\?/);
   assert.match(m, /multipart\/mixed[\s\S]*filename="cv.pdf"[\s\S]*JVBERi0=/);
-  assert.equal(
-    Buffer.from(mime({ to: 'a', subject: 's', body: 'Hi,\n\nYes.' }).split('\r\n\r\n')[1], 'base64').toString(),
-    'Hi,\n\nYes.',
+  const parts = mime({ to: 'a', subject: 's', body: 'Hi,\n\n- Yes\n- **No**' })
+    .split(/\r\n\r\n/)
+    .map((p) => Buffer.from(p.split('\r\n--')[0].replace(/\r\n/g, ''), 'base64').toString());
+  assert.equal(parts[2], 'Hi,\n\n- Yes\n- **No**', 'the text part is the body as written');
+  assert.match(
+    parts[3],
+    /<p>Hi,<\/p>\s*<ul>\s*<li>Yes<\/li>\s*<li><strong>No<\/strong><\/li>/,
+    'Gmail gets real bullets',
   );
   assert.doesNotMatch(
     readFileSync(new URL('../../src/act/gmail.ts', import.meta.url), 'utf8'),

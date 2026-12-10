@@ -1,26 +1,16 @@
 // Gmail drafts in one of the owner's accounts. Drafts only: the one endpoint used is drafts.create, and
 // there is no send path here. The owner reads, edits and sends every message themselves.
 import { randomBytes } from 'node:crypto';
+import { marked } from 'marked';
 import { gget } from '../sources/api/google.ts';
 
 export type Attachment = { name: string; type?: string; data: string /* base64 */ };
 export type Draft = { to: string; cc?: string; subject: string; body: string; attachments?: Attachment[] };
 
 const b64 = (s: string) => Buffer.from(s, 'utf8').toString('base64');
-/** A header value: ASCII as is, otherwise RFC 2047 words of at most 45 bytes, folded so no line passes 998. */
-function header(s: string): string {
-  if (/^[\x20-\x7e]*$/.test(s)) return s;
-  const words: string[] = [];
-  let cur = '';
-  for (const ch of s) {
-    if (Buffer.byteLength(cur + ch) > 45) {
-      words.push(cur);
-      cur = '';
-    }
-    cur += ch;
-  }
-  return [...words, cur].map((w) => `=?UTF-8?B?${b64(w)}?=`).join('\r\n ');
-}
+/** A header value: ASCII as is, otherwise RFC 2047 words of 11 code points (at most 44 bytes), one per folded line. */
+const header = (s: string) =>
+  /^[\x20-\x7e]*$/.test(s) ? s : s.replace(/[^]{1,11}/gu, (w) => `=?UTF-8?B?${b64(w)}?=\r\n `).trimEnd();
 /** A filename parameter: plain when safe ASCII, otherwise RFC 2231 percent-encoded. */
 const fileParam = (key: string, n: string) =>
   /^[\x20-\x7e]*$/.test(n) && !/["\\]/.test(n) ? `${key}="${n}"` : `${key}*=UTF-8''${encodeURIComponent(n)}`;
@@ -30,7 +20,21 @@ const oneLine = (field: string, v: string) => {
 };
 const wrap = (s: string) => s.replace(/.{76}/g, '$&\r\n');
 
-/** The message as RFC 822 text: plain body, attachments as MIME parts. */
+const part = (heads: string[], data: string) => [...heads, 'Content-Transfer-Encoding: base64', '', wrap(data)];
+const text = (type: string, s: string) => part([`Content-Type: text/${type}; charset=UTF-8`], b64(s));
+/** One MIME container of the given parts, each already headed. */
+function multipart(kind: string, parts: string[][]) {
+  const b = `dojo_${randomBytes(12).toString('hex')}`;
+  return [
+    `Content-Type: multipart/${kind}; boundary="${b}"`,
+    '',
+    ...parts.flatMap((p) => [`--${b}`, ...p]),
+    `--${b}--`,
+  ];
+}
+
+/** The message as RFC 822 text. The body is Markdown, sent as text and as HTML so bullets, bold and links arrive
+ * in Gmail's own formatting; attachments are MIME parts. */
 export function mime(d: Draft): string {
   const head = [
     `To: ${oneLine('to', d.to)}`,
@@ -38,25 +42,20 @@ export function mime(d: Draft): string {
     `Subject: ${header(d.subject)}`,
     'MIME-Version: 1.0',
   ];
-  const body = ['Content-Type: text/plain; charset=UTF-8', 'Content-Transfer-Encoding: base64', '', wrap(b64(d.body))];
-  if (!d.attachments?.length) return [...head, ...body].join('\r\n');
-  const bound = `dojo_${randomBytes(12).toString('hex')}`;
-  return [
-    ...head,
-    `Content-Type: multipart/mixed; boundary="${bound}"`,
-    '',
-    `--${bound}`,
-    ...body,
-    ...d.attachments.flatMap((a) => [
-      `--${bound}`,
-      `Content-Type: ${a.type ?? 'application/octet-stream'}; ${fileParam('name', a.name)}`,
-      'Content-Transfer-Encoding: base64',
-      `Content-Disposition: attachment; ${fileParam('filename', a.name)}`,
-      '',
-      wrap(a.data),
-    ]),
-    `--${bound}--`,
-  ].join('\r\n');
+  const body = multipart('alternative', [
+    text('plain', d.body),
+    text('html', marked.parse(d.body, { async: false, breaks: true })),
+  ]);
+  const files = (d.attachments ?? []).map((a) =>
+    part(
+      [
+        `Content-Type: ${a.type ?? 'application/octet-stream'}; ${fileParam('name', a.name)}`,
+        `Content-Disposition: attachment; ${fileParam('filename', a.name)}`,
+      ],
+      a.data,
+    ),
+  );
+  return [...head, ...(files.length ? multipart('mixed', [body, ...files]) : body)].join('\r\n');
 }
 
 /** Creates the draft and returns its id. Never sends. */

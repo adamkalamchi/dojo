@@ -53,7 +53,7 @@ function registerEmailTool(s: McpServer) {
   const tool = tools(s);
   tool(
     'draft_email',
-    "Create a Gmail draft in one of the owner's accounts for them to review and send. Never sends. Body is plain text with one blank line between paragraphs.",
+    'Create a Gmail draft in one of the owner\'s accounts for them to review and send. Never sends. Body is Markdown ("- " bullets, **bold**, links), one blank line between paragraphs; the draft carries Gmail\'s own formatting.',
     {
       account: z.string().email(),
       to: z.string().min(3),
