@@ -42,7 +42,7 @@
     "marked": "18.2.1",
     "pdf-lib": "1.17.1",
     "pg": "8.23.1",
-    "read-excel-file": "9.3.14",
+    "read-excel-file": "9.3.24",
     "unpdf": "2.1.0",
     "zod": "4.6.7"
   },
