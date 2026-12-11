@@ -100,13 +100,14 @@ const NAMED = `select id, phraseto_tsquery('english', w) q, w from (select n.id,
       unnest(array[w[1], left(w[1], 3) || ':*']) f where not p.me and p.sessions >= 2 and lower(x) ~ '^[a-z]{2,}( [a-z]{2,}){1,3}$' and (length(w[1]) > 3 or f = w[1])) n
     group by k, words having count(distinct id) = 1 and numnode(to_tsquery('english', k)) = 2 * words - 1`; // a stop word ("Will") would leave a bare surname
 
-/** Link records to the nodes they name (above): rebuilt whole, the newest `cap` records per node. */
+/** Link records to the nodes they name (above): rebuilt whole, the newest `cap` records per node. The slow search runs
+ * before the swap, because truncate locks the table every graph read goes through until the statement commits. */
 export async function refreshMentions(sql: Sql, cap = 500) {
-  await sql.exec(`truncate mentions;
-    insert into mentions select n.id, m.session_id from (${NAMED}) n cross join lateral (select t.session_id from turns t join sessions s on s.id = t.session_id
+  await sql.exec(`create temp table found on commit drop as select n.id, m.session_id from (${NAMED}) n cross join lateral (select t.session_id from turns t join sessions s on s.id = t.session_id
       where s.provider <> 'newsletter' and t.tsv @@ n.q and (n.w is null or strpos(t.text, n.w) > 0) group by 1 order by max(s.last_at) desc nulls last limit ${cap}) m
     union all select n.id, substr(m.subject, 7) from memories m, jsonb_array_elements(case when m.text like '{%' then m.text::jsonb -> 'corrections' end) c
       join (select min(id) id, lower(name) k from nodes where type in ('person', 'company') and id <> 'me' group by 2 having count(*) = 1) n on n.k = lower(c ->> 'name')
-      where m.subject like 'clean:%' on conflict do nothing`);
+      where m.subject like 'clean:%';
+    truncate mentions; insert into mentions select distinct * from found`);
   return (await sql.query<{ n: number }>('select count(*)::int n from mentions')).rows[0].n;
 }

@@ -11,7 +11,6 @@ import { secret } from '../secrets.ts';
 import { commit } from '../topics/apply.ts';
 import { writeIds } from './store.ts';
 import { rebuildEntities } from './entities.ts';
-import { refreshMentions } from './graph.ts';
 
 const URL_RE = /https?:\/\/([a-z0-9.-]+\.[a-z]{2,})(\/[^\s)<>\]"'|]*)?/gi;
 /** The site a host belongs to: app.acme.co.uk is acme.co.uk. */
@@ -166,10 +165,6 @@ export async function checkLinks(sql: Sql, archive: string, home: string, limit 
     await commit(sql, archive, ...events); // every check is kept, a company or not, so none is paid for twice
     found += events.filter((e) => e.type === 'link.check' && e.company).length;
   }
-  if (found) {
-    // its past threads by name, now, not at night
-    await rebuildEntities(sql);
-    await refreshMentions(sql);
-  }
+  if (found) await rebuildEntities(sql); // a company now; the threads that name it link at night (refreshMentions reads every name)
   return found;
 }
