@@ -122,6 +122,26 @@ test('a type the owner defines in chat gets nodes, links, mentions and a memory 
   await sql.close();
 });
 
+test('the voice is learned from what the owner sends: mail they sent and their side of texts', async () => {
+  const { sql } = await setup();
+  await sql.exec("delete from people where me; insert into people (id, name, me) values ('own', 'Rowan Vale', true)");
+  await sql.query("insert into person_ids values ('own', 'email', 'rowan@vale.example')");
+  await sql.query(`insert into sessions (id, provider, last_at) values ('sent', 'email', now()), ('got', 'email', now()),
+    ('txt', 'imessage', now()), ('heard', 'imessage', now())`);
+  await sql.query(`insert into session_ids values ('sent', 'email', 'rowan@vale.example', 'sender', null),
+    ('got', 'email', 'rowan@vale.example', 'to', null)`);
+  await sql.query(`insert into turns (id, session_id, provider, role, at, text, text_hash) values
+    ('t1', 'txt', 'imessage', 'doc', now(), 'Me: running late, see you at six', 'a'), ('t2', 'heard', 'imessage', 'doc', now(), 'Them: hi', 'b')`);
+  const wrote = (
+    await sql.query<{ dst: string }>("select dst from edges where src = 'me' and rel = 'wrote' order by 1")
+  ).rows;
+  assert.deepEqual(
+    wrote.map((r) => r.dst).filter((d) => ['sent', 'got', 'txt', 'heard'].includes(d)),
+    ['sent', 'txt'],
+  );
+  await sql.close();
+});
+
 test("an imported system's relations land on today's people through a shared email", async () => {
   const { sql, c } = await setup();
   await sql.query(`insert into people (id, name) values ('p1', 'Juniper Vale'), ('p2', 'Rowan Vale')`);
