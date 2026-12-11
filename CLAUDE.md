@@ -16,6 +16,9 @@ Decisions (filing, notes, goals, preferences) are archive events, so a rebuild k
 
 ## Before you change anything
 
+- The goal of the whole platform is compounding intelligence. A change ships only if it makes what dojo knows compound
+  (more of it linked and reused by what comes next) without adding noise, cost or rework; otherwise it is not made.
+  Every change moves in that one direction.
 - Read the board for the topic (`board` tool) and keep it current with `card`: doing when you start, done
   only once deployed and verified.
 - Search memory (`search`, `resume_topic`) for what was already decided. Don't redo verified work.
