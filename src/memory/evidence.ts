@@ -69,12 +69,12 @@ export async function material(sql: Sql, s: Subject, since: string | null): Prom
     Omit<Material, 'text'> & { card: string | null; turns: { role: string; text: string }[] | null }
   >(
     `with ids as (${evidenceSql(await facetOf(sql, s))})
-     select s.id session, s.last_at at, s.provider, s.title,
+     select s.id session, s.last_at at, s.provider, s.title || coalesce(' (replaced on ' || r.by_at::date || ': ' || r.by_text || ')', '') title,
        (select goal from thread_goals g where g.session_id = s.id order by g.at desc limit 1) goal,
        (select c.text from memories c where c.subject = 'record:' || s.id and c.at >= s.last_at) card, -- a card older than the record misses what came after
        (select json_agg(json_build_object('role', t.role, 'text', left(t.text, 2000)) order by t.at nulls last, t.id)
           from turns t where t.session_id = s.id and t.role in ('user', 'assistant', 'doc')) turns
-     from sessions s join (select distinct id from ids) i on i.id = s.id
+     from sessions s join (select distinct id from ids) i on i.id = s.id left join fact_replaced r on s.id = 'decision:' || r.id -- a decision a newer one replaced says so (topics/replaced.ts)
      where s.last_at is not null and s.last_at <= now() - make_interval(mins => $3)
        and exists (select 1 from turns t where t.session_id = s.id and t.role in ('user', 'assistant', 'doc') and btrim(t.text) <> '')
        and ($2::timestamptz is null or (s.last_at > $2 and not exists (

@@ -11,6 +11,7 @@ export const PEOPLE = [
   'Renée Lark',
   'Ollie Example',
   'Oliver Example',
+  'Oli Example', // Oliver Example by a short first name
   'Rowan Ashby',
   'Ada Quill',
   'Aida Quil', // Ada Quill as a transcript mishears her
