@@ -1,9 +1,10 @@
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import type { Sql } from '../index/db.ts';
 import { secretList } from '../secrets.ts';
 import { rebuildEntities } from './entities.ts';
@@ -23,24 +24,20 @@ function python(): string {
   return p;
 }
 
-/** Score every candidate pair with Splink (er/score.py). */
-function score(records: ErRecord[]): Pair[] {
+/** Score every candidate pair with Splink (er/score.py), awaited: the server keeps answering while it runs. */
+async function score(records: ErRecord[]): Promise<Pair[]> {
   const dir = mkdtempSync(join(tmpdir(), 'dojo-er-'));
   try {
-    writeFileSync(join(dir, 'records.jsonl'), records.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    execFileSync(python(), [SCORER, join(dir, 'records.jsonl'), join(dir, 'out')], {
-      stdio: ['ignore', 'ignore', 'inherit'],
-      timeout: 30 * 60 * 1000,
-    });
+    const input = join(dir, 'records.jsonl');
+    writeFileSync(input, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    await promisify(execFile)(python(), [SCORER, input, join(dir, 'out')], { timeout: 30 * 60 * 1000 }); // a failure carries its stderr
     return readFileSync(join(dir, 'out', 'pairs.csv'), 'utf8')
       .trim()
       .split('\n')
       .slice(1)
       .filter(Boolean)
-      .map((l) => {
-        const [a, b, p] = l.split(',');
-        return { a, b, p: Number(p) };
-      });
+      .map((l) => l.split(','))
+      .map(([a, b, p]) => ({ a, b, p: Number(p) }));
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -139,7 +136,7 @@ export async function rebuildPeople(sql: Sql, owner = ownerIdentifiers()): Promi
   for (const r of records) for (const v of [...r.emails, ...r.phones]) if (!holder.has(v)) holder.set(v, r.unique_id);
   const clusters = cluster(
     records.map((r) => r.unique_id),
-    records.length > 1 ? score(records) : [],
+    records.length > 1 ? await score(records) : [],
     await labels(sql, holder),
   );
   const n = await writePeople(sql, records, clusters, owner);
