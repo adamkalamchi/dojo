@@ -1,10 +1,10 @@
 {
-  "core_lines": 11994,
+  "core_lines": 11989,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
-    "2026-12-11: core 11984 -> 11994 (+10) for records reaching the people and companies they name (a full or shortened name, a company name settled by who is on the record), approved by the owner.",
+    "2026-12-11: core 11984 -> 11989 (+5; +10 approved, 5 won back by dropping the context gate) for records reaching the people and companies they name (a person by a full or shortened name, a company by its name as written), approved by the owner.",
     "2026-12-07: core 11978 -> 11991 (+13) for paid answers kept: a question asked again is answered from the paid answer for free, and a search query's meaning is paid for once per wording, approved by the owner.",
     "2026-12-07: core 11961 -> 11978 (+17) for every variable cost on a budget: Exa page reads, search query embeddings and relayed API calls paid and recorded when made, approved by the owner.",
     "2026-12-07: core 11946 -> 11961 (+15) for web searches on the spend leash: each Brave search recorded on the web budget when it is made, and the same query within a week answered from the last paid one, approved by the owner.",

@@ -1,8 +1,7 @@
 // Journey: a record reaches the people and companies it names, not only those it was addressed to. A meeting with a
 // recruiter that discusses a company no one from it attended lands on that company; a decision saved in a chat lands on
-// the person it names, by a short first name too; a company name that could mean other things links only where someone
-// on the record has been on a record with that company; one-word names never link; and a decision a newer one replaced
-// says so in the summary input.
+// the person it names, by a short first name too; a company's name links only as written (the word, lowercase, does not);
+// one-word person names never link; and a decision a newer one replaced says so in the summary input.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { refreshMentions } from '../../src/graph/graph.ts';
@@ -56,7 +55,7 @@ test('records link to the people and companies they name; a replaced decision sa
   await sql.query(
     `insert into turns (id, session_id, provider, role, at, text, text_hash) values
     ('call-1', 'call', 'granola', 'doc', $1, 'Contoso: most senior level, hybrid three days a week, cash about $400K plus equity. Globex came up.', 'a'),
-    ('old-1', 'old', 'imessage', 'doc', $1, 'Contoso here, I will take the rug.', 'b')`,
+    ('old-1', 'old', 'imessage', 'doc', $1, 'the contoso pattern rug is sold', 'b')`,
     [HOUR_AGO],
   );
   await refreshMentions(sql);
@@ -78,9 +77,15 @@ test('records link to the people and companies they name; a replaced decision sa
   assert.deepEqual(
     await mentioned('company:co:contoso.example'),
     ['call', ...decisions.map((d) => d.id)].sort(),
-    'named by people who were on a record with it: the meeting and his decisions, not the rug text',
+    'the meeting and the decisions that name it, not the rug text that uses the word',
   );
-  assert.deepEqual(await mentioned('company:co:globex.example'), [], 'no one on these records was ever on one with it');
+  const ping = (await sql.query<{ id: string }>("select session_id id from turns where text like '%ping Globex%'"))
+    .rows[0].id;
+  assert.deepEqual(
+    await mentioned('company:co:globex.example'),
+    ['call', ping].sort(),
+    'only named in passing, still linked',
+  );
   assert.deepEqual(await mentioned('person:one'), [], 'a one-word name links nothing');
 
   const company = await material(sql, subject('company:co:contoso.example', 'company', 'Contoso'), null);

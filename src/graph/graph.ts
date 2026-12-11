@@ -85,17 +85,15 @@ create or replace view timeline as
   union all select node, at, 'said', 'owner', text, null from statements;`;
 
 // Records name more than they are addressed to: a meeting discusses a company no one from it attended, a saved decision
-// names the person it is about. A name links a record to a node when it can mean only that node: an owner-defined node, a
-// company whose name is its own (links.ts), or a person by a full name nobody else in the graph shares, the first name
-// possibly shortened to its first three letters (Oli for Oliver). A company name that could mean other things (a common word, a place) links only
-// where someone on the record has already been on a record with that company: context, not spelling, settles it.
-// One-word person names never link by name. Bulk mail names too much to learn from.
+// names the person it is about. Linking is plain: a record links to every node it names, and the summaries, which read
+// the record whole, judge what the mention means. Two guards keep a name from meaning something else: a company or an
+// owner-defined node must appear capitalized as its name is written ("Cognition", not the word "cognition"), and a person
+// is named by a full name nobody else in the graph shares, the first name possibly shortened to its first three letters
+// (Oli for Oliver). One-word person names never link by name. Bulk mail names too much to learn from.
 const LEGAL = `'\\s*\\(.*\\)|(,?\\s+(inc|corp|corporation|technologies|group|holdings|ltd|llc|co)\\.?)+$'`;
-const NAMED = `select n.id, phraseto_tsquery('english', regexp_replace(n.name, ${LEGAL}, '', 'gi')) q, true vouched
-    from nodes n join node_facts f on f.id = n.id and f.type <> 'card' where length(n.name) >= 4
-  union all select 'company:' || c.id, phraseto_tsquery('english', regexp_replace(c.name, ${LEGAL}, '', 'gi')), bool_or(coalesce(l.distinct_name, false))
-    from companies c left join company_domains d on d.company_id = c.id left join link_checks l on l.key = d.domain where length(c.name) >= 4 group by c.id, c.name
-  union all select min(id), to_tsquery('english', k), true from (select 'person:' || p.id id, cardinality(w) words,
+const NAMED = `select id, phraseto_tsquery('english', w) q, w from (select n.id, regexp_replace(n.name, ${LEGAL}, '', 'gi') w from nodes n
+    where n.type = 'company' or n.id in (select id from node_facts where type <> 'card')) x where length(w) >= 4
+  union all select min(id), to_tsquery('english', k), null from (select 'person:' || p.id id, cardinality(w) words,
       f || ' <-> ' || array_to_string(w[2:], ' <-> ') k from people p, unnest(p.name || p.aka) x, regexp_split_to_array(lower(x), ' ') w,
       unnest(array[w[1], left(w[1], 3) || ':*']) f where not p.me and p.sessions >= 2 and lower(x) ~ '^[a-z]{2,}( [a-z]{2,}){1,3}$' and (length(w[1]) > 3 or f = w[1])) n
     group by k, words having count(distinct id) = 1 and numnode(to_tsquery('english', k)) = 2 * words - 1`; // a stop word ("Will") would leave a bare surname
@@ -103,11 +101,8 @@ const NAMED = `select n.id, phraseto_tsquery('english', regexp_replace(n.name, $
 /** Link records to the nodes they name (above): rebuilt whole, the newest `cap` records per node. */
 export async function refreshMentions(sql: Sql, cap = 500) {
   await sql.exec(`truncate mentions;
-    with found as (select n.id, n.vouched, m.session_id from (${NAMED}) n cross join lateral (select t.session_id from turns t
-        join sessions s on s.id = t.session_id where s.provider <> 'newsletter' and t.tsv @@ n.q group by 1 order by max(s.last_at) desc nulls last limit ${cap}) m),
-      who as (select id node, session_id from found where vouched and id like 'person:%'
-        union select src, dst from edges where rel = 'in' and src like 'person:%' and src not in (select 'person:' || id from people where me))
-    insert into mentions select id, session_id from found f where vouched or exists (select 1 from who a join who b on b.node = a.node
-      join edges c on c.dst = b.session_id and c.src = f.id and c.rel = 'in' where a.session_id = f.session_id) on conflict do nothing`);
+    insert into mentions select n.id, m.session_id from (${NAMED}) n cross join lateral (select t.session_id from turns t join sessions s on s.id = t.session_id
+      where s.provider <> 'newsletter' and t.tsv @@ n.q and (n.w is null or strpos(t.text, n.w) > 0) group by 1 order by max(s.last_at) desc nulls last limit ${cap}) m
+    on conflict do nothing`);
   return (await sql.query<{ n: number }>('select count(*)::int n from mentions')).rows[0].n;
 }
