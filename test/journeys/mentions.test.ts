@@ -1,7 +1,7 @@
 // Journey: a record reaches the people and companies it names, not only those it was addressed to. A meeting with a
 // recruiter that discusses a company no one from it attended lands on that company; a decision saved in a chat lands on
 // the person it names, by a short first name too; a company's name links only as written (the word, lowercase, does not);
-// one-word person names never link; and a decision a newer one replaced says so in the summary input.
+// one-word person names never link; a misheard name links as its cleaning corrected it; and a decision a newer one replaced says so in the summary input.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { refreshMentions } from '../../src/graph/graph.ts';
@@ -11,6 +11,11 @@ import { material } from '../../src/memory/evidence.ts';
 import type { Subject } from '../../src/memory/facets.ts';
 import { newFact, recordEvents } from '../../src/topics/events.ts';
 import { makeHome } from '../fixtures.ts';
+
+const sqlMentioned = async (sql: Awaited<ReturnType<typeof openSql>>, node: string) =>
+  (await sql.query<{ d: string }>('select session_id d from mentions where node = $1 order by 1', [node])).rows.map(
+    (r) => r.d,
+  );
 
 const HOUR_AGO = new Date(Date.now() - 3_600_000).toISOString();
 const decision = (text: string, at: string) => ({ ...newFact('career', text), at });
@@ -39,13 +44,13 @@ test('records link to the people and companies they name; a replaced decision sa
   await sql.query(`insert into person_ids values ('me', 'email', 'rowan@vale.example'), ('oli', 'email', 'oli@kwill.example'),
     ('one', 'email', 'one@mail.example')`);
   await sql.query(`insert into companies values ('co:contoso.example', 'Contoso', 'contoso.example', 2, 1, now()),
-    ('co:globex.example', 'Globex', 'globex.example', 2, 1, now())`);
+    ('co:globex.example', 'Globex', 'globex.example', 2, 1, now()), ('co:kwill.example', 'Kwill Group', 'kwill.example', 2, 1, now())`);
   await sql.query(
     "insert into company_domains values ('contoso.example', 'co:contoso.example'), ('globex.example', 'co:globex.example')",
   );
   await sql.query(
     `insert into sessions (id, provider, title, last_at) values ('mail', 'gmail', 'Contoso role', $1),
-    ('call', 'granola', 'Oliver Example', $1), ('old', 'imessage', 'rug', $1)`,
+    ('call', 'granola', 'Oliver Example', $1), ('old', 'imessage', 'rug', $1), ('zoom', 'granola', 'catch-up', $1)`,
     [HOUR_AGO],
   );
   await sql.query(`insert into session_ids values ('mail', 'email', 'oli@kwill.example', 'from', null),
@@ -55,14 +60,15 @@ test('records link to the people and companies they name; a replaced decision sa
   await sql.query(
     `insert into turns (id, session_id, provider, role, at, text, text_hash) values
     ('call-1', 'call', 'granola', 'doc', $1, 'Contoso: most senior level, hybrid three days a week, cash about $400K plus equity. Globex came up.', 'a'),
-    ('old-1', 'old', 'imessage', 'doc', $1, 'the contoso pattern rug is sold', 'b')`,
+    ('old-1', 'old', 'imessage', 'doc', $1, 'the contoso pattern rug is sold', 'b'),
+    ('zoom-1', 'zoom', 'granola', 'doc', $1, 'Them: maybe I should just go work at Kwil.', 'c')`,
     [HOUR_AGO],
   );
+  const misheard = { corrections: [{ heard: 'Kwil', name: 'Kwill Group' }], facts: [] }; // as the cleaning wrote it
+  await sql.query("insert into memories values ('clean:zoom', $1, now())", [JSON.stringify(misheard)]);
   await refreshMentions(sql);
-  const mentioned = async (node: string) =>
-    (await sql.query<{ d: string }>('select session_id d from mentions where node = $1 order by 1', [node])).rows.map(
-      (r) => r.d,
-    );
+  assert.deepEqual(await sqlMentioned(sql, 'company:co:kwill.example'), ['zoom'], 'a misheard name links as corrected');
+  const mentioned = (node: string) => sqlMentioned(sql, node);
   const decisions = (
     await sql.query<{ id: string }>(
       "select session_id id from turns where provider = 'decision' and text like '%Oli Example%' order by 1",
