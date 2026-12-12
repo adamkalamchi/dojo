@@ -83,7 +83,7 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
     machine = MACHINE.test(prompt);
   for (const a of apps) await a.prompt?.(c, session, prompt);
   const { topic, note } = await routeTopic(c, session, prompt, machine);
-  const [style, thread] = [await styleContext(c.sql, prompt), await threadPrompt(c, session, prompt)];
+  const [style, thread] = await Promise.all([styleContext(c.sql, prompt), threadPrompt(c, session, prompt)]);
   const goal = machine ? null : ((await currentGoal(c.sql, session))?.goal ?? null);
   const found = machine ? '' : await enrich(c.sql, session, prompt, topic, goal);
   const tags = await tagContext(c, session);
