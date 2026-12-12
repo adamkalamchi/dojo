@@ -1,5 +1,7 @@
+import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { setPriority } from 'node:os';
 import { join } from 'node:path';
 import { backupConfig } from './archive/configs.ts';
 import { dropUploaded, offsiteLag, pullSegments, pushSegments } from './archive/offsite.ts';
@@ -50,12 +52,8 @@ const DREAM_HOUR = 3; // the owner's night, in their time zone (the `timezone` s
 const DIGEST_HOUR = 8; // and their morning
 const ranOn = new Map<string, string>(); // job -> the period (UTC day or hour) it last ran in
 
-let searchPrepared = false;
-
 /** At startup, in the background: word counts if this index has none yet, then search loaded into memory. */
 function prepareSearch(sql: Sql, log: Log) {
-  if (searchPrepared) return;
-  searchPrepared = true;
   void (async () => {
     if (!(await sql.query("select 1 from derive_state where k = 'lexicon_docs'")).rows.length)
       log(`${stamp()} lexicon: ${await refreshLexicon(sql)} common words`);
@@ -88,12 +86,10 @@ function daily(job: string, hour: number): boolean {
 }
 
 /** A message that would repeat every tick (a budget reached) is logged once per run. */
-const quietOnce = (log: Log, m: string) => {
-  if (!reported.has(m)) {
-    reported.add(m);
-    log(m);
-  }
-};
+function quietOnce(log: Log, m: string) {
+  if (!reported.has(m)) log(m);
+  reported.add(m);
+}
 
 /** Capture every live store (Apple's with Full Disk Access, the APIs on the server); returns how many records were added. */
 async function capture(p: P, apple: boolean, log: Log): Promise<number> {
@@ -156,7 +152,6 @@ async function serverJobs(sql: Sql, p: P, turns: number, log: Log) {
     for (const a of apps)
       await a.server?.({ sql, home: p.home }, log).catch((e) => log(`${a.name}: ${(e as Error).message}`));
   if (DREAM) await batchJobs(sql, p, log);
-  prepareSearch(sql, log);
   // Each dream: what is new is learned, embedded and filed (nightly.ts).
   if (DREAM)
     void understand(sql, p).then(
@@ -216,29 +211,41 @@ async function syncOffsite(p: P): Promise<string> {
   });
 }
 
+/** The cloud: answer MCP here and run every job in a second process, so no job ever holds up a request. A Mac
+ * collector serves nothing and runs its jobs in this process. */
 export async function serve(p: P, port = Number(process.env.DOJO_PORT ?? 4370)) {
+  if (COLLECTOR) return work(p);
   if (API) console.log(`loaded ${await loadSsmSecrets()} secrets from SSM`);
-  const sql = COLLECTOR ? null : await openSql(p.pg);
-  if (sql) {
-    const kept = process.env.DOJO_TOKEN_PARAM && (await ssmParam(process.env.DOJO_TOKEN_PARAM));
-    await listen(sql, p, { port, host: '127.0.0.1', token: () => kept || serverToken(p) });
-    console.log(`dojo serving MCP on http://127.0.0.1:${port}/mcp`);
-    // Each deploy republishes CI's private-name list, so changes show at once, not overnight.
-    if (DREAM)
-      void publishHashes(sql, deployBucket()).then(
-        (n) => console.log(`private names: ${n}`),
-        (e) => console.log(`private names failed: ${(e as Error).message}`),
-      );
-  } else {
-    console.log('dojo collector: capturing and pushing offsite');
-  }
+  const sql = await openSql(p.pg);
+  const kept = process.env.DOJO_TOKEN_PARAM && (await ssmParam(process.env.DOJO_TOKEN_PARAM));
+  await listen(sql, p, { port, host: '127.0.0.1', token: () => kept || serverToken(p) });
+  console.log(`dojo serving MCP on http://127.0.0.1:${port}/mcp`);
+  if (API) setInterval(() => void loadSsmSecrets().catch(() => 0), TICK_MS); // keys stay as loaded until the next try
+  if (process.env.DATABASE_URL) jobsApart();
+  else await work(p, sql); // embedded Postgres (a dev box) takes one process only
+}
+
+/** The jobs process, below the server's CPU priority and started again whenever it ends (its errors are in the log). */
+function jobsApart() {
+  const c = spawn(process.execPath, [...process.execArgv, process.argv[1], 'work'], { stdio: 'inherit' });
+  if (c.pid) setPriority(c.pid, 10);
+  c.on('exit', () => setTimeout(jobsApart, 10_000));
+}
+
+/** Every job on its tick: capture, push, index and, on the cloud, the server's work. */
+export async function work(p: P, open?: Sql) {
+  const sql = open ?? (COLLECTOR ? null : await openSql(p.pg));
+  if (sql) prepareSearch(sql, console.log);
   let running: Promise<void> | null = null; // a slow tick is never overlapped by the next
-  const loop = () =>
-    (running ??= tick(sql, p).finally(() => {
-      running = null;
-    }));
-  await loop();
+  const loop = () => (running ??= tick(sql, p).finally(() => (running = null)));
+  await loop(); // its first step loads the keys the private-name list needs
   setInterval(loop, TICK_MS);
+  // Each deploy republishes CI's private-name list, so changes show at once, not overnight.
+  if (sql && DREAM)
+    void publishHashes(sql, deployBucket()).then(
+      (n) => console.log(`private names: ${n}`),
+      (e) => console.log(`private names failed: ${(e as Error).message}`),
+    );
   // A hosted server that restarted (a release, a resize) waits locked for its Mac, so the Mac looks every minute.
   if (COLLECTOR) setInterval(() => answerUnlocks(console.log).catch((e) => console.log(`unlock failed: ${e}`)), 60_000);
 }
