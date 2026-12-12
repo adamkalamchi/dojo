@@ -15,6 +15,7 @@ import { imessageNames } from '../index/normalize/imessage.ts';
 import { savePeople, type Row } from './people-save.ts';
 
 const SCORER = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'er', 'score.py');
+const run = promisify(execFile);
 
 function python(): string {
   const p = [process.env.DOJO_PY, join(homedir(), '.dojo', 'py', 'bin', 'python'), '/opt/dojo/py/bin/python'].find(
@@ -24,13 +25,13 @@ function python(): string {
   return p;
 }
 
-/** Score every candidate pair with Splink (er/score.py), awaited: the server keeps answering while it runs. */
+/** Score every candidate pair with Splink (er/score.py). */
 async function score(records: ErRecord[]): Promise<Pair[]> {
   const dir = mkdtempSync(join(tmpdir(), 'dojo-er-'));
   try {
     const input = join(dir, 'records.jsonl');
     writeFileSync(input, records.map((r) => JSON.stringify(r)).join('\n') + '\n');
-    await promisify(execFile)(python(), [SCORER, input, join(dir, 'out')], { timeout: 30 * 60 * 1000 }); // a failure carries its stderr
+    await run(python(), [SCORER, input, join(dir, 'out')], { timeout: 30 * 60 * 1000 }); // a failure carries its stderr
     return readFileSync(join(dir, 'out', 'pairs.csv'), 'utf8')
       .trim()
       .split('\n')
@@ -167,13 +168,8 @@ const bestName = (rs: ErRecord[]) => namesOf(rs)[0] ?? rs[0]?.email?.split('@')[
  * cluster that took most of its identifiers.
  */
 async function stableIds(sql: Sql, groups: string[][], groupIdents: (g: string[]) => string[]) {
-  const prev = new Map(
-    (
-      await sql.query<{ kind: string; value: string; person_id: string }>(
-        'select kind, value, person_id from person_ids',
-      )
-    ).rows.map((r) => [`${r.kind}:${r.value}`, r.person_id]),
-  );
+  const q = await sql.query<{ k: string; p: string }>("select kind || ':' || value k, person_id p from person_ids");
+  const prev = new Map(q.rows.map((r) => [r.k, r.p]));
   const votes = groups.map((g) => {
     const n = new Map<string, number>();
     for (const i of groupIdents(g)) {
@@ -225,10 +221,7 @@ function peopleRows(groups: string[][], pids: string[], byId: Map<string, ErReco
     const rs = g.map((x) => byId.get(x)!);
     people.push([pid, bestName(rs), false, namesOf(rs).slice(1)]);
     for (const x of g) personOf.set(x, pid);
-    for (const i of identsOf(rs)) {
-      const c = i.indexOf(':');
-      ids.push([pid, i.slice(0, c), i.slice(c + 1)]);
-    }
+    for (const i of identsOf(rs)) ids.push([pid, i.slice(0, i.indexOf(':')), i.slice(i.indexOf(':') + 1)]);
   });
   if (owner.size) {
     const me = idOf(['owner']);

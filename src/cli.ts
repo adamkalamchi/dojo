@@ -46,7 +46,8 @@ const HELP = `dojo <command>
   dream                      run the nightly pass now (embed, file, link, summarize; budgeted)
   people                     rebuild people from contacts and identifiers
   private-names              publish the hashed private-name list CI checks the repo against (server)
-  serve                      own the index, capture every 5 min, serve MCP on 127.0.0.1:4370
+  serve                      serve MCP on 127.0.0.1:4370, every job in a work process beside it
+  work                       own the index: capture every 5 min, index, and the server's jobs
   install
                              run at login (launchd); register the MCP endpoint with Claude Code`;
 
@@ -68,6 +69,8 @@ const { positionals, values } = parseArgs({
     file: { type: 'string' },
   },
 });
+
+const server = () => import('./serve.ts'); // lazy: the whole server (MCP, index, every job, model SDKs)
 
 const commands: Record<string, (v: typeof values) => Promise<void>> = {
   ...archiveCommands,
@@ -112,8 +115,10 @@ const commands: Record<string, (v: typeof values) => Promise<void>> = {
     console.log(`hooks installed in ${v.install}`);
   },
   async serve() {
-    const { serve } = await import('./serve.ts'); // lazy: the whole server (MCP, index, model SDKs)
-    await serve(paths());
+    await (await server()).serve(paths());
+  },
+  async work() {
+    await (await server()).work(paths());
   },
   async install() {
     await install(paths());
