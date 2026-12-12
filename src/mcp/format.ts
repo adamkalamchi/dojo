@@ -2,12 +2,16 @@ import type { McpServer, ToolCallback } from '@modelcontextprotocol/sdk/server/m
 import type { ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
 import type { Hit, SessionRow } from '../index/query.ts';
 
+// Tools that change nothing, marked read-only so a client can group them and run them without asking.
+const READS =
+  /^(about|app_data|archive_status|board|brave_search|costs|find_person|followup_context|get_session|graph_health|list_preferences|list_topics|read_drive|recall_as_of|recent_sessions|resume_topic|search)$/;
+
 /** Registers a server's tools, each by name, what it does (the agent's only guide to it, and MAP.md's), its input and
  * its answer: every capability is a tool (SPEC rule 4). */
 export const tools =
   (s: McpServer) =>
   <A extends ZodRawShapeCompat>(name: string, description: string, inputSchema: A, run: ToolCallback<A>) =>
-    s.registerTool(name, { description, inputSchema }, run);
+    s.registerTool(name, { description, inputSchema, annotations: { readOnlyHint: READS.test(name) } }, run);
 
 export const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 
