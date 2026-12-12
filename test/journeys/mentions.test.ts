@@ -4,7 +4,7 @@
 // one-word person names never link; a misheard name links as its cleaning corrected it; and a decision a newer one replaced says so in the summary input.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { refreshMentions } from '../../src/graph/graph.ts';
+import { nightly } from '../../src/nightly.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
 import { material } from '../../src/memory/evidence.ts';
@@ -66,7 +66,11 @@ test('records link to the people and companies they name; a replaced decision sa
   );
   const misheard = { corrections: [{ heard: 'Kwil', name: 'Kwill Group' }], facts: [] }; // as the cleaning wrote it
   await sql.query("insert into memories values ('clean:zoom', $1, now())", [JSON.stringify(misheard)]);
-  await refreshMentions(sql);
+  assert.match(
+    await nightly(sql, { ...h, segments: '', index: '' }, 'linked'),
+    /^linked \d+$/,
+    'a fix reruns its one step, nothing else',
+  );
   assert.deepEqual(await sqlMentioned(sql, 'company:co:kwill.example'), ['zoom'], 'a misheard name links as corrected');
   const mentioned = (node: string) => sqlMentioned(sql, node);
   const decisions = (

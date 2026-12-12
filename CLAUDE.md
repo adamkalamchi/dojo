@@ -22,8 +22,10 @@ Decisions (filing, notes, goals, preferences) are archive events, so a rebuild k
 - Derived data is a function of the archive and the code, so a wrong record is a product bug, fixed generally: change
   the code that made it, test from the wrong stored state the code must repair, and let the product redo the data. A
   step reconciles what it stored with what its code says now, never applies a change once; a stored model output
-  carries a version that a fix bumps. After a deploy the nightly pipeline reruns (`src/serve.ts`), so done is the live
-  record after that rerun. A hand edit, or an answer restated so the data comes out right, is never the fix.
+  carries a version that a fix bumps. The fix is tested live at once, never left for the nightly run: its commit
+  message names the one step it fixed, `[rerun: dojo dream --step linked]`, never the whole pipeline (its cost) or an
+  id, and the deploy reruns that step on the server's data, failing the run if it fails. Done is the live record
+  after that rerun. A hand edit, or an answer restated so the data comes out right, is never the fix.
 - Read the board for the topic (`board` tool) and keep it current with `card`: doing when you start, done
   only once deployed and verified.
 - Search memory (`search`, `resume_topic`) for what was already decided. Don't redo verified work.

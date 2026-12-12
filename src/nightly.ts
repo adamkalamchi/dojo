@@ -54,7 +54,7 @@ async function synthesizeNight(sql: Sql, p: P) {
  * anything new (email, records, the owner's statements) is updated. The owner's corrections are read
  * where they made them, in the threads. Each step needs its approved budget; one failing never stops the rest.
  */
-export async function nightly(sql: Sql, p: P): Promise<string> {
+export async function nightly(sql: Sql, p: P, only?: string): Promise<string> {
   // async throughout, so a step that throws at once is skipped like one that rejects
   const steps: [string, () => Promise<unknown>][] = [
     ['lexicon', async () => refreshLexicon(sql)],
@@ -68,7 +68,7 @@ export async function nightly(sql: Sql, p: P): Promise<string> {
     ['health', async () => healthLine(await graphHealth(sql))],
   ];
   const out: string[] = [];
-  for (const [name, run] of steps)
+  for (const [name, run] of steps.filter(([n]) => !only || n === only)) // one step: the rerun that tests a fix to it
     out.push(
       `${name} ${await run().then(
         (n) => String(n ?? 'ok'),

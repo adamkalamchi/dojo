@@ -130,3 +130,14 @@ jobs:
         env:
           DOJO_DEPLOY_BUCKET: ${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}
           DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}
+      # A fix is tested live: the step it fixed, named in its message as "[rerun: dojo <command>]", runs on the server's
+      # data right after it ships, and a step that fails fails the run (CLAUDE.md, the build rule).
+      - name: rerun the step this push fixed
+        if: contains(github.event.head_commit.message, '[rerun: dojo ')
+        run: |
+          cmd=$(grep -oE '\[rerun: dojo [a-z0-9 .:_=-]+\]' <<< "$MSG" | head -1 | sed -E 's/^\[rerun: dojo (.*)\]$/\1/')
+          [ -n "$cmd" ] || { echo 'the [rerun: dojo <command>] line has characters a command may not'; exit 1; }
+          infra/server/ssm.sh "/opt/dojo/current/infra/server/as-dojo.sh DOJO_SSM_SECRETS=1 /opt/node/bin/node src/cli.ts $cmd"
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+          DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}

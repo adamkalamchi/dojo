@@ -43,7 +43,7 @@ const HELP = `dojo <command>
   filing-eval                how often the model's topic for a new thread matches the owner's own filings (budget 'topics')
   embed                      embed every distinct turn (OpenAI small, 512 dims; needs an approved budget)
   eval --cases <file>        test memories against known truths (budget 'eval')
-  dream                      run the nightly pass now (embed, file, link, summarize; budgeted)
+  dream [--step <name>]      run the nightly pass now (embed, file, link, summarize; budgeted), or one step of it (linked)
   people                     rebuild people from contacts and identifiers
   private-names              publish the hashed private-name list CI checks the repo against (server)
   serve                      serve MCP on 127.0.0.1:4370, every job in a work process beside it
@@ -66,6 +66,7 @@ const { positionals, values } = parseArgs({
     full: { type: 'boolean' },
     after: { type: 'string' },
     subject: { type: 'string' },
+    step: { type: 'string' },
     file: { type: 'string' },
   },
 });

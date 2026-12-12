@@ -8,7 +8,7 @@ import { embedAll } from '../index/embed-job.ts';
 import { fmtQuote, quote } from '../llm/quote.ts';
 import { deployBucket, publishHashes } from '../privacy.ts';
 
-type V = { cases?: string; subject?: string; after?: string; full?: boolean };
+type V = { cases?: string; subject?: string; after?: string; full?: boolean; step?: string };
 
 const memoryModel = async () => (await import('../memory/model.ts')).anthropicMemoryModel(); // lazy: model SDK
 const infer = () => import('../topics/infer.ts'); // lazy: model SDK
@@ -60,9 +60,11 @@ export const derivedCommands: Record<string, (v: V) => Promise<void>> = {
     writeFileSync(v.cases.replace(/\.json$/, '') + '-result.json', JSON.stringify(r, null, 2));
     console.log(`reflected ${r.reflected} of ${r.withEvidence} cases with evidence (${r.cases} total)`);
   },
-  async dream() {
+  async dream(v) {
     const { nightly } = await import('../nightly.ts'); // lazy: every model pass and its SDK
-    console.log(await withSql((sql) => nightly(sql, paths())));
+    const r = await withSql((sql) => nightly(sql, paths(), v.step));
+    console.log(r || `no step ${v.step}`);
+    if (!r || r.includes(' skipped (')) process.exitCode = 1; // a deploy's rerun of a fixed step fails loudly
   },
   async 'private-names'() {
     console.log(`published ${await withSql((sql) => publishHashes(sql, deployBucket()))} hashed names`);
