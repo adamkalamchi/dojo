@@ -363,11 +363,15 @@ test('names no lookup settles are listed for the owner, whose answers, given tog
   await applyAnswers(c);
   assert.deepEqual(await needCards(sql, 10), [], 'once');
   const later = new Date(Date.now() + 1000).toISOString();
-  await applyEvents(sql, [{ ...said, id: 'a4', node: 'skip', text: 'heard as "Aida Quil"', at: later }]);
+  await applyEvents(sql, [
+    { ...said, id: 'a4', node: 'skip', text: 'heard as "Aida Quil"', at: later },
+    { type: 'node.define', id: 'card:fix', nodeType: 'card', name: 'Fix names', note: null, at: later },
+    { ...said, id: 'a5', node: 'card:fix', text: 'the owner says Bo Fenn was heard as "Bo Fen"', at: later },
+  ]);
   assert.deepEqual(
     (await settled(sql)).map((x) => x.name),
     ['Bo Fenn'],
-    'a later skip withdraws an answer',
+    'a later skip withdraws an answer; a build card telling of an answer is none',
   );
   await sql.close();
 });
