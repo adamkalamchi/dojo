@@ -90,7 +90,7 @@ create or replace view timeline as
 // the record whole, judge what the mention means. Two guards keep a name from meaning something else: a company or an
 // owner-defined node must appear capitalized as its name is written ("Cognition", not the word "cognition"), and a person
 // is named by a full name nobody else in the graph shares, the first name possibly shortened to its first three letters
-// (Oli for Oliver). One-word person names never link by name. Bulk mail and podcasts name too much to learn from. A misheard name
+// (Oli for Oliver). One-word person names never link by name. Bulk mail names too much to learn from. A misheard name
 // links through the record's cleaning (memory/clean.ts), which names what the words meant, the owner's answers included.
 const LEGAL = `'\\s*\\(.*\\)|(,?\\s+(inc|corp|corporation|technologies|group|holdings|ltd|llc|co)\\.?)+$'`;
 const NAMED = `select id, phraseto_tsquery('english', w) q, w from (select n.id, regexp_replace(n.name, ${LEGAL}, '', 'gi') w from nodes n
@@ -104,7 +104,7 @@ const NAMED = `select id, phraseto_tsquery('english', w) q, w from (select n.id,
  * before the swap, because truncate locks the table every graph read goes through until the statement commits. */
 export async function refreshMentions(sql: Sql, cap = 500) {
   await sql.exec(`create temp table found on commit drop as select n.id, m.session_id from (${NAMED}) n cross join lateral (select t.session_id from turns t join sessions s on s.id = t.session_id
-      where s.provider not in ('newsletter', 'podcast') and t.tsv @@ n.q and (n.w is null or strpos(t.text, n.w) > 0) group by 1 order by max(s.last_at) desc nulls last limit ${cap}) m
+      where s.provider <> 'newsletter' and t.tsv @@ n.q and (n.w is null or strpos(t.text, n.w) > 0) group by 1 order by max(s.last_at) desc nulls last limit ${cap}) m
     union all select n.id, substr(m.subject, 7) from memories m, jsonb_array_elements(case when m.text like '{%' then m.text::jsonb -> 'corrections' end) c
       join (select min(id) id, lower(name) k from nodes where type in ('person', 'company') and id <> 'me' group by 2 having count(*) = 1) n on n.k = lower(c ->> 'name')
       where m.subject like 'clean:%';
