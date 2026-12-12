@@ -2,7 +2,8 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { setPriority } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { backupConfig } from './archive/configs.ts';
 import { dropUploaded, offsiteLag, pullSegments, pushSegments } from './archive/offsite.ts';
 import { s3Offsite } from './archive/s3.ts';
@@ -13,7 +14,7 @@ import { appleSteps, collect, liveSteps } from './collector/run.ts';
 import { owner, type paths as Paths, userConfig } from './config.ts';
 import { local } from './index/normalize/calendar.ts';
 import { rebuildPeople } from './graph/people.ts';
-import { openSql, type Sql } from './index/db.ts';
+import { kv, openSql, setKv, type Sql } from './index/db.ts';
 import { deriveInto } from './index/derive.ts';
 import { takeKeys } from './hosted/keys.ts';
 import { keep, tellProgress } from './hosted/telemetry.ts';
@@ -112,14 +113,20 @@ async function collectorJobs(p: P, apple: boolean, log: Log) {
   if (apple) for (const a of apps) a.mac?.(p.home, log);
 }
 
-/** Once a day each: the morning digest, then the nightly pipeline in the background (capture, push and serving keep running). */
+const RELEASE = basename(fileURLToPath(new URL('..', import.meta.url))); // the deployed commit: each release is its own folder
+/** The morning digest once a day; the nightly pipeline in the background once a day and after a deploy (at most every
+ * 6 hours, for its cost), so a fix redoes what it derives through the new code the same day. */
 async function dailyJobs(sql: Sql, p: P, log: Log) {
   if (daily('digest', DIGEST_HOUR)) log(`${stamp()} digest: ${await digest(sql, p)}`);
-  if (daily('dream', DREAM_HOUR))
-    void nightly(sql, p).then(
-      (r) => log(`${stamp()} dream: ${r}`),
-      (e) => log(`dream failed: ${(e as Error).message}`),
-    );
+  const deployed =
+    (await kv(sql, 'dream_release')) !== RELEASE &&
+    Date.now() - Number((await kv(sql, 'dream_at')) ?? 0) > 6 * 3600_000;
+  if (!daily('dream', DREAM_HOUR) && !deployed) return;
+  await setKv(sql, 'dream_release', RELEASE).then(() => setKv(sql, 'dream_at', String(Date.now())));
+  void nightly(sql, p).then(
+    (r) => log(`${stamp()} dream: ${r}`),
+    (e) => log(`dream failed: ${(e as Error).message}`),
+  );
 }
 
 /** File the summaries an Anthropic batch has finished, and file or send the cards' next step. */

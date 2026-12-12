@@ -367,6 +367,17 @@ test('names no lookup settles are listed for the owner, whose answers, given tog
   await step();
   await applyAnswers(c);
   assert.deepEqual(await needCards(sql, 10), [], 'once');
+  const fen = `(select text::jsonb -> 'corrections' from memories where subject = 'clean:granola:quill') @> '[{"heard": "Bo Fen", "name": "Bo Fenn"}]' ok`;
+  await sql.query(
+    `update memories set text = replace(text, '"name":"Bo Fenn"', '"name":"Fix names"') where subject = 'clean:granola:quill'`,
+  );
+  assert.equal((await sql.query<{ ok: boolean }>(`select ${fen}`)).rows[0].ok, false);
+  await applyAnswers(c);
+  assert.equal(
+    (await sql.query<{ ok: boolean }>(`select ${fen}`)).rows[0].ok,
+    true,
+    'a cleaning that gave the name wrongly is redone',
+  );
   const later = new Date(Date.now() + 1000).toISOString();
   await applyEvents(sql, [
     { ...said, id: 'a4', node: 'skip', text: 'heard as "Aida Quil"', at: later },
