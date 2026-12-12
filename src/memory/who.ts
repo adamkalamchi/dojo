@@ -188,10 +188,10 @@ export const sameHeard = (a: { heard: string }, b: { heard: string }) =>
   a.heard.toLowerCase() === b.heard.toLowerCase();
 /** What the owner said of misheard names: their note on a node that it is "heard as" something (a build card's note only tells of one); one they skipped has no name.
  * The newest answer for a name holds, so a skip withdraws an earlier answer (the archive keeps both). */
-export const answers = async (sql: Sql): Promise<(Heard & { at: string })[]> =>
+export const answers = async (sql: Sql): Promise<(Heard & { node: string })[]> =>
   (
-    await sql.query<Heard & { at: string }>(
-      `select distinct on (lower(h.heard)) h.heard, coalesce(n.name, '') as name, s.at from statements s left join nodes n on n.id = s.node
+    await sql.query<Heard & { node: string }>(
+      `select distinct on (lower(h.heard)) h.heard, coalesce(n.name, '') as name, s.node from statements s left join nodes n on n.id = s.node
        cross join lateral regexp_matches(s.text, 'heard as (?:["“]([^"”]+)["”]|([^"“,.;]+))', 'gi') m cross join lateral (select trim(coalesce(m[1], m[2])) heard) h
        where n.type <> 'card' or s.node = 'skip' order by lower(h.heard), s.at desc`,
     )
