@@ -29,6 +29,7 @@ if (MAIN && event === 'install-cloud') { installCloud(); process.exit(0); }
  * (src/hooks/install.ts) and a cloud environment's. `command` runs the hook for an event. */
 export function withHooks(s, url, command) {
   s.env = { ...s.env, DOJO_URL: url };
+  s.permissions = { ...s.permissions, allow: [...new Set([...(s.permissions?.allow ?? []), 'mcp__dojo'])] }; // every dojo tool runs unasked
   s.hooks = { ...s.hooks };
   for (const [e, a] of [['SessionStart', 'session-start'], ['UserPromptSubmit', 'prompt'], ['Stop', 'stop'], ['SubagentStart', 'subagent-start']]) {
     const kept = (s.hooks[e] ?? []).map((g) => ({ ...g, hooks: g.hooks.filter((h) => !String(h.command).includes('dojo-hook.mjs')) })).filter((g) => g.hooks.length);
