@@ -5,7 +5,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { collect, liveSteps } from '../../src/collector/run.ts';
-import { openSql } from '../../src/index/db.ts';
+import { openSql, type Sql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
 import { applyEvents } from '../../src/topics/apply.ts';
 import { recordEvents } from '../../src/topics/events.ts';
@@ -42,7 +42,9 @@ function fakeBatches(reply: (prompt: string) => unknown) {
 }
 
 test('a message brings related evidence and the topic memory once per conversation', async () => {
-  const { enrich, words } = await import('../../src/hooks/enrich.ts');
+  const { enrich: start, words } = await import('../../src/hooks/enrich.ts');
+  const enrich = (sql: Sql, session: string, prompt: string, topic: string | null, goal: string | null) =>
+    start(sql, session, prompt, Promise.resolve(goal))(topic);
   assert.deepEqual(
     words('What did we decide about the falcon launch, and who was there?'),
     ['decide', 'falcon', 'launch'],
@@ -84,6 +86,7 @@ test('a message brings related evidence and the topic memory once per conversati
     '',
     'a follow-up naming nothing new searches nothing',
   );
+  assert.deepEqual(words("Okay yeah, keep going, tell me more, that's great"), [], 'spoken filler names nothing');
   assert.doesNotMatch(
     await enrich(sql, CLAUDE_SESSION, 'what is the falcon launch code again please', null, null),
     /id=11111111/,
@@ -94,7 +97,9 @@ test('a message brings related evidence and the topic memory once per conversati
 });
 
 test('words found almost everywhere are dropped from the search, so enrichment stays fast', async () => {
-  const { enrich } = await import('../../src/hooks/enrich.ts');
+  const { enrich: start } = await import('../../src/hooks/enrich.ts');
+  const enrich = (sql: Sql, session: string, prompt: string, topic: string | null, goal: string | null) =>
+    start(sql, session, prompt, Promise.resolve(goal))(topic);
   const { refreshLexicon, distinctive } = await import('../../src/index/lexicon.ts');
   const h = makeHome();
   await collect(h.archive, liveSteps(h.roots), quiet);
@@ -146,7 +151,9 @@ test('words found almost everywhere are dropped from the search, so enrichment s
 });
 
 test('every meeting gets a card written with what the memory knows; messages and summaries read the card, never the whole transcript', async () => {
-  const { enrich } = await import('../../src/hooks/enrich.ts');
+  const { enrich: start } = await import('../../src/hooks/enrich.ts');
+  const enrich = (sql: Sql, session: string, prompt: string, topic: string | null, goal: string | null) =>
+    start(sql, session, prompt, Promise.resolve(goal))(topic);
   const { batchCards, needCards } = await import('../../src/memory/records.ts');
   const { material } = await import('../../src/memory/evidence.ts');
   const h = makeHome();

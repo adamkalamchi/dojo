@@ -19,6 +19,7 @@ export type SearchOpts = {
   limit?: number;
   meaning?: string;
   sessions?: string[];
+  candidates?: number; // meaning candidates re-ranked exactly (default 20 per result)
 };
 
 /** Recent turns rank higher: a boost with a 30-day half-life, shared by keyword and meaning search. */

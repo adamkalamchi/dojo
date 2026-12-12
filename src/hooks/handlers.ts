@@ -81,11 +81,12 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
   const session = b.session_id ?? '',
     prompt = b.prompt ?? '',
     machine = MACHINE.test(prompt);
+  // The search starts now, alongside routing: it is most of a new question's wait. A machine message searches nothing.
+  const goal = currentGoal(c.sql, session).then((g) => g?.goal ?? null);
+  const found = enrich(c.sql, session, machine ? '' : prompt, goal);
   for (const a of apps) await a.prompt?.(c, session, prompt);
   const { topic, note } = await routeTopic(c, session, prompt, machine);
   const [style, thread] = await Promise.all([styleContext(c.sql, prompt), threadPrompt(c, session, prompt)]);
-  const goal = machine ? null : ((await currentGoal(c.sql, session))?.goal ?? null);
-  const found = machine ? '' : await enrich(c.sql, session, prompt, topic, goal);
   const tags = await tagContext(c, session);
   const slip = slips.get(session) ?? '';
   slips.delete(session);
@@ -96,7 +97,7 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
       note,
       slip,
       thread,
-      found,
+      await found(topic),
       style,
     ],
     [5, 6], // past the limit, the evidence goes before the drafting guides a draft asked for

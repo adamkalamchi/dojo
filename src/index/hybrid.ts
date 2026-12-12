@@ -15,7 +15,7 @@ const K = 60; // reciprocal-rank-fusion constant
 async function byMeaning(sql: Sql, qv: number[], o: SearchOpts, limit: number): Promise<Hit[]> {
   const cand = o.sessions
     ? 'select e.text_hash, e.v from embeddings e where e.model = $2 and e.text_hash in (select text_hash from turns where session_id = any($7))'
-    : 'select text_hash, v from embeddings where model = $2 order by binary_quantize(v)::bit(512) <~> binary_quantize($1::vector) limit $3 * 5';
+    : 'select text_hash, v from embeddings where model = $2 order by binary_quantize(v)::bit(512) <~> binary_quantize($1::vector) limit $8';
   const { rows } = await sql.query<Hit>(
     `with cand as (${cand}),
      near as (select text_hash, v <=> $1::vector d from cand order by d limit $3)
@@ -33,6 +33,7 @@ async function byMeaning(sql: Sql, qv: number[], o: SearchOpts, limit: number): 
       o.since ?? null,
       o.until ?? null,
       o.sessions ?? null,
+      o.candidates ?? limit * 20, // re-ranked by exact cosine: each one is a vector read from disk
     ],
   );
   return rows.sort((a, b) => b.score - a.score).slice(0, limit);
