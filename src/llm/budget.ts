@@ -35,15 +35,17 @@ type Spend = {
   subject?: string;
 };
 
+// Every paid call checks its budget against the whole log: parse only what was appended since the last check.
+let read = { path: '', bytes: 0, rows: [] as Spend[] };
 /** Every entry of the spend log, oldest first. */
 export function spendLog(home: string): Spend[] {
-  const p = join(home, 'spend.jsonl');
-  return existsSync(p)
-    ? readFileSync(p, 'utf8')
-        .split('\n')
-        .filter(Boolean)
-        .map((l) => JSON.parse(l) as Spend)
-    : [];
+  const path = join(home, 'spend.jsonl');
+  const text = existsSync(path) ? readFileSync(path) : Buffer.alloc(0);
+  if (read.path !== path || text.length < read.bytes) read = { path, bytes: 0, rows: [] };
+  const end = Math.max(read.bytes, text.lastIndexOf(10) + 1); // a line still being written waits for the next read
+  for (const l of text.subarray(read.bytes, end).toString('utf8').split('\n')) if (l) read.rows.push(JSON.parse(l));
+  read.bytes = end;
+  return read.rows;
 }
 
 export function spent(home: string, job: string | ((j: string) => boolean), since = ''): number {

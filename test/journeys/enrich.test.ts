@@ -79,6 +79,11 @@ test('a message brings related evidence and the topic memory once per conversati
     null,
   );
   assert.equal(again, '', 'nothing already shown in this conversation is repeated');
+  assert.equal(
+    await enrich(sql, 'new-chat', 'And the falcon code, remind me?', 'falcon', null),
+    '',
+    'a follow-up naming nothing new searches nothing',
+  );
   assert.doesNotMatch(
     await enrich(sql, CLAUDE_SESSION, 'what is the falcon launch code again please', null, null),
     /id=11111111/,
