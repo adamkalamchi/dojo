@@ -21,10 +21,9 @@ export type Needs = {
 export async function whatNeedsYou(sql: Sql, archive: Archive, quietDays = 3): Promise<Needs> {
   const people = (await sql.query<{ n: number }>('select count(*)::int n from er_review')).rows[0].n;
   const last = archive.stats();
-  const now = Date.now();
   const silent = WATCHED.map((s) => ({ source: s, at: last.find((l) => l.source === s)?.captured }))
-    .filter((x) => x.at && now - Date.parse(x.at) > quietDays * 86400000)
-    .map((x) => ({ source: x.source, days: Math.floor((now - Date.parse(x.at!)) / 86400000) }));
+    .filter((x) => x.at && Date.now() - Date.parse(x.at) > quietDays * 86400000)
+    .map((x) => ({ source: x.source, days: Math.floor((Date.now() - Date.parse(x.at!)) / 86400000) }));
   // Captured but not readable: a learnable source whose records gave no words, even after learning was tried.
   const counts = archive.stats().filter((c) => learnable(c.source) && c.n >= 5);
   const read = new Set(

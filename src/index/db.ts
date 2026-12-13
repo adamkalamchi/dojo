@@ -48,6 +48,7 @@ create index if not exists turns_session on turns (session_id, at);
 create index if not exists turns_at on turns (at desc nulls last);
 create index if not exists turns_hash on turns (text_hash);
 create index if not exists turns_session_hash on turns (session_id, text_hash);
+create index if not exists turns_provider on turns (provider, session_id, at); -- index-only status counts, never a heap scan
 create table if not exists derive_state (k text primary key, v text not null);
 create table if not exists lexicon (word text primary key, ndoc int not null);
 create table if not exists derived_segments (name text primary key);
