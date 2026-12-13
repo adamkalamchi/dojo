@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { openArchive } from '../archive/store.ts';
-import { persona, type paths as Paths } from '../config.ts';
+import { persona, publicUrl, type paths as Paths } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { hybridSearch } from '../index/hybrid.ts';
 import { scopeOf } from '../graph/query.ts';
@@ -31,7 +31,8 @@ const INSTRUCTIONS = [
     'sources (mail, calendar, meetings), keeps a searchable index and serves these tools. Decisions are archive events. ' +
     'For anything about the user, search and about first. For how dojo itself is built, shipped or run, read CLAUDE.md and ' +
     'MAP.md in the dojo repo; the build board (board, card) holds the work in progress. To explain or teach dojo (memory, ' +
-    'topics, threads, goals, decisions, preferences, environments, privacy, billing), answer from about("dojo:").',
+    'topics, threads, goals, decisions, preferences, environments, privacy, billing), answer from about("dojo:"). A Claude Code ' +
+    'session with no dojo "Topic: … session_id=…" line, or a new Claude account, follows about("dojo:new-account") for SERVER.',
   'In the Claude app, regular chat or voice, before every reply with no exception (a topic the user types or says, "topic falcon", sets ' +
     'the topic, never skips this; only Claude Code, whose dojo hook adds a "Topic: … session_id=…" line, is saved already): call turn ' +
     "with the user's message and your previous reply, answer from what it returns, call no tool after your answer. That is how the " +
@@ -40,11 +41,11 @@ const INSTRUCTIONS = [
 
 /** Every capability is an MCP tool. The product map is generated from these registrations. */
 export function buildServer(sql: Sql, p: P): McpServer {
-  const s = new McpServer({ name: 'dojo', version: '0.1.0' }, { instructions: `${persona()}\n\n${INSTRUCTIONS}` });
+  const how = INSTRUCTIONS.replace('SERVER', publicUrl());
+  const s = new McpServer({ name: 'dojo', version: '0.1.0' }, { instructions: `${persona()}\n\n${how}` });
   registerSearchTool(s, sql);
   registerChatTools(s, sql, p);
-  registerRecordTools(s, sql);
-  registerStatusTool(s, sql, p);
+  registerRecordTools(s, sql, p);
   registerTopicTools(s, sql, p.archive, p.home);
   registerPeopleTools(s, sql, p.archive);
   registerPrefTools(s, sql, p.archive);
@@ -87,8 +88,8 @@ function registerSearchTool(s: McpServer, sql: Sql) {
   );
 }
 
-/** Reading records: one in full, or the newest chats. */
-function registerRecordTools(s: McpServer, sql: Sql) {
+/** Reading records: one in full, the newest chats, or what the archive holds. */
+function registerRecordTools(s: McpServer, sql: Sql, p: P) {
   const tool = tools(s);
   tool(
     'get_session',
@@ -118,10 +119,6 @@ function registerRecordTools(s: McpServer, sql: Sql) {
     },
     async (a) => text(fmtSessions(await recentSessions(sql, a))),
   );
-}
-
-function registerStatusTool(s: McpServer, sql: Sql, p: P) {
-  const tool = tools(s);
   tool(
     'archive_status',
     'Counts of raw records captured per source and of searchable turns per provider.',

@@ -78,6 +78,23 @@ Setup runs in chat. Your Mac installs dojo, names your server and unlocks it; th
 the next open step: your model key, your history with other assistants (ChatGPT, Claude, Gemini, Grok), Google,
 meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done later.
 
+## new-account
+
+A new Claude account starts without dojo. Two things live only in Claude's own settings, so the user makes them: the
+dojo connector (Settings, Connectors, Add custom connector, named dojo, URL <server>/mcp, then Always allow) and the
+personal preferences line (environments, above; its words are in README.md, "Get dojo"). The rest the agent does in a
+Claude Code cloud session, when its messages carry no dojo "Topic:" line or the user says the account is new;
+`<server>` is the address dojo's connector instructions name:
+
+1. get_environment. The dojo line goes on the Default environment, which every repository uses; its limited network
+   is enough, since the network secret opens its host.
+2. The user copies their dojo key on their Mac, unseen: `jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy`. Then
+   request_credential for the server's host, header Authorization, Bearer, and they paste it into the form.
+3. update_environment with this setup script, replacing an older dojo line:
+   `curl -fsS <server>/hook.mjs -o /tmp/dojo-hook.mjs && DOJO_URL=<server> node /tmp/dojo-hook.mjs install-cloud || true`.
+   It is for the cloud only: run on a Mac it rewrites that Mac's hooks.
+4. Run the same line in this session so its hooks start now; the next new cloud session proves the script.
+
 ## billing
 
 Your server comes in three sizes: Small, 4 GB of memory and 1 processor, $49 a month (every server starts here);
