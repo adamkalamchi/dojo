@@ -59,7 +59,7 @@ retire one.
 Claude Code on your Mac gets dojo through hooks installed with dojo: each session starts with your profile and the
 next open setup step, and each message brings its memory. Claude Code's cloud sessions get the same hooks from the
 cloud environment's setup script and a network secret carrying your dojo key, so every cloud session has your memory
-in any repository. The Claude apps get it through the connector, plus one line in Claude's Settings, Profile, personal preferences that
+in any repository. The Claude apps get it through the connector, plus one line in Claude's Settings, Your Claude, Instructions that
 has Claude call dojo's turn tool on every chat and voice message, so each is saved and answered from memory.
 
 ## privacy
@@ -80,11 +80,19 @@ meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done
 
 ## new-account
 
-A new Claude account starts without dojo. Two things live only in Claude's own settings, so the user makes them: the
-dojo connector (Settings, Connectors, Add custom connector, named dojo, URL <server>/mcp, then Always allow) and the
-personal preferences line (environments, above; its words are in README.md, "Get dojo"). The rest the agent does in a
-Claude Code cloud session, when its messages carry no dojo "Topic:" line or the user says the account is new;
-`<server>` is the address dojo's connector instructions name:
+A new Claude account starts without dojo. Four things live only in Claude's own settings, so the user makes them:
+
+- The connector: Settings, Connectors, Add custom connector, named dojo, URL <server>/mcp.
+- Its tool permissions: Always allow for every dojo tool except google and call_api, which stay on Always ask, since
+  they act in the user's accounts and spend through their keys.
+- The line that saves every chat and voice message: Settings, Your Claude, Instructions (not Claude Code's own
+  instructions, where dojo's hooks already do this, so the line would save each message twice). They paste exactly:
+  "In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer."
+- Claude's own memory off (Settings, Capabilities: memory from chat history, and search of past chats), so dojo is
+  the one memory: two would disagree, and Claude's holds only what was said in Claude.
+
+The rest the agent does in a Claude Code cloud session, when its messages carry no dojo "Topic:" line or the user says
+the account is new; `<server>` is the address dojo's connector instructions name:
 
 1. get_environment. The dojo line goes on the Default environment, which every repository uses; its limited network
    is enough, since the network secret opens its host.

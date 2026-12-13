@@ -73,11 +73,12 @@ prefix `VAULT_ONLY=1` until the server exists). Do not run any of it in someone 
     `dojo-archive-<account id>`). Then Full Disk Access for Dojo.app, and for each Google address
     `cd ~/.dojo/app && ~/.dojo/node/bin/node src/cli.ts connect --google <address>`.
 12. The Claude apps: Settings, Connectors, Add custom connector, named dojo, URL `https://<domain>/mcp`; they sign in with
-    one of their Google addresses. Then Settings, Profile, personal preferences, so every chat and voice message
+    one of their Google addresses, and set its tools to Always allow except google and call_api; turn off Claude's own memory (Settings, Capabilities), so dojo is the one memory. Then Settings, Your Claude, Instructions (not Claude Code's), so every chat and voice message
     is saved and answered from memory:
     `In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer.`
 13. Claude Code cloud sessions: the environment's setup script (below) and a network secret for their domain, header
-    Authorization, value `Bearer ` and the MCP token (`op read "op://dojo/Dojo MCP token/credential" | pbcopy`).
+    Authorization, value `Bearer ` and the MCP token (`jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy` on their Mac). A
+    new Claude account: say so in a cloud session, and dojo walks through these (`docs/dojo.md`, new-account).
 
 ## Parts
 
