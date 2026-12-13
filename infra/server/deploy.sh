@@ -8,6 +8,9 @@ cd "$(git rev-parse --show-toplevel)"
 SHA=$(git rev-parse --short=12 HEAD)
 BUCKET=${DOJO_DEPLOY_BUCKET:-$(terraform -chdir=infra/server output -raw deploy_bucket)} # CI passes these; a Mac reads terraform
 IID=${DOJO_INSTANCE_ID:-$(terraform -chdir=infra/server output -raw instance_id)}
+# A release already live is not shipped again: every restart drops the requests in flight.
+LIVE=$(aws s3api head-object --bucket "$BUCKET" --key releases/core.tgz --query Metadata.sha --output text 2>/dev/null || true)
+[ "$RESTART" = 1 ] && [ "$LIVE" = "$SHA" ] && { echo "$SHA is live already"; exit 0; }
 TMP=$(mktemp -d)
 git archive --format=tar.gz -o "$TMP/$SHA.tgz" HEAD
 aws s3 cp --only-show-errors "$TMP/$SHA.tgz" "s3://$BUCKET/releases/$SHA.tgz"
@@ -51,4 +54,4 @@ REMOTE
 )
 DOJO_INSTANCE_ID=$IID infra/server/ssm.sh "$SCRIPT" # a failed deploy fails the run
 # The release the apps are tested against (their CI reads it).
-aws s3 cp --only-show-errors "s3://$BUCKET/releases/$SHA.tgz" "s3://$BUCKET/releases/core.tgz"
+aws s3 cp --only-show-errors --metadata-directive REPLACE --metadata "sha=$SHA" "s3://$BUCKET/releases/$SHA.tgz" "s3://$BUCKET/releases/core.tgz"

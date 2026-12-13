@@ -2,8 +2,9 @@ name: ci
 # Every push is tested with main merged in; when green it becomes main and is deployed. No pull requests.
 # One machine does the merge, gates and push, because GitHub bills each job rounded up to a whole minute.
 # Gates run per branch, so parallel sessions never cancel each other. If main moves first, the push
-# merges it and re-runs the gates. Deploys queue in one line and always ship the latest main, so a
-# newer deploy may replace a waiting one without losing anything. Only a push (which needs write access to this repo)
+# merges it and re-runs the gates. Deploys queue in one line and always ship the latest main, once main has been
+# still for two minutes, so commits landing together restart the server once and a newer deploy may replace a waiting
+# one without losing anything; a release already live is not shipped again. Only a push (which needs write access to this repo)
 # and the weekly schedule run it, never a pull request: its jobs hold the ship environment's AWS role (id-token), which code from a fork must
 # never get. The repo is public, so its AWS ids are secrets (masked in every log), never variables.
 # Each week, on main, the same gates and a whole-tree model review against the current private lists: a finding fails
@@ -125,6 +126,13 @@ jobs:
         with:
           role-to-assume: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
           aws-region: us-east-1
+      # Sessions ship in parallel; each restart drops what is in flight, so commits landing close together ship in one.
+      - name: wait until main has been still for two minutes
+        run: |
+          while git fetch -q origin main && [ "$(git rev-parse FETCH_HEAD)" != "${seen:-}" ]; do
+            seen=$(git rev-parse FETCH_HEAD) && sleep 120
+          done
+          git checkout -q --detach FETCH_HEAD
       - name: deploy the latest main
         run: infra/server/deploy.sh
         env:
