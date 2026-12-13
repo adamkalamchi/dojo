@@ -55,10 +55,7 @@ type Tries = Record<string, { n: number }>; // records the source held when last
  * so a new sample can teach what the last one could not (never the same sample paid for twice). */
 async function dueSources(sql: Sql, archiveRoot: string, tries: Tries): Promise<{ source: string; n: number }[]> {
   const a = openArchive(archiveRoot);
-  const counts = a.db.prepare('select source, count(*) n from records group by source').all() as {
-    source: string;
-    n: number;
-  }[];
+  const counts = a.stats();
   a.close();
   const known = new Set(
     (await sql.query<{ source: string }>('select source from source_specs')).rows.map((r) => r.source),

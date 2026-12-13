@@ -1,6 +1,7 @@
 import { send as request } from '../../hooks/dojo-hook.mjs';
 import { dojoHome, serverUrl } from '../config.ts';
 import { stopped } from '../llm/budget.ts';
+import type { Archive } from '../archive/store.ts';
 import type { Sql } from '../index/db.ts';
 import { learnable } from '../index/normalize/index.ts';
 import { secret } from '../secrets.ts';
@@ -17,27 +18,15 @@ export type Needs = {
 };
 
 /** What needs the owner today: people to settle, sources that went quiet, sources captured but unreadable. */
-export async function whatNeedsYou(
-  sql: Sql,
-  archive: { db: { prepare(q: string): { all(): unknown[] } } },
-  quietDays = 3,
-): Promise<Needs> {
+export async function whatNeedsYou(sql: Sql, archive: Archive, quietDays = 3): Promise<Needs> {
   const people = (await sql.query<{ n: number }>('select count(*)::int n from er_review')).rows[0].n;
-  const last = archive.db.prepare('select source, max(captured_at) at from records group by source').all() as {
-    source: string;
-    at: string;
-  }[];
+  const last = archive.stats();
   const now = Date.now();
-  const silent = WATCHED.map((s) => ({ source: s, at: last.find((l) => l.source === s)?.at }))
+  const silent = WATCHED.map((s) => ({ source: s, at: last.find((l) => l.source === s)?.captured }))
     .filter((x) => x.at && now - Date.parse(x.at) > quietDays * 86400000)
     .map((x) => ({ source: x.source, days: Math.floor((now - Date.parse(x.at!)) / 86400000) }));
   // Captured but not readable: a learnable source whose records gave no words, even after learning was tried.
-  const counts = (
-    archive.db.prepare('select source, count(*) n from records group by source').all() as {
-      source: string;
-      n: number;
-    }[]
-  ).filter((c) => learnable(c.source) && c.n >= 5);
+  const counts = archive.stats().filter((c) => learnable(c.source) && c.n >= 5);
   const read = new Set(
     (
       await sql.query<{ provider: string }>('select distinct provider from turns where provider = any($1)', [

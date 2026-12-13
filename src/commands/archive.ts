@@ -3,7 +3,7 @@
 // their place in the bucket (key, telemetry).
 import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openArchive, rebuildIndex, statsApart, type Archive, type Writer } from '../archive/store.ts';
+import { openArchive, rebuildIndex, type Archive, type Writer } from '../archive/store.ts';
 import { onlyOffsite, pullSegments, pushSegments, type Offsite } from '../archive/offsite.ts';
 import { byKeys, pruneSegment, type Pruned } from '../archive/prune.ts';
 import { withArchive } from '../archive/serial.ts';
@@ -134,8 +134,8 @@ export const archiveCommands: Record<string, (v: V) => Promise<void>> = {
     await importTopics(v.import);
   },
   async status() {
-    console.table(await statsApart(paths().archive));
     const a = openArchive(paths().archive);
+    console.table(a.stats());
     console.log(`segments: ${a.segments().length}, records: ${a.count()}`);
     a.close();
   },

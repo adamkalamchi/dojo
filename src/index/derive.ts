@@ -52,13 +52,11 @@ async function redoChangedSources(sql: Sql, a: Archive, full: boolean): Promise<
   );
   setSpecs(learned);
   // A learned source's version is its description: a new or corrected one re-reads it.
-  const others = (a.db.prepare('select distinct source from records').all() as { source: string }[])
-    .map((r) => r.source)
-    .filter(learnable);
+  const others = a.stats().filter((r) => learnable(r.source));
   const now: Record<string, number | string> = {
     ...versions(),
     ...Object.fromEntries(
-      others.map((s) => [s, `read:${sha256(JSON.stringify(learned.get(s) ?? null)).slice(0, 12)}`]),
+      others.map(({ source: s }) => [s, `read:${sha256(JSON.stringify(learned.get(s) ?? null)).slice(0, 12)}`]),
     ),
   };
   const seen = await state<Record<string, number | string>>(sql, 'versions', {});

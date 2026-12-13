@@ -1,6 +1,6 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { statsApart } from '../archive/store.ts';
+import { openArchive } from '../archive/store.ts';
 import { persona, type paths as Paths } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { hybridSearch } from '../index/hybrid.ts';
@@ -165,7 +165,9 @@ const filingStats = async (sql: Sql) =>
   ).rows;
 
 async function statusText(sql: Sql, p: P): Promise<string> {
-  const raw = await statsApart(p.archive);
+  const a = openArchive(p.archive);
+  const raw = a.stats();
+  a.close();
   const idx = await indexStats(sql);
   return [
     'Raw archive (never deleted):',

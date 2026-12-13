@@ -1,8 +1,6 @@
-import { once } from 'node:events';
 import { mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { Worker } from 'node:worker_threads';
 import { alive } from '../lock.ts';
 import { canonical, sha256 } from './hash.ts';
 import { listOrphans, listSegments, openSegment, readSegment, type SegmentWriter } from './segment.ts';
@@ -17,13 +15,20 @@ create table if not exists records (
 create index if not exists records_source_key on records(source, key);
 create table if not exists cursors (path text primary key, data text not null);`;
 
-const READ = `const { workerData: file, parentPort } = require('node:worker_threads'); parentPort.postMessage(new (require('node:sqlite').DatabaseSync)(file, { readOnly: true }).prepare('select source, count(*) n, max(at) last_at from records group by source order by n desc').all());`;
+/** Per-source counts kept by triggers as records come and go, so a status answer never scans the record list. */
+const SOURCES = `
+create table if not exists sources (source text primary key, n integer not null, last_at text, captured text);
+create trigger if not exists sources_add after insert on records begin
+  insert into sources values (new.source, 1, new.at, new.captured_at) on conflict(source) do update
+    set n = n + 1, captured = new.captured_at, last_at = coalesce(max(last_at, excluded.last_at), last_at, excluded.last_at);
+end;
+create trigger if not exists sources_drop after delete on records begin
+  update sources set n = n - 1, last_at = iif(old.at = last_at, (select max(at) from records where source = old.source), last_at)
+  where source = old.source;
+end;
+insert or ignore into sources select source, count(*), max(at), max(captured_at) from records group by source;`;
 
-/** Records and latest time per source, read in a worker thread: the scan is synchronous and on a server's own thread would hold every request. */
-export async function statsApart(root: string) {
-  const w = new Worker(READ, { eval: true, workerData: join(root, 'index.sqlite') });
-  return (await once(w, 'message'))[0] as { source: string; n: number; last_at: string | null }[];
-}
+type SourceCount = { source: string; n: number; last_at: string | null; captured: string };
 
 type Pending = { hash: string; source: string; kind: string; key: string; at: string | null; captured_at: string };
 
@@ -45,6 +50,7 @@ export function openArchive(root: string) {
   mkdirSync(segDir, { recursive: true });
   const db = new DatabaseSync(join(root, 'index.sqlite'));
   db.exec('pragma journal_mode = wal; pragma synchronous = full; pragma busy_timeout = 15000;' + SCHEMA);
+  keepSourceCounts(db);
   const hasHash = db.prepare('select 1 from records where hash = ?');
   const hasKey = db.prepare('select 1 from records where source = ? and key = ? limit 1');
   const getCursor = db.prepare('select data from cursors where path = ?');
@@ -69,7 +75,8 @@ export function openArchive(root: string) {
     writer(): Writer {
       return makeWriter(this);
     },
-    count: () => (db.prepare('select count(*) n from records').get() as { n: number }).n,
+    stats: () => db.prepare('select * from sources where n > 0 order by n desc, source').all() as SourceCount[],
+    count: () => (db.prepare('select coalesce(sum(n), 0) n from sources').get() as { n: number }).n,
     close: () => db.close(),
   };
 }
@@ -135,6 +142,14 @@ function commit(a: Archive, segment: string | null, rows: Pending[], cursors: Ma
   }
 }
 
+/** Counts once from the records an archive already holds, then by trigger. Checked first outside a write lock, since every
+ * open runs this and a lock wait would hold a reader such as the server; a second process to add them finds them all
+ * there (`if not exists`, `or ignore`). If it fails, the open fails and its connection, with the transaction, goes. */
+function keepSourceCounts(db: DatabaseSync) {
+  if (!db.prepare("select 1 from sqlite_master where name = 'sources'").get())
+    db.exec(`begin immediate; ${SOURCES} commit;`);
+}
+
 /** Re-capture records stranded in segments a crash never sealed. */
 export async function salvageOrphans(a: Archive): Promise<number> {
   const w = a.writer();
@@ -166,7 +181,7 @@ export async function indexSegment(a: Archive, s: string): Promise<number> {
 
 /** Rebuild the record index from sealed segments alone. */
 export async function rebuildIndex(a: Archive): Promise<number> {
-  a.db.exec('delete from records');
+  a.db.exec('delete from records; delete from sources');
   let n = 0;
   for (const s of a.segments()) n += await indexSegment(a, s);
   return n;
