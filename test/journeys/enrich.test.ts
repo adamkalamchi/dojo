@@ -145,8 +145,9 @@ test('words found almost everywhere are dropped from the search, so enrichment s
     (await sql.query<{ n: number }>('select count(*)::int n from lexicon')).rows[0].n > 0,
     'a second refresh replaces, not appends',
   );
-  const { warmSearch } = await import('../../src/index/warm.ts');
-  assert.match(await warmSearch(sql), /not installed|pages/, 'warming never fails where pg_prewarm is absent');
+  const { warmSinceRestart } = await import('../../src/index/warm.ts');
+  assert.match(await warmSinceRestart(sql), /not installed|pages/, 'warming never fails where pg_prewarm is absent');
+  assert.equal(await warmSinceRestart(sql), 'already in memory', 'a restart of dojo alone reloads nothing');
   await sql.close();
 });
 
