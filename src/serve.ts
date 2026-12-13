@@ -20,7 +20,7 @@ import { keep, tellProgress } from './hosted/telemetry.ts';
 import { watchCerts } from './hosted/pin.ts';
 import { answerUnlocks } from './hosted/unlock.ts';
 import { refreshLexicon } from './index/lexicon.ts';
-import { warmSearch } from './index/warm.ts';
+import { warmSinceRestart } from './index/warm.ts';
 import { hasFullDiskAccess } from './macapp.ts';
 import { listen } from './mcp/http.ts';
 import { anthropicBatches, collectBatch } from './memory/batch.ts';
@@ -52,12 +52,12 @@ const DREAM_HOUR = 3; // the owner's night, in their time zone (the `timezone` s
 const DIGEST_HOUR = 8; // and their morning
 const ranOn = new Map<string, string>(); // job -> the period (UTC day or hour) it last ran in
 
-/** At startup, in the background: word counts if this index has none yet, then search loaded into memory. */
+/** At startup, in the background: word counts if this index has none yet, then search loaded into memory if Postgres restarted. */
 function prepareSearch(sql: Sql, log: Log) {
   void (async () => {
     if (!(await sql.query("select 1 from derive_state where k = 'lexicon_docs'")).rows.length)
       log(`${stamp()} lexicon: ${await refreshLexicon(sql)} common words`);
-    log(`${stamp()} search warmed: ${await warmSearch(sql)}`);
+    log(`${stamp()} search warmed: ${await warmSinceRestart(sql)}`);
   })().catch((e) => log(`startup search prep failed: ${(e as Error).message}`));
 }
 
