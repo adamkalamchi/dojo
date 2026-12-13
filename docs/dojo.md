@@ -82,9 +82,9 @@ meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done
 
 A new Claude account usually means the same Mac, so most of dojo is already in place: the Mac's install, its key and
 its hooks belong to the computer, not the account, and the server is untouched. First find what is done and say it:
-archive_status shows each source's latest record (Mac sources from today: the Mac needs nothing; Claude app chats from
-today: the instructions line below works), and in a cloud session get_environment shows whether the dojo network
-secret and setup script are there. Then do and ask only what is missing.
+recent_sessions with a provider shows its newest records (imessage or claude-code from today: the Mac needs nothing;
+claude from today: the instructions line below works), and in a cloud session get_environment shows whether the dojo
+network secret and setup script are there. Then do and ask only what is missing.
 
 What lives only in Claude's own settings, so the user makes it:
 

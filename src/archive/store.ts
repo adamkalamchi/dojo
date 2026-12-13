@@ -54,6 +54,7 @@ export function openArchive(root: string) {
   const hasHash = db.prepare('select 1 from records where hash = ?');
   const hasKey = db.prepare('select 1 from records where source = ? and key = ? limit 1');
   const getCursor = db.prepare('select data from cursors where path = ?');
+  const bySources = db.prepare('select distinct segment from records where source in (select value from json_each(?))');
   return {
     root,
     segDir,
@@ -67,11 +68,7 @@ export function openArchive(root: string) {
     segments: () => listSegments(segDir),
     /** Segments holding any record from these sources. */
     segmentsOf: (sources: string[]) =>
-      (
-        db
-          .prepare(`select distinct segment from records where source in (${sources.map(() => '?').join(',')})`)
-          .all(...sources) as { segment: string }[]
-      ).map((r) => r.segment),
+      (bySources.all(JSON.stringify(sources)) as { segment: string }[]).map((r) => r.segment),
     async *read(): AsyncGenerator<Stored> {
       for (const s of listSegments(segDir)) yield* readSegment(join(segDir, s));
     },
