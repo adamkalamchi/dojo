@@ -168,15 +168,16 @@ async function statusText(sql: Sql, p: P): Promise<string> {
   const a = openArchive(p.archive);
   const raw = a.stats();
   a.close();
-  const idx = await indexStats(sql);
+  // independent queries, run at once on the pool: the answer waits for the slowest, not their sum
+  const [idx, filing, names] = await Promise.all([indexStats(sql), filingStats(sql), namesStatus(sql)]);
   return [
     'Raw archive (never deleted):',
     ...raw.map((r) => `  ${r.source}: ${r.n} records, latest ${r.last_at?.slice(0, 10) ?? '?'}`),
     'Searchable turns:',
     ...idx.map((r) => `  ${r.provider}: ${r.turns} turns in ${r.sessions} sessions, ${r.first} to ${r.last}`),
     'Chat threads by how their topic was chosen (owner, model, folder or old default; unfiled):',
-    ...(await filingStats(sql)).map((r) => `  ${r.how}: ${r.n}`),
-    await namesStatus(sql),
+    ...filing.map((r) => `  ${r.how}: ${r.n}`),
+    names,
     'Model spend, last 7 days (by job):',
     `  paid work: ${JSON.stringify(workSplit(p.home, new Date(Date.now() - 7 * 864e5).toISOString()))} USD (rework: an input paid for before)`,
     ...spendByJob(p.home),
