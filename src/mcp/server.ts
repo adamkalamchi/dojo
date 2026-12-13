@@ -1,7 +1,7 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { openArchive } from '../archive/store.ts';
-import { persona, publicUrl, type paths as Paths } from '../config.ts';
+import { persona, type paths as Paths } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { hybridSearch } from '../index/hybrid.ts';
 import { scopeOf } from '../graph/query.ts';
@@ -39,9 +39,10 @@ const INSTRUCTIONS = [
     'chat gets its topic, goal and memory, and becomes memory itself. All of this is silent: never mention internal steps (checking memory, saving, tools, delays) unless the user asks.',
 ].join('\n\n');
 
-/** Every capability is an MCP tool. The product map is generated from these registrations. */
-export function buildServer(sql: Sql, p: P): McpServer {
-  const how = INSTRUCTIONS.replace('SERVER', publicUrl());
+/** Every capability is an MCP tool. The product map is generated from these registrations. `host` is the address the
+ * client reached, taken from its request: a lookup here would run on every request. */
+export function buildServer(sql: Sql, p: P, host = ''): McpServer {
+  const how = INSTRUCTIONS.replace('SERVER', `https://${host}`);
   const s = new McpServer({ name: 'dojo', version: '0.1.0' }, { instructions: `${persona()}\n\n${how}` });
   registerSearchTool(s, sql);
   registerChatTools(s, sql, p);

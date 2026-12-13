@@ -80,7 +80,13 @@ meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done
 
 ## new-account
 
-A new Claude account starts without dojo. Four things live only in Claude's own settings, so the user makes them:
+A new Claude account usually means the same Mac, so most of dojo is already in place: the Mac's install, its key and
+its hooks belong to the computer, not the account, and the server is untouched. First find what is done and say it:
+archive_status shows each source's latest record (Mac sources from today: the Mac needs nothing; Claude app chats from
+today: the instructions line below works), and in a cloud session get_environment shows whether the dojo network
+secret and setup script are there. Then do and ask only what is missing.
+
+What lives only in Claude's own settings, so the user makes it:
 
 - The connector: Settings, Connectors, Add custom connector, named dojo, URL <server>/mcp.
 - Its tool permissions: Always allow for every dojo tool except google and call_api, which stay on Always ask, since
@@ -96,7 +102,8 @@ the account is new; `<server>` is the address dojo's connector instructions name
 
 1. get_environment. The dojo line goes on the Default environment, which every repository uses; its limited network
    is enough, since the network secret opens its host.
-2. The user copies their dojo key on their Mac, unseen: `jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy`. Then
+2. The user copies their dojo key on their Mac, unseen: `jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy` (when the
+   session is attached to that Mac, run it there yourself). Then
    request_credential for the server's host, header Authorization, Bearer, and they paste it into the form.
 3. update_environment with this setup script, replacing an older dojo line:
    `curl -fsS <server>/hook.mjs -o /tmp/dojo-hook.mjs && DOJO_URL=<server> node /tmp/dojo-hook.mjs install-cloud || true`.
