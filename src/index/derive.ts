@@ -3,11 +3,12 @@ import { openArchive, type Archive } from '../archive/store.ts';
 import { sha256 } from '../archive/hash.ts';
 import { readSegment } from '../archive/segment.ts';
 import type { paths as Paths } from '../config.ts';
-import { insertNew, openSql, save, state, type Sql } from './db.ts';
+import { insertNew, kv, openSql, save, state, type Sql } from './db.ts';
 import { learnable, normalize, setSpecs, versions } from './normalize/index.ts';
 import { imessageNames } from './normalize/imessage.ts';
 import type { SourceSpec } from './types.ts';
 import { foldCopies } from './copies.ts';
+import { countTurns } from './query.ts';
 import { add, BATCH, BATCH_COST, flush, fresh, mergeSession } from './batch.ts';
 import { linksIn } from '../graph/links.ts';
 import { applyPathRules, applyPromptRules } from '../topics/apply.ts';
@@ -102,6 +103,7 @@ async function afterDerive(sql: Sql, did: number, touched: string[] | null) {
   if (did) await applyPromptRules(sql, touched); // first words before folder: what they typed wins
   await applyPathRules(sql, touched);
   if (did) await imessageNames(sql, touched);
+  if (did || !(await kv(sql, 'turn_counts'))) await countTurns(sql);
 }
 
 /**

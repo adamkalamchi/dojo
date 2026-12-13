@@ -2,7 +2,7 @@ import { send as request } from '../../hooks/dojo-hook.mjs';
 import { dojoHome, serverUrl } from '../config.ts';
 import { stopped } from '../llm/budget.ts';
 import type { Archive } from '../archive/store.ts';
-import type { Sql } from '../index/db.ts';
+import { count, type Sql } from '../index/db.ts';
 import { learnable } from '../index/normalize/index.ts';
 import { secret } from '../secrets.ts';
 
@@ -19,7 +19,7 @@ export type Needs = {
 
 /** What needs the owner today: people to settle, sources that went quiet, sources captured but unreadable. */
 export async function whatNeedsYou(sql: Sql, archive: Archive, quietDays = 3): Promise<Needs> {
-  const people = (await sql.query<{ n: number }>('select count(*)::int n from er_review')).rows[0].n;
+  const people = await count(sql, 'select count(*)::int n from er_review');
   const last = archive.stats();
   const silent = WATCHED.map((s) => ({ source: s, at: last.find((l) => l.source === s)?.captured }))
     .filter((x) => x.at && Date.now() - Date.parse(x.at) > quietDays * 86400000)

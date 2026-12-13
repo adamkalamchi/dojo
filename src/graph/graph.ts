@@ -4,7 +4,7 @@
 // graph is a view over tables that already exist; what the owner, a model, or an imported system asserts
 // lives in node_facts and edge_facts, replayed from archive events so a rebuild keeps it.
 import { CHAT_SQL } from '../index/providers.ts';
-import type { Sql } from '../index/db.ts';
+import { count, type Sql } from '../index/db.ts';
 
 export const GRAPH_TABLES_SCHEMA = `
 create table if not exists node_facts (id text primary key, type text not null, name text not null, note text, at timestamptz not null);
@@ -109,5 +109,5 @@ export async function refreshMentions(sql: Sql, cap = 500) {
       join (select min(id) id, lower(name) k from nodes where type in ('person', 'company') and id <> 'me' group by 2 having count(*) = 1) n on n.k = lower(c ->> 'name')
       where m.subject like 'clean:%';
     truncate mentions; insert into mentions select distinct * from found`);
-  return (await sql.query<{ n: number }>('select count(*)::int n from mentions')).rows[0].n;
+  return count(sql, 'select count(*)::int n from mentions');
 }

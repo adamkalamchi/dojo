@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import type { Sql } from '../index/db.ts';
+import { count, type Sql } from '../index/db.ts';
 import { secretList } from '../secrets.ts';
 import { rebuildEntities } from './entities.ts';
 import { ownNames } from './names.ts';
@@ -252,9 +252,5 @@ async function saveReview(sql: Sql, review: Pair[], personOf: Map<string, string
 export async function dropOrphanSummaries(sql: Sql): Promise<number> {
   const gone = `(subject = 'profile' or (subject ~ '^(person|company|place):' and not exists (select 1 from nodes n where n.id = split_part(subject, '#', 1))))`;
   for (const table of ['memory_covered', 'memory_versions']) await sql.query(`delete from ${table} where ${gone}`);
-  return (
-    await sql.query<{ n: number }>(
-      `with d as (delete from memories where ${gone} returning 1) select count(*)::int n from d`,
-    )
-  ).rows[0].n;
+  return count(sql, `with d as (delete from memories where ${gone} returning 1) select count(*)::int n from d`);
 }

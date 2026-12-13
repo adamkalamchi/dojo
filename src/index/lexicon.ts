@@ -1,7 +1,7 @@
 // How common each word is across everything captured, so a search can drop words that appear almost
 // everywhere (inverse document frequency). A word in nearly half of all turns turns a millisecond search into seconds.
 // Rebuilt nightly from the search index itself; only common words are kept, so the table stays small.
-import { kv, setKv, type Sql } from './db.ts';
+import { count, kv, setKv, type Sql } from './db.ts';
 
 const KEEP = 1_000; // words rarer than this are never slow, so they are not stored: absent means rare
 export const COMMON = 0.004; // a word in more than this share of turns adds time, not meaning
@@ -9,7 +9,7 @@ const EVERYWHERE = 0.03; // ...unless it is one of a question's three rarest wor
 const MIN_WORDS = 3;
 
 export async function refreshLexicon(sql: Sql): Promise<number> {
-  const docs = (await sql.query<{ n: number }>('select count(*)::int n from turns')).rows[0].n;
+  const docs = await count(sql, 'select count(*)::int n from turns');
   await sql.tx(async (t) => {
     await t.query('delete from lexicon');
     await t.query(`insert into lexicon select word, ndoc from ts_stat('select tsv from turns') where ndoc >= $1`, [
@@ -17,7 +17,7 @@ export async function refreshLexicon(sql: Sql): Promise<number> {
     ]);
     await setKv(t, 'lexicon_docs', String(docs));
   });
-  return (await sql.query<{ n: number }>('select count(*)::int n from lexicon')).rows[0].n;
+  return count(sql, 'select count(*)::int n from lexicon');
 }
 
 /**

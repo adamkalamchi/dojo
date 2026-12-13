@@ -27,6 +27,8 @@ export const state = async <T>(sql: Sql, k: string, fallback: T): Promise<T> => 
   return v ? (JSON.parse(v) as T) : fallback;
 };
 export const save = (sql: Sql, k: string, v: unknown) => setKv(sql, k, JSON.stringify(v));
+/** The `n` a counting query selects. */
+export const count = async (sql: Sql, q: string) => (await sql.query<{ n: number }>(q)).rows[0].n;
 
 /** A row, unless one with its key is there already: an archive event replayed again, or a mark set once. */
 export const insertNew = (sql: Sql, table: string, row: unknown[], key = '') =>

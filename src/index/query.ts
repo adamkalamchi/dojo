@@ -1,4 +1,4 @@
-import type { Sql } from './db.ts';
+import { save, state, type Sql } from './db.ts';
 
 export type Hit = {
   session_id: string;
@@ -102,11 +102,13 @@ export async function sessionTurns(sql: Sql, cited: string, offset = 0, limit = 
   return { session, members, turns: rows };
 }
 
-export async function indexStats(sql: Sql) {
-  return (
-    await sql.query<{ provider: string; sessions: number; turns: number; first: string; last: string }>(
-      `select provider, count(distinct session_id)::int sessions, count(*)::int turns, min(at)::date::text first, max(at)::date::text last
-     from turns group by provider order by turns desc`,
-    )
-  ).rows;
+type TurnCount = { provider: string; sessions: number; turns: number; first: string; last: string };
+
+/** Turns per provider, counted where turns are written or removed (it reads every turn), so a request only reads it. */
+export async function countTurns(sql: Sql) {
+  const q = `select provider, count(distinct session_id)::int sessions, count(*)::int turns, min(at)::date::text first,
+    max(at)::date::text last from turns group by provider order by turns desc`;
+  await save(sql, 'turn_counts', (await sql.query<TurnCount>(q)).rows);
 }
+
+export const indexStats = (sql: Sql) => state<TurnCount[]>(sql, 'turn_counts', []);
