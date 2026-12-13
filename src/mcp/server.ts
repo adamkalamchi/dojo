@@ -166,7 +166,7 @@ const filingStats = async (sql: Sql) =>
 
 async function statusText(sql: Sql, p: P): Promise<string> {
   const a = openArchive(p.archive);
-  const raw = a.stats() as { source: string; n: number; last_at: string | null }[];
+  const raw = a.stats();
   a.close();
   const idx = await indexStats(sql);
   return [
