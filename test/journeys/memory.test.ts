@@ -11,6 +11,7 @@ import type { MemoryInput, MemoryModel } from '../../src/memory/model.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
 import { BudgetError } from '../../src/llm/budget.ts';
+import { applyEvents } from '../../src/topics/apply.ts';
 import { newFact, recordEvents } from '../../src/topics/events.ts';
 import { makeHome } from '../fixtures.ts';
 
@@ -211,9 +212,11 @@ test('about answers from memory and timeline; recall_as_of sees only what existe
     JSON.stringify({ dream: { max_usd: 1, approved_at: 'x' }, recall: { max_usd: 1, approved_at: 'x' } }),
   );
   const seen: MemoryInput[] = [];
+  let hold = false;
   const model = () => ({
     async write(i: MemoryInput) {
       seen.push(i);
+      if (hold) await new Promise(() => {});
       return { memory: `as of ${i.asOf ?? 'now'} [1]`, model: 'claude-haiku-5-5', usage: { input: 1, output: 1 } };
     },
   });
@@ -230,6 +233,15 @@ test('about answers from memory and timeline; recall_as_of sees only what existe
     await call('about', { subject: 'falcon' }),
     /# Falcon \(topic\)[\s\S]*as of now \[1\][\s\S]*Latest timeline[^\n]*\n\[[0-9a-f]{6}\] /,
   );
+  hold = true; // the next rewrite never ends; the look-up must not wait for it
+  const at = new Date().toISOString();
+  await applyEvents(sql, [
+    { type: 'statement.add', facet: 'about', by: 'owner', at, id: 's1', node: 'topic:falcon', text: 'on hold' },
+  ]);
+  assert.match(await call('about', { subject: 'falcon' }), /as of now \[1\]/, 'a written memory answers at once');
+  for (let i = 0; seen.length < 2 && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.equal(seen.length, 2, 'and its rewrite started behind the answer');
+  hold = false;
   assert.match(await call('recall_as_of', { subject: 'falcon', date: '2026-01-02' }), /as of 2026-01-02/);
   assert.match(
     await call('recall_as_of', { subject: 'falcon', date: '2025-06-01' }),
