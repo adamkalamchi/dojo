@@ -13,6 +13,7 @@ import { evidence, fmtEvidence } from '../memory/evidence.ts';
 import { anthropicMemoryModel, type MemoryModel } from '../memory/model.ts';
 import { askWhich, resolveSubject } from '../memory/resolve.ts';
 import { facetOf, type Subject } from '../memory/facets.ts';
+import { EVIDENCE } from '../graph/vocab.ts';
 import { day, text, tools } from './format.ts';
 
 /** "Tell me about X" and "what did I think about X then": memory plus timeline, recall rebuilt from evidence. */
@@ -98,7 +99,7 @@ async function aboutText(sql: Sql, subj: Subject, mem: Awaited<ReturnType<typeof
     ),
     sql.query<{ rel: string; other: string; name: string | null; out: boolean }>(
       `select e.rel, case when e.src = $1 then e.dst else e.src end other, n.name, e.src = $1 out from edges e
-       join nodes n on n.id = case when e.src = $1 then e.dst else e.src end where (e.src = $1 or e.dst = $1) and e.rel not in ('in', 'holds', 'mentions') limit 40`,
+       join nodes n on n.id = case when e.src = $1 then e.dst else e.src end where (e.src = $1 or e.dst = $1) and e.rel not in (${EVIDENCE.map((r) => `'${r}'`)}) limit 40`,
       [subj.key],
     ),
   ]);
