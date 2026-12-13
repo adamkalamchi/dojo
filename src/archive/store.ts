@@ -1,6 +1,8 @@
+import { once } from 'node:events';
 import { mkdirSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Worker } from 'node:worker_threads';
 import { alive } from '../lock.ts';
 import { canonical, sha256 } from './hash.ts';
 import { listOrphans, listSegments, openSegment, readSegment, type SegmentWriter } from './segment.ts';
@@ -14,6 +16,14 @@ create table if not exists records (
   at text, segment text not null, captured_at text not null);
 create index if not exists records_source_key on records(source, key);
 create table if not exists cursors (path text primary key, data text not null);`;
+
+const READ = `const { workerData: file, parentPort } = require('node:worker_threads'); parentPort.postMessage(new (require('node:sqlite').DatabaseSync)(file, { readOnly: true }).prepare('select source, count(*) n, max(at) last_at from records group by source order by n desc').all());`;
+
+/** Records and latest time per source, read in a worker thread: the scan is synchronous and on a server's own thread would hold every request. */
+export async function statsApart(root: string) {
+  const w = new Worker(READ, { eval: true, workerData: join(root, 'index.sqlite') });
+  return (await once(w, 'message'))[0] as { source: string; n: number; last_at: string | null }[];
+}
 
 type Pending = { hash: string; source: string; kind: string; key: string; at: string | null; captured_at: string };
 
@@ -38,6 +48,7 @@ export function openArchive(root: string) {
   const hasHash = db.prepare('select 1 from records where hash = ?');
   const hasKey = db.prepare('select 1 from records where source = ? and key = ? limit 1');
   const getCursor = db.prepare('select data from cursors where path = ?');
+  const bySources = db.prepare('select distinct segment from records where source in (select value from json_each(?))');
   return {
     root,
     segDir,
@@ -51,19 +62,13 @@ export function openArchive(root: string) {
     segments: () => listSegments(segDir),
     /** Segments holding any record from these sources. */
     segmentsOf: (sources: string[]) =>
-      (
-        db
-          .prepare(`select distinct segment from records where source in (${sources.map(() => '?').join(',')})`)
-          .all(...sources) as { segment: string }[]
-      ).map((r) => r.segment),
+      (bySources.all(JSON.stringify(sources)) as { segment: string }[]).map((r) => r.segment),
     async *read(): AsyncGenerator<Stored> {
       for (const s of listSegments(segDir)) yield* readSegment(join(segDir, s));
     },
     writer(): Writer {
       return makeWriter(this);
     },
-    stats: () =>
-      db.prepare('select source, count(*) n, max(at) last_at from records group by source order by n desc').all(),
     count: () => (db.prepare('select count(*) n from records').get() as { n: number }).n,
     close: () => db.close(),
   };

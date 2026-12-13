@@ -89,7 +89,7 @@ async function dispatch(sql: Sql, p: P, req: IncomingMessage, res: ServerRespons
   } catch (e) {
     return json(res, (e as Error).message === 'too_large' ? 413 : 400, { error: 'invalid_json' });
   }
-  if (url === '/mcp') return mcp(buildServer(sql, p), req, res, body);
+  if (url === '/mcp') return mcp(buildServer(sql, p, req.headers.host), req, res, body);
   const h = HOOKS[url];
   if (!h) return json(res, 404, { error: 'not_found' });
   json(res, 200, await h({ sql, archive: p.archive, home: p.home }, body ?? {}));
