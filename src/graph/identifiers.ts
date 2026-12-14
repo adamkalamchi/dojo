@@ -16,6 +16,9 @@ export function normPhone(v: string): string | null {
 export const NOT_A_PERSON =
   /^(no-?reply|do-?not-?reply|notifications?|mailer-daemon|postmaster|bounces?|newsletters?|news|updates|alerts?|support|info|hello|team|billing|receipts?|calendar-notification|invitations?)([+.@-]|$)|@(group|resource|import)\.calendar\.google\.com$|(alumni|events)@/i; // and Google's shared calendars and rooms, and list addresses
 
+/** A mail provider anyone signs up at (a domain, regex source for code and SQL): its address names no employer. */
+export const FREEMAIL = String.raw`^(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|fastmail|hey|comcast|verizon|att)\.[a-z.]+$`;
+
 /** "Name <a@b.c>, d@e.f" -> identifiers for a session. */
 export function emailsIn(header: string | undefined | null, session: string, role: string): Ident[] {
   return (header ?? '').split(/,(?=(?:[^"]*"[^"]*")*[^"]*$)/).flatMap((part) => {

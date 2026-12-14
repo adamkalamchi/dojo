@@ -85,3 +85,49 @@ test("a checked company's handle and sites fold into one company, and threads th
   ]);
   await sql.close();
 });
+
+test("a mail provider's address names no employer, and a card that also holds a school's address names neither", async () => {
+  const sql = await openSql(makeHome().pg);
+  await sql.query(
+    `insert into people (id, name) values ('a', 'Ada'), ('b', 'Bo'), ('c', 'Cy'), ('d', 'Di'), ('k', 'Kit')`,
+  );
+  await sql.query(`insert into person_ids values ('a', 'email', 'ada@gmail.example'), ('b', 'email', 'bo@gmail.example'),
+    ('c', 'email', 'cy@bigsearch.example'), ('d', 'email', 'di@bigsearch.example'), ('k', 'email', 'kit@bigsearch.example')`);
+  await sql.query(`insert into contact_cards (key, name, emails, phones, org) values
+    ('c1', 'Cy Marsh', '{cy@bigsearch.example,cy@northwind.example}', '{}', 'Northwind Group'),
+    ('c2', 'Kit Lane', '{kit@bigsearch.example,kit@northwind.example,kit@gmail.example}', '{}', 'Northwind Group'),
+    ('c3', 'Di Holt', '{di@bigsearch.example,di@gmail.example}', '{}', 'Big Search')`);
+  await sql.query(`insert into sessions (id, provider, last_at) values ('t1', 'gmail', now())`);
+  await sql.query(
+    `insert into session_ids (session_id, kind, value, role) values ('t1', 'link', 'gmail.example', 'seen')`,
+  );
+  await applyEvents(sql, [
+    {
+      type: 'link.check' as const,
+      key: 'gmail.example', // the provider's site redirects to its parent company's
+      domain: 'bigsearch.example',
+      company: true,
+      name: 'Big Search',
+      about: null,
+      distinct: false,
+      model: 'claude-haiku-5-5',
+      at: '2026-11-24T00:00:00Z',
+    },
+  ]);
+  await rebuildEntities(sql);
+  assert.deepEqual(
+    (await sql.query("select name from companies where id = 'co:bigsearch.example'")).rows,
+    [{ name: 'Big Search' }],
+    'named by the card with one work domain, not by two that also hold a school address',
+  );
+  assert.deepEqual(
+    (
+      await sql.query(
+        "select src from edges where rel = 'works_at' and dst = 'company:co:bigsearch.example' order by src",
+      )
+    ).rows.map((r) => r.src),
+    ['person:c', 'person:d', 'person:k'],
+    'a Gmail address is no job at the company behind Gmail',
+  );
+  await sql.close();
+});
