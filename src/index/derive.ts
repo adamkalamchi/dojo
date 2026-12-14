@@ -3,12 +3,13 @@ import { openArchive, type Archive } from '../archive/store.ts';
 import { sha256 } from '../archive/hash.ts';
 import { readSegment } from '../archive/segment.ts';
 import type { paths as Paths } from '../config.ts';
-import { insertNew, openSql, save, state, type Sql } from './db.ts';
+import { insertNew, kv, openSql, save, state, type Sql } from './db.ts';
 import { learnable, normalize, setSpecs, versions } from './normalize/index.ts';
 import { dropHandleThreads } from './normalize/imessage.ts';
 import { textNames } from './normalize/texts.ts';
 import type { SourceSpec } from './types.ts';
 import { foldCopies } from './copies.ts';
+import { countTurns } from './query.ts';
 import { add, BATCH, BATCH_COST, flush, fresh, mergeSession } from './batch.ts';
 import { linksIn } from '../graph/links.ts';
 import { applyPathRules, applyPromptRules } from '../topics/apply.ts';
@@ -53,13 +54,11 @@ async function redoChangedSources(sql: Sql, a: Archive, full: boolean): Promise<
   );
   setSpecs(learned);
   // A learned source's version is its description: a new or corrected one re-reads it.
-  const others = (a.db.prepare('select distinct source from records').all() as { source: string }[])
-    .map((r) => r.source)
-    .filter(learnable);
+  const others = a.stats().filter((r) => learnable(r.source));
   const now: Record<string, number | string> = {
     ...versions(),
     ...Object.fromEntries(
-      others.map((s) => [s, `read:${sha256(JSON.stringify(learned.get(s) ?? null)).slice(0, 12)}`]),
+      others.map(({ source: s }) => [s, `read:${sha256(JSON.stringify(learned.get(s) ?? null)).slice(0, 12)}`]),
     ),
   };
   const seen = await state<Record<string, number | string>>(sql, 'versions', {});
@@ -106,6 +105,7 @@ async function afterDerive(sql: Sql, did: number, touched: string[] | null) {
   await applyPathRules(sql, touched);
   if (did) await textNames(sql, touched);
   if (did) await dropHandleThreads(sql);
+  if (did || !(await kv(sql, 'turn_counts'))) await countTurns(sql);
 }
 
 /**

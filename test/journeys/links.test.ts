@@ -85,3 +85,58 @@ test("a checked company's handle and sites fold into one company, and threads th
   ]);
   await sql.close();
 });
+
+test("a mail provider's address names no employer, and neither a card that also holds a school's address nor one card or a product's site alone names a company", async () => {
+  const sql = await openSql(makeHome().pg);
+  await sql.query(
+    `insert into people (id, name) values ('a', 'Ada'), ('b', 'Bo'), ('c', 'Cy'), ('d', 'Di'), ('k', 'Kit')`,
+  );
+  await sql.query(`insert into person_ids values ('a', 'email', 'ada@gmail.example'), ('b', 'email', 'bo@gmail.example'),
+    ('c', 'email', 'cy@globex.example'), ('d', 'email', 'di@globex.example'), ('k', 'email', 'kit@globex.example')`);
+  await sql.query(`insert into contact_cards (key, name, emails, phones, org) values
+    ('c1', 'Cy Marsh', '{cy@globex.example,cy@northwind.example}', '{}', 'Northwind Group'),
+    ('c2', 'Kit Lane', '{kit@globex.example,kit@northwind.example,kit@gmail.example}', '{}', 'Northwind Group'),
+    ('c3', 'Di Holt', '{di@globex.example,di@gmail.example}', '{}', 'Heron Kiln')`);
+  await sql.query(`insert into sessions (id, provider, last_at) values ('t1', 'gmail', now())`);
+  await sql.query(
+    `insert into session_ids (session_id, kind, value, role) values ('t1', 'link', 'gmail.example', 'seen'), ('t1', 'link', 'heronlabs.example', 'seen')`,
+  );
+  await applyEvents(sql, [
+    {
+      type: 'link.check' as const,
+      key: 'gmail.example', // the provider's site redirects to its parent company's
+      domain: 'globex.example',
+      company: true,
+      name: 'Globex',
+      about: null,
+      distinct: false,
+      model: 'claude-haiku-5-5',
+      at: '2026-11-24T00:00:00Z',
+    },
+    {
+      type: 'link.check' as const,
+      key: 'heronlabs.example', // a product's site that redirects to its company's
+      domain: 'globex.example',
+      company: true,
+      name: 'Heron Labs',
+      about: null,
+      distinct: true,
+      model: 'claude-haiku-5-5',
+      at: '2026-11-24T00:00:00Z',
+    },
+  ]);
+  await rebuildEntities(sql);
+  assert.deepEqual(
+    (await sql.query("select name from companies where id = 'co:globex.example'")).rows,
+    [{ name: 'Globex' }],
+    'named by its domain: two cards that also hold a school address name nothing, nor does one card alone or a product site',
+  );
+  assert.deepEqual(
+    (
+      await sql.query("select src from edges where rel = 'works_at' and dst = 'company:co:globex.example' order by src")
+    ).rows.map((r) => r.src),
+    ['person:c', 'person:d', 'person:k'],
+    'a Gmail address is no job at the company behind Gmail',
+  );
+  await sql.close();
+});

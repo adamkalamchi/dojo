@@ -13,6 +13,7 @@ import { evidence, fmtEvidence } from '../memory/evidence.ts';
 import { anthropicMemoryModel, type MemoryModel } from '../memory/model.ts';
 import { askWhich, resolveSubject } from '../memory/resolve.ts';
 import { facetOf, type Subject } from '../memory/facets.ts';
+import { EVIDENCE } from '../graph/vocab.ts';
 import { day, text, tools } from './format.ts';
 
 /** "Tell me about X" and "what did I think about X then": memory plus timeline, recall rebuilt from evidence. */
@@ -35,23 +36,23 @@ export function registerMemoryTools(s: McpServer, c: Ctx, model: () => MemoryMod
   );
 }
 
-/** The subject's memory, brought up to date now (the long tail is written on demand, within the budget), with what they said,
- * its timeline and links. A look-up counts as use, so the background keeps it current for 30 days. */
+/** The subject's memory as it stands, with what they said, its timeline and links. A look-up counts as use, so the
+ * background keeps it current for 30 days; the rewrite (minutes for a busy node) runs after the answer, and is waited
+ * for only when nothing is written yet (the long tail is written on demand, within the budget). */
 async function aboutOf({ sql, archive, home }: Ctx, model: () => MemoryModel, subject: string) {
   if (subject.startsWith('dojo:')) return guide(subject.slice(5).trim().toLowerCase());
   const subj = await resolveSubject(sql, subject);
   if (!subj) return askWhich(sql, subject, `Nothing found for "${subject}". Try search.`);
-  await sql.query(
-    `insert into thread_seen values ('about', $1, now()) on conflict (session_id, node) do update set at = now()`,
-    [subj.key],
-  );
-  try {
-    await writeMemory({ sql, archive, home }, model(), subj);
-  } catch {
-    /* no budget or key: the summary as it stands, or the timeline only */
-  }
-  return aboutText(sql, subj, await getMemory(sql, subj.id));
+  await sql.query(SEEN, [subj.key]);
+  const mem = await getMemory(sql, subj.id);
+  const done = () => rewriting.delete(subj.id);
+  const rewrite = rewriting.get(subj.id) ?? writeMemory({ sql, archive, home }, model(), subj).catch(done); // no budget or key: the memory as it stands
+  rewriting.set(subj.id, rewrite.finally(done));
+  return aboutText(sql, subj, mem ?? (await rewrite.then(() => getMemory(sql, subj.id))));
 }
+
+const SEEN = `insert into thread_seen values ('about', $1, now()) on conflict (session_id, node) do update set at = now()`;
+const rewriting = new Map<string, Promise<unknown>>(); // one rewrite per subject at a time: repeated look-ups never pay twice
 
 /** How dojo works, for the user, from its one source (docs/dojo.md): the overview and its parts, or one part. */
 function guide(part: string): string {
@@ -98,7 +99,7 @@ async function aboutText(sql: Sql, subj: Subject, mem: Awaited<ReturnType<typeof
     ),
     sql.query<{ rel: string; other: string; name: string | null; out: boolean }>(
       `select e.rel, case when e.src = $1 then e.dst else e.src end other, n.name, e.src = $1 out from edges e
-       join nodes n on n.id = case when e.src = $1 then e.dst else e.src end where (e.src = $1 or e.dst = $1) and e.rel not in ('in', 'holds', 'mentions') limit 40`,
+       join nodes n on n.id = case when e.src = $1 then e.dst else e.src end where (e.src = $1 or e.dst = $1) and e.rel not in (${EVIDENCE.map((r) => `'${r}'`)}) limit 40`,
       [subj.key],
     ),
   ]);

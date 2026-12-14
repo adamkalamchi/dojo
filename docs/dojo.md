@@ -59,7 +59,7 @@ retire one.
 Claude Code on your Mac gets dojo through hooks installed with dojo: each session starts with your profile and the
 next open setup step, and each message brings its memory. Claude Code's cloud sessions get the same hooks from the
 cloud environment's setup script and a network secret carrying your dojo key, so every cloud session has your memory
-in any repository. The Claude apps get it through the connector, plus one line in Claude's Settings, Profile, personal preferences that
+in any repository. The Claude apps get it through the connector, plus one line in Claude's Settings, Your Claude, Instructions that
 has Claude call dojo's turn tool on every chat and voice message, so each is saved and answered from memory.
 
 ## privacy
@@ -77,6 +77,38 @@ nobody can open your data, the operator included.
 Setup runs in chat. Your Mac installs dojo, names your server and unlocks it; then each new Claude Code session names
 the next open step: your model key, your history with other assistants (ChatGPT, Claude, Gemini, Grok), Google,
 meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done later.
+
+## new-account
+
+A new Claude account usually means the same Mac, so most of dojo is already in place: the Mac's install, its key and
+its hooks belong to the computer, not the account, and the server is untouched. First find what is done and say it:
+recent_sessions with a provider shows its newest records (imessage or claude-code from today: the Mac needs nothing;
+claude from today: the instructions line below works), and in a cloud session get_environment shows whether the dojo
+network secret and setup script are there. Then do and ask only what is missing.
+
+What lives only in Claude's own settings, so the user makes it:
+
+- The connector: Settings, Connectors, Add custom connector, named dojo, URL <server>/mcp.
+- Its tool permissions: Always allow for every dojo tool except google and call_api, which stay on Always ask, since
+  they act in the user's accounts and spend through their keys.
+- The line that saves every chat and voice message: Settings, Your Claude, Instructions (not Claude Code's own
+  instructions, where dojo's hooks already do this, so the line would save each message twice). They paste exactly:
+  "In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer."
+- Claude's own memory off (Settings, Capabilities: memory from chat history, and search of past chats), so dojo is
+  the one memory: two would disagree, and Claude's holds only what was said in Claude.
+
+The rest the agent does in a Claude Code cloud session, when its messages carry no dojo "Topic:" line or the user says
+the account is new; `<server>` is the address dojo's connector instructions name:
+
+1. get_environment. The dojo line goes on the Default environment, which every repository uses; its limited network
+   is enough, since the network secret opens its host.
+2. The user copies their dojo key on their Mac, unseen: `jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy` (when the
+   session is attached to that Mac, run it there yourself). Then
+   request_credential for the server's host, header Authorization, Bearer, and they paste it into the form.
+3. update_environment with this setup script, replacing an older dojo line:
+   `curl -fsS <server>/hook.mjs -o /tmp/dojo-hook.mjs && DOJO_URL=<server> node /tmp/dojo-hook.mjs install-cloud || true`.
+   It is for the cloud only: run on a Mac it rewrites that Mac's hooks.
+4. Run the same line in this session so its hooks start now; the next new cloud session proves the script.
 
 ## billing
 

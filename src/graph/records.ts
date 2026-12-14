@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Sql } from '../index/db.ts';
-import { NOT_A_PERSON } from './identifiers.ts';
+import { FREEMAIL, NOT_A_PERSON } from './identifiers.ts';
 
 /** One input row for the scorer: a contact card, or an identity seen in mail, calendar or messages. */
 export type ErRecord = {
@@ -96,9 +96,8 @@ export async function exportRecords(sql: Sql, owner: Set<string>): Promise<ErRec
   );
 }
 
-const FREEMAIL =
-  /@(gmail|googlemail|yahoo|ymail|hotmail|outlook|live|msn|icloud|me|mac|aol|proton|protonmail|pm|gmx|fastmail|hey|comcast|verizon|att)\.[a-z.]+$/;
-const domainOf = (r: ErRecord) => r.emails.map((e) => e.split('@')[1]).find((d) => d && !FREEMAIL.test(`@${d}`));
+const freemail = new RegExp(FREEMAIL);
+const domainOf = (r: ErRecord) => r.emails.map((e) => e.split('@')[1]).find((d) => d && !freemail.test(d));
 
 /**
  * A phone held by differently named people who share a company email domain is the company's

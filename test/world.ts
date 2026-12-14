@@ -107,6 +107,7 @@ export const WORDS = [
   'Miyagi',
   'Nitro',
   'Opus',
+  'Outlook',
   'Slides',
   'Sonnet',
   'Telegram',

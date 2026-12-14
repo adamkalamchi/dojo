@@ -5,7 +5,7 @@
 // the reader records "this session is a copy of that one" and this pass folds the copy in: its new
 // messages and links move over, its repeats go, and a merged document keeps its fullest text. A
 // session marked DROP (canonical '': a run that was not the owner's) goes entirely.
-import type { Sql } from './db.ts';
+import { count, type Sql } from './db.ts';
 import { owner } from '../config.ts';
 
 export const COPIES_SCHEMA = `
@@ -33,15 +33,15 @@ async function moveLateLinks(t: Sql): Promise<number> {
   let n = 0;
   for (const table of ['session_ids', 'filing', 'mentions']) {
     const cols = LINK_COLS[table];
-    const moved = await t.query<{
-      n: number;
-    }>(`with m as (select x.*, a.canonical from ${table} x join session_alias a on a.alias = x.session_id
+    n += await count(
+      t,
+      `with m as (select x.*, a.canonical from ${table} x join session_alias a on a.alias = x.session_id
         where a.canonical <> '' and a.canonical <> a.alias and not exists (select 1 from sessions s where s.id = x.session_id)),
       ins as (insert into ${table} (session_id, ${cols}) select canonical, ${cols} from m on conflict do nothing)
-      select count(*)::int n from m`);
+      select count(*)::int n from m`,
+    );
     await t.query(`delete from ${table} x using session_alias a where a.alias = x.session_id and a.canonical <> '' and a.canonical <> a.alias
       and not exists (select 1 from sessions s where s.id = x.session_id)`);
-    n += moved.rows[0].n;
   }
   return n;
 }
@@ -122,11 +122,10 @@ async function dropMarked(t: Sql): Promise<number> {
   );
   for (const table of ['turns', 'thread_goals', ...LINKED])
     await t.query(`delete from ${table} x using gone g where x.session_id = g.id`);
-  return (
-    await t.query<{ n: number }>(
-      'with d as (delete from sessions s using gone g where s.id = g.id returning 1) select count(*)::int n from d',
-    )
-  ).rows[0].n;
+  return count(
+    t,
+    'with d as (delete from sessions s using gone g where s.id = g.id returning 1) select count(*)::int n from d',
+  );
 }
 
 /** Links, filing and what summaries read move to the canonical session; where it already has the same one, the copy's goes. */
@@ -142,13 +141,12 @@ async function moveLinks(t: Sql) {
 
 /** A meeting Granola holds keeps Granola's text, which names its speakers, whether its old copies folded in before or after. */
 async function granolaText(t: Sql): Promise<number> {
-  return (
-    await t.query<{
-      n: number;
-    }>(`with d as (delete from turns d using sessions s where s.id like 'granola:%' and d.session_id = s.id
+  return count(
+    t,
+    `with d as (delete from turns d using sessions s where s.id like 'granola:%' and d.session_id = s.id
       and d.role = 'doc' and d.id not like 'granola:%' and exists (select 1 from turns x where x.session_id = s.id and x.id like 'granola:%')
-    returning 1) select count(*)::int n from d`)
-  ).rows[0].n;
+    returning 1) select count(*)::int n from d`,
+  );
 }
 
 /**
@@ -214,7 +212,7 @@ export async function foldCopies(sql: Sql): Promise<number> {
     const dropped = await nameCopies(t);
     await t.query(`create temp table fold on commit drop as
       select a.alias, a.canonical from session_alias a join sessions s on s.id = a.alias where a.alias <> a.canonical and a.canonical <> ''`);
-    const n = (await t.query<{ n: number }>('select count(*)::int n from fold')).rows[0].n;
+    const n = await count(t, 'select count(*)::int n from fold');
     const late = await moveLateLinks(t);
     if (!n) return dropped + late + (await granolaText(t));
     await t.query('create index on fold (alias)');

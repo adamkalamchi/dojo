@@ -1,6 +1,6 @@
 import { appendRecords } from '../archive/serial.ts';
 import type { Stored } from '../archive/types.ts';
-import type { Sql } from './db.ts';
+import { count, type Sql } from './db.ts';
 import type { Derived } from './types.ts';
 
 export const EMBED_SCHEMA = `
@@ -82,12 +82,9 @@ let pgvector: boolean | undefined;
 
 /** pgvector (the server) keeps one copy in an indexed vector column; elsewhere vectors stay as real[]. */
 export async function hasPgvector(sql: Sql): Promise<boolean> {
-  pgvector ??=
-    (
-      await sql.query<{ n: number }>(
-        "select count(*)::int n from information_schema.columns where table_name = 'embeddings' and column_name = 'v'",
-      )
-    ).rows[0].n > 0;
+  const q =
+    "select count(*)::int n from information_schema.columns where table_name = 'embeddings' and column_name = 'v'";
+  pgvector ??= (await count(sql, q)) > 0;
   return pgvector;
 }
 

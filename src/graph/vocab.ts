@@ -1,13 +1,9 @@
 // The relations an edge may have. A closed list keeps the graph queryable; anything else is kept as
 // `related_to` with the original word in the note, so nothing said is lost.
+/** Evidence: a node to the records it appears in. Not links between nodes, so a node's links leave them out. */
+export const EVIDENCE = ['in', 'holds', 'mentions', 'wrote', 'corrected_in', 'spoke_in'] as const;
 export const RELS = [
-  // evidence: a node to the records it appears in
-  'in',
-  'holds',
-  'mentions',
-  'wrote',
-  'corrected_in',
-  'spoke_in',
+  ...EVIDENCE,
   // structure
   'needs',
   'part_of',

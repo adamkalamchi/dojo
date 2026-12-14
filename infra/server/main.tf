@@ -67,12 +67,18 @@ resource "aws_iam_role_policy_attachment" "ssm" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore"
 }
 
+# Where the owner's apps write outside the archive: configuration, one SecureString per app under /dojo/app-writes, each
+# "bucket/key" (a trailing * for a prefix). Sensitive, so a plan in a public log never shows where.
+data "aws_ssm_parameters_by_path" "app_writes" {
+  path = "/dojo/app-writes"
+}
+
 resource "aws_iam_role_policy" "server" {
   name = "dojo-server"
   role = aws_iam_role.server.id
   policy = jsonencode({
     Version = "2012-10-17"
-    Statement = [
+    Statement = concat([for w in data.aws_ssm_parameters_by_path.app_writes.values : { Effect = "Allow", Action = ["s3:PutObject"], Resource = "arn:aws:s3:::${w}" }], [
       { Effect = "Allow", Action = ["s3:ListBucket"], Resource = ["arn:aws:s3:::${local.archive}", aws_s3_bucket.deploy.arn] },
       { Effect = "Allow", Action = ["s3:PutObject", "s3:GetObject", "s3:GetObjectAttributes"], Resource = "arn:aws:s3:::${local.archive}/*" },
       { Effect = "Allow", Action = ["s3:GetObject"], Resource = "${aws_s3_bucket.deploy.arn}/*" },
@@ -85,7 +91,7 @@ resource "aws_iam_role_policy" "server" {
       # Rotating sign-ins store their newest token (a Google reconnect, a refresh that rotates it; an app's too): only
       # secrets named as one ("... refresh token", "... OAuth") are writable.
       { Effect = "Allow", Action = ["ssm:PutParameter"], Resource = [for p in ["*_refresh_token*", "*_OAuth"] : "arn:aws:ssm:us-east-1:${local.account}:parameter/dojo/secret/${p}"] },
-    ]
+    ])
   })
 }
 

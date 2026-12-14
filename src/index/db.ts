@@ -1,5 +1,6 @@
 import { PGlite } from '@electric-sql/pglite';
 import { lock } from '../lock.ts';
+import { sha256 } from '../archive/hash.ts';
 import { GRAPH_SCHEMA } from '../graph/store.ts';
 import { ENTITY_SCHEMA } from '../graph/entities.ts';
 import { EMBED_SCHEMA } from './embeddings.ts';
@@ -27,6 +28,8 @@ export const state = async <T>(sql: Sql, k: string, fallback: T): Promise<T> => 
   return v ? (JSON.parse(v) as T) : fallback;
 };
 export const save = (sql: Sql, k: string, v: unknown) => setKv(sql, k, JSON.stringify(v));
+/** The `n` a counting query selects. */
+export const count = async (sql: Sql, q: string) => (await sql.query<{ n: number }>(q)).rows[0].n;
 
 /** A row, unless one with its key is there already: an archive event replayed again, or a mark set once. */
 export const insertNew = (sql: Sql, table: string, row: unknown[], key = '') =>
@@ -48,6 +51,7 @@ create index if not exists turns_session on turns (session_id, at);
 create index if not exists turns_at on turns (at desc nulls last);
 create index if not exists turns_hash on turns (text_hash);
 create index if not exists turns_session_hash on turns (session_id, text_hash);
+create index if not exists turns_provider on turns (provider, session_id, at); -- index-only status counts, never a heap scan
 create table if not exists derive_state (k text primary key, v text not null);
 create table if not exists lexicon (word text primary key, ndoc int not null);
 create table if not exists derived_segments (name text primary key);
@@ -105,19 +109,13 @@ async function openPg(url: string): Promise<Sql> {
     options: '-c hnsw.ef_search=400 -c hnsw.iterative_scan=relaxed_order',
   });
   pool.on('error', (e) => console.error(`postgres idle client error (recovering): ${e.message}`)); // never crash the server
-  await pool.query(ALL());
-  return {
+  const sql: Sql = {
     query: (text, params) => pool.query(text, params as unknown[]) as never,
     exec: (text) => pool.query(text),
     close: () => pool.end(),
     async tx(fn) {
       const c = await pool.connect();
-      const inner: Sql = {
-        query: (t, p) => c.query(t, p as unknown[]) as never,
-        exec: (t) => c.query(t),
-        close: async () => {},
-        tx: (f) => f(inner),
-      };
+      const inner = within({ query: (t, p) => c.query(t, p as unknown[]) as never, exec: (t) => c.query(t) });
       try {
         await c.query('begin');
         const out = await fn(inner);
@@ -131,29 +129,37 @@ async function openPg(url: string): Promise<Sql> {
       }
     },
   };
+  await applySchema(sql);
+  return sql;
+}
+
+/** The schema, applied only when its text changed and by one process at a time: replacing a view waits on every reader
+ * of it, so applying it at each start held the server back for minutes, and two starts at once deadlocked. */
+async function applySchema(sql: Sql) {
+  const v = sha256(ALL());
+  if ((await kv(sql, 'schema').catch(() => undefined)) === v) return; // no derive_state yet: a new database
+  await sql.tx((t) => t.exec(`select pg_advisory_xact_lock(4370); ${ALL()}`).then(() => setKv(t, 'schema', v)));
+}
+
+/** A transaction's own connection as an Sql: nested transactions join it, and only the owner closes it. */
+function within(c: Pick<Sql, 'query' | 'exec'>): Sql {
+  const inner: Sql = { ...c, close: async () => {}, tx: (f) => f(inner) };
+  return inner;
 }
 
 /** Embedded Postgres allows one process per data dir; the lock makes a second opener fail fast. */
 async function openEmbedded(dataDir: string): Promise<Sql> {
   const unlock = lock(dataDir + '.lock', 'the index database (stop `dojo serve` first)');
   const db = new PGlite(dataDir);
-  await db.exec(ALL());
-  return {
+  const sql: Sql = {
     query: (text, params) => db.query(text, params) as never,
     exec: (text) => db.exec(text),
     close: async () => {
       await db.close();
       unlock();
     },
-    tx: (fn) =>
-      db.transaction(async (t) => {
-        const inner: Sql = {
-          query: (q, p) => t.query(q, p) as never,
-          exec: (q) => t.exec(q),
-          close: async () => {},
-          tx: (f) => f(inner),
-        };
-        return fn(inner);
-      }),
+    tx: (fn) => db.transaction((t) => fn(within({ query: (q, p) => t.query(q, p) as never, exec: (q) => t.exec(q) }))),
   };
+  await applySchema(sql);
+  return sql;
 }
