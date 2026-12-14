@@ -3,6 +3,7 @@
 import { normEmail, normPhone } from '../../graph/identifiers.ts';
 import type { Sql } from '../db.ts';
 import { TEXTS_SQL } from '../providers.ts';
+import type { Derived } from '../types.ts';
 
 /** A handle (phone or email) as the people graph keys it. */
 export function ident(h: unknown): { kind: 'email' | 'phone'; value: string } | null {
@@ -10,6 +11,23 @@ export function ident(h: unknown): { kind: 'email' | 'phone'; value: string } | 
     email = v.includes('@') ? normEmail(v) : null,
     phone = email ? null : normPhone(v);
   return email ? { kind: 'email', value: email } : phone ? { kind: 'phone', value: phone } : null;
+}
+
+type Handle = NonNullable<ReturnType<typeof ident>>;
+
+/** One message as a line of its conversation, "Who: text". */
+type Line = { id: string; session: string; text: string; at: string | null };
+export function said(provider: string, t: Line): Derived {
+  return { turns: [{ ...t, provider, role: 'doc' }], sessions: [{ id: t.session, provider, at: t.at }] };
+}
+
+/** A conversation: its name (or its members' handles until the name pass), and every member as a link to a person. */
+export function conversation(provider: string, session: string, name: string | undefined, members: Handle[]): Derived {
+  return {
+    turns: [],
+    sessions: [{ id: session, provider, title: name?.trim() || members.map((x) => x.value).join(', ') || null }],
+    ids: members.map((x) => ({ session, ...x, role: 'handle' })),
+  };
 }
 
 /**

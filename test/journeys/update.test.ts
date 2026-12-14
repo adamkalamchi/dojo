@@ -2,7 +2,7 @@
 // to origin/main, reinstalls packages only when the lock moved, and steps back (to retry) when they fail.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
@@ -123,4 +123,29 @@ test("follow: the apps repo in this person's configuration is cloned beside core
   assert.match(follow(), /apps updated to [0-9a-f]{12}/);
   assert.equal(readFileSync(join(apps, 'index.ts'), 'utf8'), 'v2');
   assert.equal(follow(), '');
+});
+
+test('follow: a clone whose history differs from main is refused and stays marked until it follows again; after a day the Mac tells the owner, once a day', async () => {
+  const { app, home, push, follow } = repos();
+  mkdirSync(home, { recursive: true });
+  git(app, 'commit', '-q', '--allow-empty', '-m', 'only here'); // as after the repo moved: this clone's history is not main's
+  push('a.ts', 'v2');
+  assert.equal(follow(), 'failed');
+  const stuck = join(home, 'follow-stuck');
+  const since = readFileSync(stuck, 'utf8');
+  follow();
+  assert.equal(readFileSync(stuck, 'utf8'), since, 'the first refused day is kept');
+  const { watchFollow } = await import('../../src/serve.ts');
+  const sent: string[] = [];
+  const send = async (_: string, text: string) => !!sent.push(text);
+  await watchFollow(home, send);
+  assert.deepEqual(sent, [], 'stuck under a day: quiet');
+  writeFileSync(stuck, '2026-01-02T00:00:00Z\n');
+  await watchFollow(home, send);
+  await watchFollow(home, send);
+  assert.deepEqual(sent, ["Update this Mac's dojo, stuck since 2026-01-02: ask your agent."], 'told once that day');
+  git(app, 'reset', '-q', '--hard', 'origin/main');
+  push('a.ts', 'v3');
+  assert.match(follow(), /updated to/);
+  assert.equal(existsSync(stuck), false, 'following again clears the mark');
 });

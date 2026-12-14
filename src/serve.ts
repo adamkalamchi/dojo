@@ -27,7 +27,7 @@ import { anthropicBatches, collectBatch } from './memory/batch.ts';
 import { batchCards, needCards, type Scope } from './memory/records.ts';
 import { applyAnswers } from './memory/unsettled.ts';
 import { digest, nightly, understand } from './nightly.ts';
-import { watchServer } from './notify/digest.ts';
+import { sendTelegram, watchServer } from './notify/digest.ts';
 import { mirrorIdentity } from './persona/style.ts';
 import { deployBucket, publishHashes } from './privacy.ts';
 import { loadSsmSecrets, ssmParam } from './secrets.ts';
@@ -42,7 +42,6 @@ const API = process.env.DOJO_API_SOURCES === '1'; // the cloud server runs the A
 // A collector (a Mac) captures and pushes offsite only: no index, no MCP; the cloud is the brain.
 const COLLECTOR = process.env.DOJO_ROLE === 'collector';
 
-const reported = new Set<string>();
 const DERIVE_MS = 3 * 60 * 1000; // index at most ~3 min per tick; capture never waits on a backlog
 const PEOPLE_MIN_MS = 30 * 60 * 1000; // people rebuild at most every 30 min, when new data arrived
 const PEOPLE_MS = 24 * 60 * 60 * 1000; // and at least daily
@@ -87,8 +86,7 @@ function daily(job: string, hour: number): boolean {
 
 /** A message that would repeat every tick (a budget reached) is logged once per run. */
 function quietOnce(log: Log, m: string) {
-  if (!reported.has(m)) log(m);
-  reported.add(m);
+  if (once(`quiet ${m}`, 'run')) log(m);
 }
 
 /** Capture every live store (Apple's with Full Disk Access, the APIs on the server); returns how many records were added. */
@@ -104,12 +102,22 @@ async function collectorJobs(p: P, apple: boolean, log: Log) {
   if (m !== 'mirror not due') log(m);
   const w = await watchServer(p.home);
   if (w !== 'server ok') log(w);
+  await watchFollow(p.home);
   await answerUnlocks(log, true).catch((e) => log(`unlock failed: ${(e as Error).message}`));
   if (userConfig().s3?.prefix && once('hosting', stamp().slice(0, 13))) {
     log(await watchCerts(p.home, s3Offsite()!).catch((e) => `certificates: ${(e as Error).message}`));
     await keep(p.home, 'billing.json').catch((e) => log(`billing notice: ${(e as Error).message}`));
   }
   if (apple) for (const a of apps) a.mac?.(p.home, log);
+}
+
+/** A Mac whose copy of dojo stopped following main (infra/mac/follow.sh refuses a history that differs from GitHub's, as
+ * after the repo moved) runs old code with nothing failing: after a day stuck it tells the owner, once a day. */
+export async function watchFollow(home: string, send = sendTelegram) {
+  const stuck = join(home, 'follow-stuck'),
+    since = existsSync(stuck) ? readFileSync(stuck, 'utf8').trim() : '';
+  if (!since || Date.now() - Date.parse(since) < 864e5 || !once('follow', stamp().slice(0, 10))) return;
+  await send('needs-you', `Update this Mac's dojo, stuck since ${since.slice(0, 10)}: ask your agent.`);
 }
 
 /** Once a day each: the morning digest, then the nightly pipeline in the background (capture, push and serving keep running). */

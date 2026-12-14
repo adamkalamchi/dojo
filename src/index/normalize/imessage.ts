@@ -2,7 +2,7 @@ import type { Stored } from '../../archive/types.ts';
 import type { Sql } from '../db.ts';
 import { EMPTY, parse, type Derived } from '../types.ts';
 import { appleDate } from './apple.ts';
-import { ident } from './texts.ts';
+import { conversation, ident, said } from './texts.ts';
 
 /** Newer messages keep text only in attributedBody (a typedstream): read the first NSString. */
 export function attributedText(b64: string): string {
@@ -42,12 +42,7 @@ export function fromImessage(r: Stored): Derived {
     chat = ident(m.chat_key);
   const who = m.is_from_me ? 'Me' : from && from.value !== chat?.value && m.chat_key ? from.value : 'Them';
   const at = appleDate(m.date);
-  return {
-    turns: [
-      { id: `imessage:${m.guid ?? r.key}`, session, provider: 'imessage', role: 'doc', text: `${who}: ${text}`, at },
-    ],
-    sessions: [{ id: session, provider: 'imessage', at }],
-  };
+  return said('imessage', { id: `imessage:${m.guid ?? r.key}`, session, text: `${who}: ${text}`, at });
 }
 
 /** A conversation: its name (or its members until the name pass), and every member as a link to a person. */
@@ -56,17 +51,7 @@ function fromChat(r: Stored): Derived {
   if (!c?.chat_identifier || c.members === undefined) return EMPTY;
   const session = thread(c.chat_identifier);
   const members = ((parse(c.members) as string[]) ?? []).map(ident).filter((x) => x !== null);
-  return {
-    turns: [],
-    sessions: [
-      {
-        id: session,
-        provider: 'imessage',
-        title: c.display_name?.trim() || members.map((x) => x.value).join(', ') || null,
-      },
-    ],
-    ids: members.map((x) => ({ session, ...x, role: 'handle' })),
-  };
+  return conversation('imessage', session, c.display_name, members);
 }
 
 /** Old per-handle threads whose texts all moved to their conversation go, with their links: a link to one would point at the wrong thread. */

@@ -1,7 +1,7 @@
 import type { Stored } from '../../archive/types.ts';
 import { EMPTY, parse, type Derived } from '../types.ts';
 import { appleDate } from './apple.ts';
-import { ident } from './texts.ts';
+import { conversation, ident, said } from './texts.ts';
 
 /** By message type: media keeps a line naming what was sent; system notices (joins, calls, security codes) are not messages. */
 const MEDIA = ['', 'image', 'video', 'audio', 'contact', 'location', '', '', 'document'];
@@ -29,10 +29,7 @@ export function fromWhatsapp(r: Stored): Derived {
   const group = String(m.chat_key).endsWith('@g.us');
   const who = m.ZISFROMME ? 'Me' : group ? (person(m.sender)?.value ?? m.sender_name ?? 'Them') : 'Them';
   const at = appleDate(m.ZMESSAGEDATE);
-  return {
-    turns: [{ id: `whatsapp:${m.ZSTANZAID}`, session, provider: 'whatsapp', role: 'doc', text: `${who}: ${text}`, at }],
-    sessions: [{ id: session, provider: 'whatsapp', at }],
-  };
+  return said('whatsapp', { id: `whatsapp:${m.ZSTANZAID}`, session, text: `${who}: ${text}`, at });
 }
 
 /** A chat: its name as WhatsApp shows it, and each member (a group's, or the one other person) as a link to a person. */
@@ -42,10 +39,5 @@ function fromChat(r: Stored): Derived {
   if (!c || !session || c.members === undefined) return EMPTY;
   const jids = c.ZCONTACTJID!.endsWith('@g.us') ? ((parse(c.members) as string[]) ?? []) : [c.partner];
   const members = jids.map(person).filter((x) => x !== null);
-  const title = c.ZPARTNERNAME?.trim() || members.map((x) => x.value).join(', ') || null;
-  return {
-    turns: [],
-    sessions: [{ id: session, provider: 'whatsapp', title }],
-    ids: members.map((x) => ({ session, ...x, role: 'handle' })),
-  };
+  return conversation('whatsapp', session, c.ZPARTNERNAME, members);
 }

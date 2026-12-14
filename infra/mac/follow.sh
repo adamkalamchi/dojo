@@ -17,7 +17,12 @@ fetch() { git -C "$1" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch -
 fetch . "$B"
 old=$(git rev-parse HEAD) new=$(git rev-parse FETCH_HEAD) moved=
 # Only history that extends what runs here: a rewritten main (a force-push) is refused, and this clone keeps its own.
-git merge-base --is-ancestor "$old" "$new" || { echo "$(date -u +%FT%TZ) refused ${new:0:12}: main's history was rewritten" >&2; exit 1; }
+# A refusal is kept in follow-stuck from its first day, so the collector can tell the owner (watchFollow); following again clears it.
+git merge-base --is-ancestor "$old" "$new" || {
+  [ -f "$H/follow-stuck" ] || date -u +%FT%TZ > "$H/follow-stuck"
+  echo "$(date -u +%FT%TZ) refused ${new:0:12}: main's history was rewritten" >&2; exit 1
+}
+rm -f "$H/follow-stuck"
 if [ "$old" != "$new" ]; then
   git reset -q --hard "$new"
   if [ -n "$(git diff --name-only "$old" "$new" -- package-lock.json)" ] && ! $NPM_CI; then
