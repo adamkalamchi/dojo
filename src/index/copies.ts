@@ -166,9 +166,9 @@ async function sameClaudeChats(t: Sql) {
 /** Once claude.ai's copy of a chat is in, it is the record: the turn tool's lines up to it go (its replies were retyped). */
 const claudeWebIsRecord = (t: Sql) =>
   t.query(`delete from turns d using sessions s
-  where s.provider = 'claude' and s.id like 'claude-app:%' and d.session_id = s.id and d.id like 'claude-app:%' and exists (select 1 from turns x
-    where (x.session_id = s.id or x.session_id in (select alias from session_alias where canonical = s.id))
-      and x.id like 'claude-web:%' and x.at >= d.at - interval '2 minutes')`);
+  where s.provider = 'claude' and s.id like 'claude-app:%' and d.session_id = s.id and d.id like 'claude-app:%' and exists (select 1
+    from (select s.id union all select alias from session_alias where canonical = s.id) k(id) join turns x on x.session_id = k.id
+    where x.id like 'claude-web:%' and x.at >= d.at - interval '2 minutes')`); // by each copy's own index: an "or" here read every recent turn
 
 /** Name every copy: chats not the owner's, emails, events, Claude chats. Returns sessions dropped. */
 async function nameCopies(t: Sql): Promise<number> {
