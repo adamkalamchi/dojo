@@ -1,8 +1,8 @@
 import type { Stored } from '../../archive/types.ts';
 import type { Sql } from '../db.ts';
-import { normEmail, normPhone } from '../../graph/identifiers.ts';
 import { EMPTY, parse, type Derived } from '../types.ts';
 import { appleDate } from './apple.ts';
+import { ident } from './texts.ts';
 
 /** Newer messages keep text only in attributedBody (a typedstream): read the first NSString. */
 export function attributedText(b64: string): string {
@@ -23,20 +23,12 @@ export function attributedText(b64: string): string {
   return b.subarray(i, i + len).toString('utf8');
 }
 
-/** A handle (phone or email) as the people graph keys it. */
-function ident(h: unknown): { kind: 'email' | 'phone'; value: string } | null {
-  const v = String(h ?? ''),
-    email = v.includes('@') ? normEmail(v) : null,
-    phone = email ? null : normPhone(v);
-  return email ? { kind: 'email', value: email } : phone ? { kind: 'phone', value: phone } : null;
-}
-
 /** One session per conversation (its chat identifier, the same on every Mac); rows captured before chats were attached keep their old per-handle thread. */
 const thread = (chat: unknown, handleId?: unknown) => (chat ? `imessage:${chat}` : `imessage:h${handleId ?? 0}`);
 
 /**
  * chat.db message and chat rows. A message names its sender when it is not the conversation's one other person
- * (a group); the name pass (imessageNames) puts the person's name in place of the handle.
+ * (a group); the name pass (textNames, texts.ts) puts the person's name in place of the handle.
  */
 export function fromImessage(r: Stored): Derived {
   if (r.key.startsWith('chat:')) return fromChat(r);
@@ -77,24 +69,8 @@ function fromChat(r: Stored): Derived {
   };
 }
 
-/**
- * Handles read as names: a group message's sender and an unnamed conversation's members, wherever a person with a
- * name holds the handle; old per-handle threads left empty go. Run after derive (touched threads) and after people rebuild (all). The text hash stays that
- * of the text as read, so a re-read replaces the text and this pass names it again.
- */
-export async function imessageNames(sql: Sql, sessions: string[] | null) {
-  const names = `n as (select distinct on (pi.value) pi.value, p.name from person_ids pi join people p on p.id = pi.person_id
-    where p.name is not null order by pi.value, p.sessions desc)`;
-  await sql.query(
-    `with ${names} update turns t set text = n.name || substr(t.text, length(n.value) + 1) from n
-    where t.provider = 'imessage' and ($1::text[] is null or t.session_id = any($1)) and split_part(t.text, ': ', 1) = n.value`,
-    [sessions],
-  );
-  await sql.query(`with ${names}, x as (select s.id, string_agg(coalesce(n.name, u.h), ', ' order by u.o) title
-      from sessions s cross join unnest(string_to_array(s.title, ', ')) with ordinality u(h, o) left join n on n.value = u.h
-      where s.provider = 'imessage' group by s.id)
-    update sessions s set title = x.title from x where x.id = s.id and x.title <> s.title`);
-  // An old per-handle thread whose texts all moved to their conversation goes, with its links: a link to it would point at the wrong thread.
+/** Old per-handle threads whose texts all moved to their conversation go, with their links: a link to one would point at the wrong thread. */
+export async function dropHandleThreads(sql: Sql) {
   await sql.query(
     `delete from sessions s where s.id like 'imessage:h%' and not exists (select 1 from turns t where t.session_id = s.id)`,
   );

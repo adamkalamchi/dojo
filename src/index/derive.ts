@@ -5,7 +5,8 @@ import { readSegment } from '../archive/segment.ts';
 import type { paths as Paths } from '../config.ts';
 import { insertNew, openSql, save, state, type Sql } from './db.ts';
 import { learnable, normalize, setSpecs, versions } from './normalize/index.ts';
-import { imessageNames } from './normalize/imessage.ts';
+import { dropHandleThreads } from './normalize/imessage.ts';
+import { textNames } from './normalize/texts.ts';
 import type { SourceSpec } from './types.ts';
 import { foldCopies } from './copies.ts';
 import { add, BATCH, BATCH_COST, flush, fresh, mergeSession } from './batch.ts';
@@ -98,12 +99,13 @@ async function deriveSegments(sql: Sql, archiveRoot: string, full: boolean, log:
   return { n, did, touched };
 }
 
-/** After new segments: copies fold, filing rules and iMessage names look at what was indexed. */
+/** After new segments: copies fold, filing rules and text names look at what was indexed. */
 async function afterDerive(sql: Sql, did: number, touched: string[] | null) {
   if (did) await foldCopies(sql);
   if (did) await applyPromptRules(sql, touched); // first words before folder: what they typed wins
   await applyPathRules(sql, touched);
-  if (did) await imessageNames(sql, touched);
+  if (did) await textNames(sql, touched);
+  if (did) await dropHandleThreads(sql);
 }
 
 /**

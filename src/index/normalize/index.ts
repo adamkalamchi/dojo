@@ -16,6 +16,7 @@ import { fromGcal } from './calendar.ts';
 import { fromGmail } from './email.ts';
 import { fromGranola, fromMeet, fromPlaud } from './meetings.ts';
 import { fromImessage } from './imessage.ts';
+import { fromWhatsapp } from './whatsapp.ts';
 import { fromKept } from '../../act/keep.ts';
 import { fromContactCards } from './docs.ts';
 import { apps, appVersion, reading, withAppRows } from '../../apps.ts';
@@ -38,6 +39,7 @@ const BY_SOURCE: Record<string, (r: Stored) => Derived> = {
   plaud: fromPlaud,
   files: fromKept,
   imessage: fromImessage,
+  whatsapp: fromWhatsapp,
   'grok-export': fromGrokExport,
   'grok-cli': fromGrokCli,
   'claude-app': fromClaudeApp,

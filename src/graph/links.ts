@@ -2,7 +2,7 @@
 // threads is checked once by the small model reading the site's front page. A company's sites and handles fold into one node (entities.ts).
 import { z } from 'zod';
 import { kv, setKv, type Sql } from '../index/db.ts';
-import { CHAT } from '../index/providers.ts';
+import { CHAT, TEXTS } from '../index/providers.ts';
 import type { DojoEvent, Ident } from '../index/types.ts';
 import { dojoHome } from '../config.ts';
 import { costUsd, pay, requireBudget, recordCall } from '../llm/budget.ts';
@@ -30,7 +30,7 @@ export function linkKey(host: string, path = ''): string | null {
 /** The candidates in one message: a chat of theirs (their words or its replies), a text, or anything else seen. */
 export function linksIn(session: string, provider: string, role: string, text: string): Ident[] {
   if (provider === 'newsletter') return []; // bulk mail names too many companies to learn from
-  const how = provider === 'imessage' ? 'text' : CHAT.includes(provider) ? 'owner' : 'seen'; // a chat's replies are research they asked for
+  const how = TEXTS.includes(provider) ? 'text' : CHAT.includes(provider) ? 'owner' : 'seen'; // a chat's replies are research they asked for
   return [...new Set([...text.matchAll(URL_RE)].map((m) => linkKey(m[1], m[2])).filter((k): k is string => !!k))].map(
     (value) => ({ session, kind: 'link', value, role: how }),
   );

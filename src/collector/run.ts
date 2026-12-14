@@ -56,6 +56,37 @@ const imessage = (lib: string): SqliteSource => ({
   ],
 });
 
+/**
+ * WhatsApp desktop. A JID is a phone (…@s.whatsapp.net) or a private id (…@lid) that the app's own contacts map to
+ * the phone: rows carry the phone wherever it is known, so a chat joins the person's texts and calls.
+ */
+export function whatsapp(lib: string): SqliteSource {
+  const dir = join(lib, 'Group Containers', 'group.net.whatsapp.WhatsApp.shared');
+  const phone = (jid: string) =>
+    `coalesce((select ZWHATSAPPID from other.ZWAADDRESSBOOKCONTACT where ZLID = ${jid}), ${jid})`;
+  const member = (col: string) => `(select ${col} from ZWAGROUPMEMBER where Z_PK = t.ZGROUPMEMBER)`;
+  return {
+    source: 'whatsapp',
+    path: join(dir, 'ChatStorage.sqlite'),
+    attach: join(dir, 'ContactsV2.sqlite'),
+    tables: [
+      {
+        table: 'ZWAMESSAGE',
+        mode: 'append',
+        extra: `(select ZCONTACTJID from ZWACHATSESSION where Z_PK = t.ZCHATSESSION) chat_key,
+          ${phone(`coalesce(${member('ZMEMBERJID')}, t.ZFROMJID)`)} sender, coalesce(${member('ZCONTACTNAME')}, t.ZPUSHNAME) sender_name,
+          (select ZTITLE from ZWAMEDIAITEM where Z_PK = t.ZMEDIAITEM) caption`,
+      },
+      {
+        table: 'ZWACHATSESSION',
+        mode: 'full',
+        extra: `${phone('t.ZCONTACTJID')} partner,
+          (select json_group_array(${phone('m.ZMEMBERJID')}) from ZWAGROUPMEMBER m where m.ZCHATSESSION = t.Z_PK) members`,
+      },
+    ],
+  };
+}
+
 /** Contacts: the main address book and one per synced account under Sources/, each tagged so its rows can be joined. */
 function contactBooks(lib: string): SqliteSource[] {
   const ab = join(lib, 'Application Support', 'AddressBook');
@@ -85,6 +116,7 @@ export function appleSteps(home = homedir()): Step[] {
   ].find(existsSync);
   const sources: SqliteSource[] = [
     imessage(lib),
+    whatsapp(lib),
     ...contactBooks(lib),
     {
       source: 'notes',

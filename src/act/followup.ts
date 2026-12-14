@@ -2,6 +2,7 @@
 // meeting with the person or company in full, the recent email both ways, how often they message, and
 // what is already known about them. The chat writes the note; Gmail or an app takes it from there.
 import type { Sql } from '../index/db.ts';
+import { TEXTS_SQL } from '../index/providers.ts';
 import type { Subject } from '../memory/facets.ts';
 
 const MEETINGS = ['granola', 'google-meet', 'meeting']; // notes and transcripts; a phone call log says nothing of what was said
@@ -66,7 +67,7 @@ async function latestMeeting(sql: Sql, [cond, id]: Who): Promise<Row | undefined
 async function recentTexts(sql: Sql, [cond, id]: Who): Promise<Text[]> {
   return (
     await sql.query<Text>(
-      `select * from (select t.at, s.title, t.text from turns t join sessions s on s.id = t.session_id where s.provider = 'imessage'
+      `select * from (select t.at, s.title, t.text from turns t join sessions s on s.id = t.session_id where s.provider in (${TEXTS_SQL})
        and s.id in (select si.session_id from session_ids si where ${cond}) order by t.at desc nulls last, t.id desc limit ${TEXTS}) x order by at`,
       [id],
     )

@@ -15,7 +15,7 @@ assertions).
 | claude-desktop | archive only: the desktop app's metadata for Claude Code sessions, which are captured directly |
 | gmail | merged: one email per message id across accounts and older copies |
 | gcal, calendar (Apple) | merged: one event per iCalendar UID and start, across accounts and devices |
-| imessage, contacts, notes (Apple), calls, granola, plaud, google-meet | indexed |
+| imessage, whatsapp, contacts, notes (Apple), calls, granola, plaud, google-meet | indexed |
 | dojo | owner events (decisions, filings, goals): applied |
 | embedding | paid vectors, reused by text; never re-bought |
 

@@ -10,11 +10,14 @@ import type { Archive, Writer } from '../archive/store.ts';
 /** extra: more columns over the row as `t`, so a row carries what other tables say of it in ids that hold across Macs. */
 export type TableSpec = { table: string; mode: 'full' | 'append'; extra?: string };
 /** tag: names which database a row came from when one source reads several (Contacts has one per account). */
-export type SqliteSource = { source: string; path: string; tables: TableSpec[] | 'all'; tag?: string };
+/** attach: one more store, read in `extra` as `other` (an app that keeps its address book apart). */
+export type SqliteSource = { source: string; path: string; tables: TableSpec[] | 'all'; tag?: string; attach?: string };
 
 type Cursor = { maxRowid: number; lastFull: number };
 
 const DAY = 24 * 60 * 60 * 1000;
+
+const uri = (path: string) => `file:${encodeURI(path)}?immutable=1`;
 
 export function openReadOnly(path: string): DatabaseSync {
   try {
@@ -22,7 +25,7 @@ export function openReadOnly(path: string): DatabaseSync {
     db.prepare('select count(*) from sqlite_master').get();
     return db;
   } catch {
-    return new DatabaseSync(`file:${encodeURI(path)}?immutable=1`, { readOnly: true });
+    return new DatabaseSync(uri(path), { readOnly: true });
   }
 }
 
@@ -50,7 +53,7 @@ function tablesOf(db: DatabaseSync, spec: SqliteSource['tables']): TableSpec[] {
 /** Capture rows of a local SQLite store (Apple apps and the like) as archive records. */
 export async function captureSqlite(a: Archive, w: Writer, s: SqliteSource): Promise<number> {
   if (!existsSync(s.path)) return 0;
-  const stamp = [s.path, `${s.path}-wal`]
+  const stamp = [s.path, `${s.path}-wal`, s.attach ?? '']
     .filter(existsSync)
     .map((p) => `${statSync(p).size}:${statSync(p).mtimeMs}`)
     .concat(sha256(JSON.stringify(s.tables)).slice(0, 8))
@@ -60,6 +63,7 @@ export async function captureSqlite(a: Archive, w: Writer, s: SqliteSource): Pro
   const db = openReadOnly(s.path);
   let added = 0;
   try {
+    if (s.attach) db.exec(`attach '${uri(s.attach)}' as other`);
     for (const t of tablesOf(db, s.tables)) added += await captureTable(a, w, db, s, t);
   } finally {
     db.close();

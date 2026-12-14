@@ -1,4 +1,5 @@
 import type { Sql } from '../index/db.ts';
+import { TEXTS_SQL } from '../index/providers.ts';
 import { normEmail, normPhone } from './identifiers.ts';
 
 export type Person = { id: string; name: string | null; sessions: number; last_at: string | null };
@@ -70,7 +71,7 @@ export async function scopeOf(sql: Sql, within: string): Promise<{ label: string
     await sql.query<{ id: string }>(
       p
         ? 'select distinct si.session_id id from person_ids pi join session_ids si on si.kind = pi.kind and si.value = pi.value where pi.person_id = $1'
-        : "select id from sessions where provider = 'imessage' and title ilike '%' || $1 || '%'",
+        : `select id from sessions where provider in (${TEXTS_SQL}) and title ilike '%' || $1 || '%'`,
       [p?.id ?? within.trim()],
     )
   ).rows.map((r) => r.id);

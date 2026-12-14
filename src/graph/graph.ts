@@ -3,7 +3,7 @@
 // and from nodes to the records that are their evidence (conversations, emails, notes). Most of the
 // graph is a view over tables that already exist; what the owner, a model, or an imported system asserts
 // lives in node_facts and edge_facts, replayed from archive events so a rebuild keeps it.
-import { CHAT_SQL } from '../index/providers.ts';
+import { CHAT_SQL, TEXTS_SQL } from '../index/providers.ts';
 import type { Sql } from '../index/db.ts';
 
 export const GRAPH_TABLES_SCHEMA = `
@@ -59,7 +59,7 @@ create or replace view edges as
   union all select 'person:' || a, 'knows', 'person:' || b from co_edges union all select 'person:' || b, 'knows', 'person:' || a from co_edges
   union all select 'me', 'wrote', si.session_id from session_ids si join person_ids pi on pi.kind = si.kind and pi.value = si.value
     join people p on p.id = pi.person_id and p.me where si.role = 'sender' -- what they send is their voice: mail, and texts below
-  union all select distinct 'me', 'wrote', session_id from turns where provider = 'imessage' and text like 'Me: %'
+  union all select distinct 'me', 'wrote', session_id from turns where provider in (${TEXTS_SQL}) and text like 'Me: %'
   union all select distinct 'person:' || pa.person_id, case l.kind when 'same' then 'same_as' else 'not_same_as' end, 'person:' || pb.person_id
     from person_labels l join person_ids pa on pa.value = l.a join person_ids pb on pb.value = l.b where pa.person_id <> pb.person_id
   union all select 'me', 'in', id from sessions where provider in (${CHAT_SQL})

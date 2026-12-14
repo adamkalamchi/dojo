@@ -1,12 +1,12 @@
 import type { Sql } from '../index/db.ts';
 import { EMBED_CHARS } from '../index/embeddings.ts';
-import { CHAT } from '../index/providers.ts';
+import { CHAT, TEXTS_SQL } from '../index/providers.ts';
 import { pendingWrites } from '../memory/engine.ts';
 import { costUsd } from './budget.ts';
 
 const CHARS_PER_TOKEN = 4;
 // Email, calendar and message lines are found through people and threads, not topic inference.
-const MAIL = "'email', 'newsletter', 'calendar', 'imessage'";
+const MAIL = `'email', 'newsletter', 'calendar', ${TEXTS_SQL}`;
 const tok = (chars: number) => Math.ceil(chars / CHARS_PER_TOKEN);
 
 type Line = { job: string; what: string; units: number; inTok: number; outTok: number; usd: number; note: string };

@@ -67,7 +67,9 @@ function registerSearchTool(s: McpServer, sql: Sql) {
       provider: z
         .string()
         .optional()
-        .describe('claude-code, codex, cursor, claude, gpt, gemini, imported, email, calendar, granola, imessage …'),
+        .describe(
+          'claude-code, codex, cursor, claude, gpt, gemini, imported, email, calendar, granola, imessage, whatsapp …',
+        ),
       since: z.string().optional().describe('ISO date'),
       until: z.string().optional().describe('ISO date'),
       limit: z.number().int().min(1).max(50).optional(),

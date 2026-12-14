@@ -11,7 +11,8 @@ import { rebuildEntities } from './entities.ts';
 import { ownNames } from './names.ts';
 import { normPhone } from './identifiers.ts';
 import { exportRecords, type ErRecord } from './records.ts';
-import { imessageNames } from '../index/normalize/imessage.ts';
+import { dropHandleThreads } from '../index/normalize/imessage.ts';
+import { textNames } from '../index/normalize/texts.ts';
 import { savePeople, type Row } from './people-save.ts';
 
 const SCORER = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'er', 'score.py');
@@ -142,7 +143,8 @@ export async function rebuildPeople(sql: Sql, owner = ownerIdentifiers()): Promi
   );
   const n = await writePeople(sql, records, clusters, owner);
   await rebuildEntities(sql); // companies, places and edges follow people
-  await imessageNames(sql, null); // texts and threads read with the names people now have
+  await textNames(sql, null); // texts and threads read with the names people now have
+  await dropHandleThreads(sql);
   await dropOrphanSummaries(sql);
   return n;
 }
