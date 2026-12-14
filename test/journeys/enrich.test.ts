@@ -375,6 +375,10 @@ test('names no lookup settles are listed for the owner, whose answers, given tog
   await step();
   await applyAnswers(c);
   assert.deepEqual(await needCards(sql, 10), [], 'once');
+  const mark = async () => (await sql.query("select v from derive_state where k = 'answers_applied'")).rows[0]?.v;
+  const last = await mark();
+  await applyAnswers(c);
+  assert.equal(await mark(), last, 'no new answer or cleaning: the pass does nothing');
   const fen = `(select text::jsonb -> 'corrections' from memories where subject = 'clean:granola:quill') @> '[{"heard": "Bo Fen", "name": "Bo Fenn"}]' ok`;
   await sql.query(
     `update memories set text = replace(text, '"name":"Bo Fenn"', '"name":"Fix names"'), at = now() where subject = 'clean:granola:quill'`, // cleaned again, wrongly

@@ -3,13 +3,12 @@ import { EMPTY, parse, type Derived } from '../types.ts';
 import { appleDate } from './apple.ts';
 import { conversation, ident, said } from './texts.ts';
 
-/** By message type: media keeps a line naming what was sent; system notices (joins, calls, security codes) are not messages. */
+/** By message type: media keeps a line naming what was sent; system notices (types 6 and 10: joins, calls, security
+ * codes) are not messages. */
 const MEDIA = ['', 'image', 'video', 'audio', 'contact', 'location', '', '', 'document'];
-const NOTICE = [6, 10];
 
 /** A phone JID as the people graph keys a phone; a private id no contact maps to a phone links no one. */
-const person = (jid: unknown) =>
-  String(jid).endsWith('@s.whatsapp.net') ? ident('+' + String(jid).split('@')[0]) : null;
+const person = (jid: unknown) => (String(jid).endsWith('@s.whatsapp.net') ? ident(String(jid).split('@')[0]) : null);
 
 /** One session per chat JID; status updates (…@broadcast) are other people's stories, not conversations. */
 const thread = (jid: unknown) => (jid && !String(jid).endsWith('@broadcast') ? `whatsapp:${jid}` : null);
@@ -22,7 +21,7 @@ export function fromWhatsapp(r: Stored): Derived {
   if (r.key.startsWith('ZWACHATSESSION:')) return fromChat(r);
   const m = r.key.startsWith('ZWAMESSAGE:') ? (parse(r.body) as Record<string, any> | null) : null;
   const session = thread(m?.chat_key);
-  if (!m || !session || NOTICE.includes(m.ZMESSAGETYPE)) return EMPTY;
+  if (!m || !session || [6, 10].includes(m.ZMESSAGETYPE)) return EMPTY;
   const media = MEDIA[m.ZMESSAGETYPE];
   const text = [media && `[${media}]`, m.ZTEXT || m.caption].filter(Boolean).join(' ').trim();
   if (!text) return EMPTY;
