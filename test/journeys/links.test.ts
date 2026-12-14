@@ -92,11 +92,11 @@ test("a mail provider's address names no employer, and a card that also holds a 
     `insert into people (id, name) values ('a', 'Ada'), ('b', 'Bo'), ('c', 'Cy'), ('d', 'Di'), ('k', 'Kit')`,
   );
   await sql.query(`insert into person_ids values ('a', 'email', 'ada@gmail.example'), ('b', 'email', 'bo@gmail.example'),
-    ('c', 'email', 'cy@bigsearch.example'), ('d', 'email', 'di@bigsearch.example'), ('k', 'email', 'kit@bigsearch.example')`);
+    ('c', 'email', 'cy@globex.example'), ('d', 'email', 'di@globex.example'), ('k', 'email', 'kit@globex.example')`);
   await sql.query(`insert into contact_cards (key, name, emails, phones, org) values
-    ('c1', 'Cy Marsh', '{cy@bigsearch.example,cy@northwind.example}', '{}', 'Northwind Group'),
-    ('c2', 'Kit Lane', '{kit@bigsearch.example,kit@northwind.example,kit@gmail.example}', '{}', 'Northwind Group'),
-    ('c3', 'Di Holt', '{di@bigsearch.example,di@gmail.example}', '{}', 'Big Search')`);
+    ('c1', 'Cy Marsh', '{cy@globex.example,cy@northwind.example}', '{}', 'Northwind Group'),
+    ('c2', 'Kit Lane', '{kit@globex.example,kit@northwind.example,kit@gmail.example}', '{}', 'Northwind Group'),
+    ('c3', 'Di Holt', '{di@globex.example,di@gmail.example}', '{}', 'Globex')`);
   await sql.query(`insert into sessions (id, provider, last_at) values ('t1', 'gmail', now())`);
   await sql.query(
     `insert into session_ids (session_id, kind, value, role) values ('t1', 'link', 'gmail.example', 'seen')`,
@@ -105,9 +105,9 @@ test("a mail provider's address names no employer, and a card that also holds a 
     {
       type: 'link.check' as const,
       key: 'gmail.example', // the provider's site redirects to its parent company's
-      domain: 'bigsearch.example',
+      domain: 'globex.example',
       company: true,
-      name: 'Big Search',
+      name: 'Globex',
       about: null,
       distinct: false,
       model: 'claude-haiku-5-5',
@@ -116,15 +116,13 @@ test("a mail provider's address names no employer, and a card that also holds a 
   ]);
   await rebuildEntities(sql);
   assert.deepEqual(
-    (await sql.query("select name from companies where id = 'co:bigsearch.example'")).rows,
-    [{ name: 'Big Search' }],
+    (await sql.query("select name from companies where id = 'co:globex.example'")).rows,
+    [{ name: 'Globex' }],
     'named by the card with one work domain, not by two that also hold a school address',
   );
   assert.deepEqual(
     (
-      await sql.query(
-        "select src from edges where rel = 'works_at' and dst = 'company:co:bigsearch.example' order by src",
-      )
+      await sql.query("select src from edges where rel = 'works_at' and dst = 'company:co:globex.example' order by src")
     ).rows.map((r) => r.src),
     ['person:c', 'person:d', 'person:k'],
     'a Gmail address is no job at the company behind Gmail',
