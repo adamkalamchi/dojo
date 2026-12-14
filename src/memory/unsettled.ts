@@ -41,20 +41,20 @@ const put = (c: Clean, a: Heard): Clean => ({
 /** An answer puts right each stored cleaning whose record says the name and does not already give it as one of the
  * answered node's names (answers given together all land): a cleaning made before the answer, or one that gave the name
  * wrongly, is redone, and a spelling the node also goes by, which people rebuilds can change, is left as it is. Each pass
- * looks only at what changed since the last: a new answer against every cleaning, a new cleaning against every answer;
- * with neither, it does nothing. */
+ * looks only at what changed since the last: a new answer against every cleaning, a new cleaning against every answer. */
 export async function applyAnswers({ sql, archive }: Ctx) {
-  const since = (await kv(sql, 'answers_applied')) ?? '-infinity',
-    now = new Date().toISOString(); // cleanings are stamped by this clock too (keepClean)
-  const changed = `select from memories where subject like 'clean:%' and at > $1 union all select from statements where at > $1`;
-  if (!(await sql.query(`${changed} limit 1`, [since])).rows.length) return; // no new answer or cleaning: nothing to do
-  for (const a of (await answers(sql)).filter((x) => x.name)) {
-    const { rows } = await sql.query<{ id: string; text: string }>(
-      `select s.id, m.text from memories m join sessions s on m.subject = 'clean:' || s.id where m.text like '{%' and greatest($4::timestamptz, m.at) > $3::timestamptz and exists (select from turns t where t.session_id = s.id and t.tsv @@ phraseto_tsquery('english', $1))
-       and not exists (select from jsonb_array_elements(m.text::jsonb -> 'corrections') c, nodes n left join people p on n.id = 'person:' || p.id, unnest(n.name || coalesce(p.aka, '{}')) x where n.id = $2 and lower(c ->> 'heard') = lower($1) and lower(c ->> 'name') = lower(x))`,
-      [a.heard, a.node, since, a.at],
-    );
-    for (const r of rows) await keepClean(sql, archive, r.id, put(JSON.parse(r.text), a));
-  }
+  const now = new Date().toISOString(), // cleanings are stamped by this clock too (keepClean)
+    since = (await kv(sql, 'answers_applied')) ?? '-infinity',
+    ans = (await answers(sql)).filter((x) => x.name);
+  // Every answer against every cleaning in one query, kept where either is new; a cleaning is then rewritten once.
+  const { rows } = await sql.query<{ id: string; text: string; a: Heard[] }>(
+    `select s.id, m.text, jsonb_agg(a.v order by a.i) a from jsonb_array_elements($1::jsonb) with ordinality a(v, i)
+     join memories m on m.subject like 'clean:%' and m.text like '{%' and greatest((a.v ->> 'at')::timestamptz, m.at) > $2::timestamptz
+     join sessions s on m.subject = 'clean:' || s.id where exists (select from turns t where t.session_id = s.id and t.tsv @@ phraseto_tsquery('english', a.v ->> 'heard'))
+       and not exists (select from jsonb_array_elements(m.text::jsonb -> 'corrections') c, nodes n left join people p on n.id = 'person:' || p.id, unnest(n.name || coalesce(p.aka, '{}')) x where n.id = a.v ->> 'node' and lower(c ->> 'heard') = lower(a.v ->> 'heard') and lower(c ->> 'name') = lower(x))
+     group by s.id, m.text`,
+    [JSON.stringify(ans), since],
+  );
+  for (const r of rows) await keepClean(sql, archive, r.id, r.a.reduce(put, JSON.parse(r.text)));
   await setKv(sql, 'answers_applied', now);
 }
