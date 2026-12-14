@@ -58,7 +58,7 @@ async function linkCompanies(sql: Sql) {
   await sql.exec(`with lc as (select key, domain, name, at, case when distinct_name then lower(name) else domain end grp from link_checks where company and domain is not null and key !~ '${FREEMAIL}' and domain !~ '${FREEMAIL}' and exists (select 1 from session_ids si join sessions s on s.id = si.session_id where si.kind = 'link' and si.value = key and s.provider <> 'newsletter')),
       c as (select grp, coalesce(min(domain) filter (where domain in (select domain from company_domains)), min(domain)) domain, max(name) name, max(at) at from lc group by grp),
       ins as (insert into companies select 'co:' || c.domain, c.name, c.domain, 0, 0, c.at from c where c.domain not in (select domain from company_domains) on conflict do nothing),
-      nm as (update companies co set name = c.name from c where co.id = 'co:' || c.domain and co.name = initcap(split_part(co.domain, '.', 1))) -- its own name over a guess from the domain
+      nm as (update companies co set name = l.name from lc l where l.domain = co.domain and (l.key = l.domain or l.key like '%/%') and l.name is not null and co.name = initcap(split_part(co.domain, '.', 1))) -- its own site's or handle's name over a guess from the domain; a product site that redirects to it names only the product
     insert into company_domains select x.k, coalesce((select company_id from company_domains d where d.domain = c.domain), 'co:' || c.domain)
       from c join (select grp, key k from lc union select grp, domain from lc) x using (grp) on conflict do nothing;
     update companies c set sessions = c.sessions + x.n, last_at = greatest(c.last_at, x.last) from (select d.company_id, count(distinct si.session_id)::int n, max(s.last_at) last

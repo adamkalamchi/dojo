@@ -86,7 +86,7 @@ test("a checked company's handle and sites fold into one company, and threads th
   await sql.close();
 });
 
-test("a mail provider's address names no employer, and neither a card that also holds a school's address nor one card alone names a company", async () => {
+test("a mail provider's address names no employer, and neither a card that also holds a school's address nor one card or a product's site alone names a company", async () => {
   const sql = await openSql(makeHome().pg);
   await sql.query(
     `insert into people (id, name) values ('a', 'Ada'), ('b', 'Bo'), ('c', 'Cy'), ('d', 'Di'), ('k', 'Kit')`,
@@ -99,7 +99,7 @@ test("a mail provider's address names no employer, and neither a card that also 
     ('c3', 'Di Holt', '{di@globex.example,di@gmail.example}', '{}', 'Heron Kiln')`);
   await sql.query(`insert into sessions (id, provider, last_at) values ('t1', 'gmail', now())`);
   await sql.query(
-    `insert into session_ids (session_id, kind, value, role) values ('t1', 'link', 'gmail.example', 'seen')`,
+    `insert into session_ids (session_id, kind, value, role) values ('t1', 'link', 'gmail.example', 'seen'), ('t1', 'link', 'heronlabs.example', 'seen')`,
   );
   await applyEvents(sql, [
     {
@@ -113,12 +113,23 @@ test("a mail provider's address names no employer, and neither a card that also 
       model: 'claude-haiku-5-5',
       at: '2026-11-24T00:00:00Z',
     },
+    {
+      type: 'link.check' as const,
+      key: 'heronlabs.example', // a product's site that redirects to its company's
+      domain: 'globex.example',
+      company: true,
+      name: 'Heron Labs',
+      about: null,
+      distinct: true,
+      model: 'claude-haiku-5-5',
+      at: '2026-11-24T00:00:00Z',
+    },
   ]);
   await rebuildEntities(sql);
   assert.deepEqual(
     (await sql.query("select name from companies where id = 'co:globex.example'")).rows,
     [{ name: 'Globex' }],
-    'named by its domain: two cards that also hold a school address name nothing, nor does one card alone',
+    'named by its domain: two cards that also hold a school address name nothing, nor does one card alone or a product site',
   );
   assert.deepEqual(
     (
