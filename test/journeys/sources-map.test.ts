@@ -182,6 +182,12 @@ test('Granola capture keeps a whole transcript across pages, and captures every 
     ]); // a version-1 capture
     assert.equal(await withArchive(h.archive, captureGranola), 1, 'captured again');
     assert.equal(await withArchive(h.archive, captureGranola), 0, 'once');
+    const lists = calls.filter((c) => c.startsWith('/v1/notes?'));
+    assert.ok(
+      lists.every((c) => c.includes('page_size=30')),
+      'the largest pages',
+    );
+    assert.match(lists.at(-1)!, /created_after=/, 'later passes list only recent notes');
     const sql = await openSql(h.pg);
     await deriveInto(sql, h.archive, false, quiet);
     assert.deepEqual(

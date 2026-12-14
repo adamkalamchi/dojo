@@ -41,11 +41,14 @@ const put = (c: Clean, a: Heard): Clean => ({
 /** An answer puts right each stored cleaning whose record says the name and does not already give it as one of the
  * answered node's names (answers given together all land): a cleaning made before the answer, or one that gave the name
  * wrongly, is redone, and a spelling the node also goes by, which people rebuilds can change, is left as it is. Each pass
- * looks only at what changed since the last: a new answer against every cleaning, a new cleaning against every answer. */
+ * looks only at what changed since the last: a new answer against every cleaning, a new cleaning against every answer;
+ * with neither, it does nothing. */
 export async function applyAnswers({ sql, archive }: Ctx) {
   const now = new Date().toISOString(), // cleanings are stamped by this clock too (keepClean)
-    since = (await kv(sql, 'answers_applied')) ?? '-infinity',
-    ans = (await answers(sql)).filter((x) => x.name);
+    since = (await kv(sql, 'answers_applied')) ?? '-infinity';
+  const fresh = `select from memories where subject like 'clean:%' and at > $1 union all select from statements where at > $1 and text ~* 'heard as'`;
+  if (!(await sql.query(`${fresh} limit 1`, [since])).rows.length) return; // no new answer or cleaning: nothing to list
+  const ans = (await answers(sql)).filter((x) => x.name);
   // Every answer against every cleaning in one query, kept where either is new; a cleaning is then rewritten once.
   const { rows } = await sql.query<{ id: string; text: string; a: Heard[] }>(
     `select s.id, m.text, jsonb_agg(a.v order by a.i) a from jsonb_array_elements($1::jsonb) with ordinality a(v, i)

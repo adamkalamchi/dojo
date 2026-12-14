@@ -53,36 +53,25 @@ async function getJson<T>(name: string, base: string, path: string, token: strin
 
 const GRANOLA = 'https://public-api.granola.ai/v1';
 type Folder = { id: string; name: string; parent_folder_id?: string | null };
-/** Every item of a Granola list, page by page. */
-async function* listed<T>(key: string, path: string, k: 'notes' | 'folders'): AsyncGenerator<T> {
+/** Every item of a Granola list, page by page, each page as large as it allows. */
+async function* listed<T>(key: string, path: string, k: 'notes' | 'folders' | 'transcript'): AsyncGenerator<T> {
   let cursor: string | undefined;
   do {
-    const at = cursor ? `${path.includes('?') ? '&' : '?'}cursor=${encodeURIComponent(cursor)}` : '';
+    const at = `${path.includes('?') ? '&' : '?'}page_size=${k === 'transcript' ? 100 : 30}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`;
     const page = await getJson<Record<string, any>>('granola', GRANOLA, path + at, key);
     yield* page[k] ?? page.data ?? [];
     cursor = page.hasMore ? page.cursor : undefined;
   } while (cursor);
 }
-type Lines = { transcript?: unknown[] | null; hasMore?: boolean; cursor?: string | null };
-
 /** A Granola note's whole transcript, page by page; null when the workspace keeps transcripts from the API (403). */
 async function transcript(key: string, id: string): Promise<unknown[] | null> {
   const all: unknown[] = [];
-  let cursor: string | null | undefined;
-  do {
-    const p = await getJson<Lines>(
-      'granola',
-      GRANOLA,
-      `/notes/${id}/transcript?page_size=100${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
-      key,
-    ).catch((e) => {
-      if (e.status === 403) return null;
-      throw e;
-    });
-    if (!p) return null;
-    all.push(...(p.transcript ?? []));
-    cursor = p.hasMore ? p.cursor : null;
-  } while (cursor);
+  try {
+    for await (const line of listed(key, `/notes/${id}/transcript`, 'transcript')) all.push(line);
+  } catch (e) {
+    if ((e as { status?: number }).status === 403) return null;
+    throw e;
+  }
   return all;
 }
 
@@ -91,9 +80,13 @@ const GRANOLA_VERSION = 2; // version 1 kept only a long transcript's first page
 export async function captureGranola(a: Archive, w: Writer) {
   const key = secret('GRANOLA_API_KEY', 'Granola API key');
   if (!key) throw new Error('granola: no API key');
-  const again = a.cursor<number>('granola:version') !== GRANOLA_VERSION;
+  const again = a.cursor<number>('granola:version') !== GRANOLA_VERSION,
+    last = !again && a.cursor<string>('granola:listed'),
+    started = new Date().toISOString();
+  // Only notes made since a week before the last listing: a summary that comes days late still lands, unlisted ones stay unread.
+  const path = last ? `/notes?created_after=${new Date(Date.parse(last) - 7 * 864e5).toISOString()}` : '/notes';
   let added = 0;
-  for await (const n of listed<{ id: string; created_at?: string }>(key, '/notes', 'notes')) {
+  for await (const n of listed<{ id: string; created_at?: string }>(key, path, 'notes')) {
     if (!again && a.hasKey('granola', n.id)) continue;
     const full = {
       note: await getJson('granola', GRANOLA, `/notes/${n.id}`, key),
@@ -106,6 +99,7 @@ export async function captureGranola(a: Archive, w: Writer) {
   }
   await captureFolders(key, w);
   w.setCursor('granola:version', GRANOLA_VERSION);
+  w.setCursor('granola:listed', started);
   return added;
 }
 
