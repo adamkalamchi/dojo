@@ -13,7 +13,7 @@ import { appleSteps, collect, liveSteps } from './collector/run.ts';
 import { owner, type paths as Paths, userConfig } from './config.ts';
 import { local } from './index/normalize/calendar.ts';
 import { rebuildPeople } from './graph/people.ts';
-import { openSql, type Sql } from './index/db.ts';
+import { kv, openSql, setKv, type Sql } from './index/db.ts';
 import { deriveInto } from './index/derive.ts';
 import { takeKeys } from './hosted/keys.ts';
 import { keep, tellProgress } from './hosted/telemetry.ts';
@@ -45,7 +45,6 @@ const COLLECTOR = process.env.DOJO_ROLE === 'collector';
 const DERIVE_MS = 3 * 60 * 1000; // index at most ~3 min per tick; capture never waits on a backlog
 const PEOPLE_MIN_MS = 30 * 60 * 1000; // people rebuild at most every 30 min, when new data arrived
 const PEOPLE_MS = 24 * 60 * 60 * 1000; // and at least daily
-let peopleAt = 0;
 const DREAM = process.env.DOJO_DREAM === '1'; // the cloud server rewrites topic memories nightly
 const DREAM_HOUR = 3; // the owner's night, in their time zone (the `timezone` setting)
 const DIGEST_HOUR = 8; // and their morning
@@ -145,10 +144,12 @@ async function batchJobs(sql: Sql, p: P, log: Log) {
   }
 }
 
-/** People rebuilt at most every 30 minutes when new data arrived, and at least daily. */
+/** People rebuilt at most every 30 minutes when new data arrived, and at least daily; the time is stored, so a restart
+ * keeps the schedule instead of rebuilding at once. */
 async function refreshPeople(sql: Sql, turns: number, log: Log) {
-  if ((turns > 0 || Date.now() - peopleAt > PEOPLE_MS) && Date.now() - peopleAt > PEOPLE_MIN_MS) {
-    peopleAt = Date.now();
+  const age = Date.now() - Date.parse((await kv(sql, 'people_at')) ?? '1970');
+  if ((turns > 0 || age > PEOPLE_MS) && age > PEOPLE_MIN_MS) {
+    await setKv(sql, 'people_at', stamp());
     log(`${stamp()} people: ${await rebuildPeople(sql)}`);
   }
 }
