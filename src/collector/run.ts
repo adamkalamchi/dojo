@@ -145,8 +145,9 @@ export async function collect(archiveRoot: string, steps: Step[], log = console.
     const result: Record<string, number> = {};
     for (const s of steps) {
       try {
+        const t = Date.now();
         result[s.name] = await s.run(a, w);
-        log(`${s.name}: +${result[s.name]}`);
+        log(`${s.name}: +${result[s.name]} in ${Math.round((Date.now() - t) / 1000)}s`);
       } catch (e) {
         result[s.name] = 0; // one unreadable source never blocks the others
         log(`${s.name}: skipped (${(e as Error).message})`);

@@ -72,9 +72,7 @@ let reading: Promise<unknown> | null = null; // the kept-file reader's run, so t
 
 /** True the first time it is asked in a period (an ISO time's prefix: its day, its hour). */
 function once(job: string, period: string): boolean {
-  if (ranOn.get(job) === period) return false;
-  ranOn.set(job, period);
-  return true;
+  return ranOn.get(job) !== period && !!ranOn.set(job, period);
 }
 
 /** True once per day, on the first tick in the given hour of the owner's day. */
@@ -91,7 +89,8 @@ function quietOnce(log: Log, m: string) {
 /** Capture every live store (Apple's with Full Disk Access, the APIs on the server); returns how many records were added. */
 async function capture(p: P, apple: boolean, log: Log): Promise<number> {
   const steps = [...liveSteps(), ...claudeWebSteps(), ...(apple ? appleSteps() : []), ...(API ? apiSteps() : [])];
-  const got = await collect(p.archive, steps, (m) => m.includes('skipped') && quietOnce(log, m)); // each skip reason once per run
+  // Each skip reason once per run, and any step slower than 10 seconds.
+  const got = await collect(p.archive, steps, (m) => /skipped| in \d\ds$/.test(m) && quietOnce(log, m));
   return Object.values(got).reduce((x, y) => x + y, 0);
 }
 
