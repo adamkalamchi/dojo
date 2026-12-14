@@ -13,8 +13,8 @@ const MAX_PARTICIPANTS = 15; // larger threads (lists, all-hands) say little abo
 
 /** Rebuild companies, places and edges from people and identifiers. Code only, no model calls. */
 export async function rebuildEntities(sql: Sql) {
-  // Companies: a work email domain shared by 2+ people, named from contact-card organizations: a card with one work
-  // domain only, since a card that also holds a school or old employer's address would name them all. One pass per
+  // Companies: a work email domain shared by 2+ people, named by the organization 2+ cards with that one work domain
+  // agree on (one card may name a product; one with a school's address too would name both). One pass per
   // table, joined by domain: a per-domain subquery scans every identifier once per domain. The owner's same_as link
   // from one company to another (an old name, a sister domain) folds the first one's domain into the second.
   const dom = (v: string) =>
@@ -27,8 +27,8 @@ export async function rebuildEntities(sql: Sql) {
           group by 1 having count(distinct pi.person_id) >= 2),
       w as (select c.org, array_agg(distinct split_part(e, '@', 2)) ds from contact_cards c, unnest(c.emails) e
           where c.org is not null and split_part(e, '@', 2) !~ '${FREEMAIL}' group by c.key, c.org),
-      o as (select distinct on (dom) dom, org from (select ds[1] dom, org, count(*) n from w where cardinality(ds) = 1 group by 1, 2) x
-          order by dom, n desc),
+      o as (select distinct on (dom) dom, org from (select ds[1] dom, org, count(*) n from w where cardinality(ds) = 1 group by 1, 2
+          having count(*) >= 2) x order by dom, n desc),
       a as (select ${dom('si.value')} dom, count(distinct si.session_id)::int n, max(s.last_at) last
           from session_ids si join sessions s on s.id = si.session_id where si.kind = 'email' group by 1)
     insert into companies

@@ -86,7 +86,7 @@ test("a checked company's handle and sites fold into one company, and threads th
   await sql.close();
 });
 
-test("a mail provider's address names no employer, and a card that also holds a school's address names neither", async () => {
+test("a mail provider's address names no employer, and neither a card that also holds a school's address nor one card alone names a company", async () => {
   const sql = await openSql(makeHome().pg);
   await sql.query(
     `insert into people (id, name) values ('a', 'Ada'), ('b', 'Bo'), ('c', 'Cy'), ('d', 'Di'), ('k', 'Kit')`,
@@ -96,7 +96,7 @@ test("a mail provider's address names no employer, and a card that also holds a 
   await sql.query(`insert into contact_cards (key, name, emails, phones, org) values
     ('c1', 'Cy Marsh', '{cy@globex.example,cy@northwind.example}', '{}', 'Northwind Group'),
     ('c2', 'Kit Lane', '{kit@globex.example,kit@northwind.example,kit@gmail.example}', '{}', 'Northwind Group'),
-    ('c3', 'Di Holt', '{di@globex.example,di@gmail.example}', '{}', 'Globex')`);
+    ('c3', 'Di Holt', '{di@globex.example,di@gmail.example}', '{}', 'Heron Kiln')`);
   await sql.query(`insert into sessions (id, provider, last_at) values ('t1', 'gmail', now())`);
   await sql.query(
     `insert into session_ids (session_id, kind, value, role) values ('t1', 'link', 'gmail.example', 'seen')`,
@@ -118,7 +118,7 @@ test("a mail provider's address names no employer, and a card that also holds a 
   assert.deepEqual(
     (await sql.query("select name from companies where id = 'co:globex.example'")).rows,
     [{ name: 'Globex' }],
-    'named by the card with one work domain, not by two that also hold a school address',
+    'named by its domain: two cards that also hold a school address name nothing, nor does one card alone',
   );
   assert.deepEqual(
     (
