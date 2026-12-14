@@ -1,0 +1,23 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "arch-demo",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd ~/Prism/arch-demo && PATH=/usr/local/bin:$PATH npx vite --port 5181 --strictPort"
+      ],
+      "port": 5181
+    },
+    {
+      "name": "mayo-demo",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "cd ~/Projects/mayo-clinic-demo && PATH=/usr/local/bin:$PATH npx vite --port 5180 --strictPort"
+      ],
+      "port": 5180
+    }
+  ]
+}
