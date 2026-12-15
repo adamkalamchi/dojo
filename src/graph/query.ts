@@ -1,6 +1,16 @@
+import { NickNamer } from 'nicknames-curated';
 import type { Sql } from '../index/db.ts';
 import { TEXTS_SQL } from '../index/providers.ts';
 import { normEmail, normPhone } from './identifiers.ts';
+
+const nicknames = new NickNamer();
+/** A name with its first name as asked and as each nickname or full name the open nickname table pairs with it, so
+    "Ollie Example" finds Oliver Example and the other way round. */
+function nameVariants(q: string) {
+  const [first = '', ...rest] = q.trim().toLowerCase().split(/\s+/);
+  const firsts = new Set([first, ...nicknames.nicknamesOf(first), ...nicknames.canonicalsOf(first)]);
+  return [...firsts].map((f) => [f, ...rest].join(' '));
+}
 
 export type Person = { id: string; name: string | null; sessions: number; last_at: string | null };
 
@@ -17,11 +27,12 @@ export async function findPeople(sql: Sql, q: string, limit = 5): Promise<Person
       )
     ).rows;
   }
+  const names = nameVariants(q);
   return (
     await sql.query<Person>(
-      `select id, name, sessions, last_at from people where name ilike '%' || $1 || '%' or lower($1) = any(aka)
-     order by sessions desc, last_at desc nulls last limit $2`,
-      [q.trim(), limit],
+      `select id, name, sessions, last_at from people where name ilike any($1) or aka && $2
+     order by sessions desc, last_at desc nulls last limit $3`,
+      [names.map((v) => `%${v}%`), names, limit],
     )
   ).rows;
 }

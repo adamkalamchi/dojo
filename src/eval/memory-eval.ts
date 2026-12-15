@@ -2,11 +2,9 @@ import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
 import { costUsd, recordSpend, requireBudget } from '../llm/budget.ts';
 import { ask } from '../llm/models.ts';
-import { standing } from '../memory/engine.ts';
-import { evidence, fmtEvidence } from '../memory/evidence.ts';
+import { asOf } from '../memory/engine.ts';
 import { anthropicMemoryModel, type MemoryModel } from '../memory/model.ts';
 import { resolveSubject } from '../memory/resolve.ts';
-import { facetOf } from '../memory/facets.ts';
 
 /** One known truth: on `date`, the memory of `subject` should reflect `expect`. */
 export type Case = { subject: string; date: string; expect: string };
@@ -34,20 +32,10 @@ type Models = { memory: MemoryModel; judge: Judge };
 async function evalCase(sql: Sql, home: string, c: Case, { memory, judge }: Models): Promise<Result> {
   const subj = await resolveSubject(sql, c.subject);
   if (!subj) return { ...c, reflected: false, why: 'subject not found', evidence: 0 };
-  const until = `${c.date}T23:59:59Z`;
-  const items = await evidence(sql, subj, until);
+  const { items, facet, input } = await asOf(sql, subj, c.date);
   if (!items.length) return { ...c, reflected: false, why: 'no evidence before date', evidence: 0 };
-  const facet = await facetOf(sql, subj);
   requireBudget(home, 'eval', costUsd(facet.model, 9000, 900) + costUsd('claude-haiku-5-5', 2000, 100));
-  const out = await memory.write({
-    kind: subj.kind,
-    facet,
-    name: subj.name,
-    evidence: fmtEvidence(items),
-    previous: null,
-    asOf: c.date,
-    extra: await standing(sql, subj, until),
-  });
+  const out = await memory.write(input);
   if (!out) return { ...c, reflected: false, why: 'model declined', evidence: items.length };
   const v = await judge(c.expect, out.memory);
   recordSpend(

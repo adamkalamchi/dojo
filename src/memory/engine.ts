@@ -4,7 +4,7 @@ import type { DojoEvent } from '../index/types.ts';
 import { BudgetError, costUsd, inputOf, paidInputs, requireBudget, recordCall } from '../llm/budget.ts';
 import { commit, type Ctx } from '../topics/apply.ts';
 import { cite } from './cite.ts';
-import { fmtMaterial, material, nodesWithMaterial } from './evidence.ts';
+import { evidence, fmtEvidence, fmtMaterial, material, nodesWithMaterial } from './evidence.ts';
 import { triage, type Check, type MemoryInput, type MemoryModel } from './model.ts';
 import { facetOf, listSubjects, type Subject } from './facets.ts';
 
@@ -33,6 +33,14 @@ export async function standing(sql: Sql, s: Subject, until: string | null = null
     [seed && `The owner's own baseline:\n${seed}`, lines.length ? lines.join('\n') : ''].filter(Boolean).join('\n\n') ||
     undefined
   );
+}
+
+/** What rewriting a subject's memory as of a date reads: its evidence until then, its facet and the model's input. */
+export async function asOf(sql: Sql, s: Subject, date: string) {
+  const until = `${date}T23:59:59Z`;
+  const [items, facet, extra] = await Promise.all([evidence(sql, s, until), facetOf(sql, s), standing(sql, s, until)]);
+  const input = { kind: s.kind, facet, name: s.name, evidence: fmtEvidence(items), previous: null, asOf: date, extra };
+  return { items, facet, input };
 }
 
 const tagged = (m: Memory | null, tag: string) => m?.sources.find((x) => x.startsWith(tag))?.slice(tag.length) ?? null;

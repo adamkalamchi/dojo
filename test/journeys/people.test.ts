@@ -405,3 +405,14 @@ test('a "Last, First" sender is First Last; a credential after the comma is drop
     ['Avery Quinn', 'Morgan A. Blake', 'Ann Lee', 'Smith', 'Lee', 'Rowan Vale'],
   );
 });
+
+test('people: a nickname finds the full name and the full name finds the nickname', async () => {
+  const sql = await openSql(makeHome().pg);
+  await rebuildPeople(sql, new Set());
+  await sql.exec(`insert into people (id, name) values ('oliver', 'Oliver Example'), ('ollie', 'Ollie Example')`);
+  const ids = async (q: string) => (await findPeople(sql, q)).map((p) => p.id).sort();
+  assert.deepEqual(await ids('ollie example'), ['oliver', 'ollie'], 'Ollie is a nickname of Oliver');
+  assert.deepEqual(await ids('Oliver Example'), ['oliver', 'ollie']);
+  assert.deepEqual(await ids('rowan example'), [], 'a name with no nickname matches only itself');
+  await sql.close();
+});

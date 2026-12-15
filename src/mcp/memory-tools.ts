@@ -7,12 +7,12 @@ import { costUsd, requireBudget, recordCall } from '../llm/budget.ts';
 import { costReport } from '../llm/costs.ts';
 import { checkKeys } from '../llm/keys.ts';
 import { review, verdict } from '../../ci/review.ts';
-import { getMemory, standing, writeMemory } from '../memory/engine.ts';
+import { asOf, getMemory, writeMemory } from '../memory/engine.ts';
 import { cite } from '../memory/cite.ts';
-import { evidence, fmtEvidence } from '../memory/evidence.ts';
+import { evidence } from '../memory/evidence.ts';
 import { anthropicMemoryModel, type MemoryModel } from '../memory/model.ts';
 import { askWhich, resolveSubject } from '../memory/resolve.ts';
-import { facetOf, type Subject } from '../memory/facets.ts';
+import type { Subject } from '../memory/facets.ts';
 import { EVIDENCE } from '../graph/vocab.ts';
 import { day, text, tools } from './format.ts';
 
@@ -70,20 +70,10 @@ async function recallAsOf(
 ): Promise<string> {
   const subj = await resolveSubject(sql, subject);
   if (!subj) return `Nothing found for "${subject}".`;
-  const until = `${date}T23:59:59Z`;
-  const items = await evidence(sql, subj, until);
+  const { items, facet, input } = await asOf(sql, subj, date);
   if (!items.length) return `No evidence about ${subj.name} before ${date}.`;
-  const facet = await facetOf(sql, subj);
   requireBudget(home, 'recall', costUsd(facet.model, 9000, 900));
-  const out = await model().write({
-    kind: subj.kind,
-    facet,
-    name: subj.name,
-    evidence: fmtEvidence(items),
-    previous: null,
-    asOf: date,
-    extra: await standing(sql, subj, until),
-  });
+  const out = await model().write(input);
   if (!out) return 'The model declined; try search with a date range.';
   recordCall(home, 'recall', out, { subject: subj.id, date });
   return `# ${subj.name} as of ${date}\n${out.memory}\n\n## Evidence\n${items.map((i) => `[${i.n}] ${day(i.at)} ${i.title ?? ''} id=${i.session}`).join('\n')}`;
