@@ -1,11 +1,21 @@
 # dojo
 
-Personal memory over MCP. Everything is captured into an append-only archive, derived into a
-searchable index, and served to Claude Code (laptop, phone, any device) as MCP tools.
+Permanent, portable memory that you own. dojo keeps every AI chat, email, calendar event, meeting transcript and text
+message in one archive on your own server and serves it as MCP tools, so any coding agent or AI product builds on what
+you already know and decided.
 
-In practice: every AI chat, email, calendar event, meeting transcript and text message lands in one archive, and each
-new Claude session starts knowing what was already said and decided. It runs in production on one AWS server; the
-hosted version is at https://robotdojo.ai.
+- **Yours.** Your server, your keys, your data. Keep it, move it or leave any time.
+- **Any agent on top.** Memory is served over MCP: Claude, Codex, Cursor or any other MCP client can use it.
+- **Best with Claude.** Claude Code is the easiest coding agent to set it up and build on, and the Claude apps give it
+  a mobile interface with two-way voice.
+- **Open source.** MIT licensed: inspect what it does with your data, edit it with your coding agent, or run it free in
+  your own AWS account.
+- **Or hosted.** For convenience, a server run for you at cost (from $49 a month in beta), a courtesy to friends and
+  colleagues: https://robotdojo.ai.
+- **Easy setup.** Paste this repository's link into Claude Code on a Mac and your agent sets it up.
+
+How it works: everything is captured into an append-only archive, derived into a searchable index, and served to
+Claude Code and the Claude apps (laptop, phone, any device) as MCP tools.
 
 ## Get dojo (for the agent of someone setting it up)
 
