@@ -10,8 +10,8 @@ you already know and decided.
   a mobile interface with two-way voice.
 - **Open source.** MIT licensed: inspect what it does with your data, edit it with your coding agent, or run it free in
   your own AWS account.
-- **Or hosted.** For convenience, a server run for you at cost (from $49 a month in beta), a courtesy to friends and
-  colleagues: https://robotdojo.ai.
+- **Or hosted.** For convenience, a server run for you at cost, a courtesy to friends and colleagues:
+  https://robotdojo.ai.
 - **Easy setup.** Paste this repository's link into Claude Code on a Mac and your agent sets it up.
 
 How it works: everything is captured into an append-only archive, derived into a searchable index, and served to
