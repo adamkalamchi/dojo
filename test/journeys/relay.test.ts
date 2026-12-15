@@ -126,3 +126,14 @@ test('a redirect is shown, never followed; an image comes back as an image, also
     },
   );
 });
+
+test('a long text answer comes back whole, not cut', async () => {
+  const long = 'word '.repeat(30_000);
+  await withFetch(
+    () => new Response(long, { headers: { 'content-type': 'text/markdown' } }),
+    async () => {
+      const [a] = await relayCall({ url: 'https://api.example.org/transcripts/1' }, op);
+      assert.ok(a.type === 'text' && a.text.endsWith(long), 'all 150,000 characters');
+    },
+  );
+});

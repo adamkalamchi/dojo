@@ -5,7 +5,6 @@
 // call is paid on the "relay" budget at the item's `price` field (USD a call), $0.01 when it names none. Several keys
 // may serve one host (two accounts of one API): a call then names its key by the item's title, and none is guessed.
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { cut } from '../mcp/format.ts';
 import { dojoHome } from '../config.ts';
 import { BudgetError, pay } from '../llm/budget.ts';
 import { opJson } from '../secrets.ts';
@@ -21,7 +20,6 @@ const NEVER = /(^|\.)(amazonaws\.com|github\.com|githubusercontent\.com|cloudfla
 const TTL = 5 * 60_000; // 1Password rate-limits a service account by the hour
 const MAX_READ = 5 << 20;
 const MAX_FILE = 3_750_000; // an image or file handed to the chat: Claude refuses an image over 5 MB as base64
-const PAGE = 20_000;
 const TEXT = /^text\/|json|xml|javascript|urlencoded|^$/;
 const MAGIC: Record<string, string> = { iVBO: 'image/png', '/9j/': 'image/jpeg', UklG: 'image/webp' };
 
@@ -72,7 +70,7 @@ function lift(head: string, text: string): Content[] {
     images.push({ type: 'image', data, mimeType: MAGIC[data.slice(0, 4)] });
     return `"[image ${images.length}]"`;
   });
-  return [{ type: 'text', text: `${head}\n${cut(rest, PAGE, 'ask for less')}` }, ...images];
+  return [{ type: 'text', text: `${head}\n${rest}` }, ...images]; // whole: a cut answer is a paid call wasted
 }
 
 /** The API's answer as the chat sees it: text, an image or a file, never with the key in it. An answer that echoes the

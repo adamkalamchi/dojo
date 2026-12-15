@@ -120,7 +120,7 @@ function registerRelayTool(s: McpServer) {
   const tool = tools(s);
   tool(
     'call_api',
-    "One HTTPS request to an outside API with the owner's key for its host attached by the server; the key never comes back. Only hosts the owner has opted a key in for (a refusal lists them). Redirects are shown, not followed. Images come back as images, other files as a resource, text cut at 20,000 characters.",
+    "One HTTPS request to an outside API with the owner's key for its host attached by the server; the key never comes back. Only hosts the owner has opted a key in for (a refusal lists them). Redirects are shown, not followed. Images come back as images, other files as a resource, text whole (up to 5 MB).",
     {
       url: z.url(),
       key: z.string().optional().describe('which key, by name, when a host has several (a refusal lists them)'),
