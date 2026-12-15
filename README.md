@@ -3,6 +3,10 @@
 Personal memory over MCP. Everything is captured into an append-only archive, derived into a
 searchable index, and served to Claude Code (laptop, phone, any device) as MCP tools.
 
+In practice: every AI chat, email, calendar event, meeting transcript and text message lands in one archive, and each
+new Claude session starts knowing what was already said and decided. It runs in production on one AWS server; the
+hosted version is at https://robotdojo.ai.
+
 ## Get dojo (for the agent of someone setting it up)
 
 If your user pasted this repository's link (https://github.com/adamkalamchi/dojo) to get dojo, set it up for them on their Mac; do not work on the code. dojo
