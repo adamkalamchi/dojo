@@ -31,6 +31,17 @@ export async function tell(from: 'mac' | 'server', e: Event & Record<string, unk
   await p.c.send(new PutObjectCommand({ Bucket: p.Bucket, Key: `${p.at}${name ?? `${at}-${from}`}.json`, Body }));
 }
 
+let activeAt = 0;
+/** They are using dojo (a tool call or a hook), told at most every 10 minutes as a time and nothing else: the operator's
+ * watch moves their server onto a new release only while they are away (infra/hosted/join/watch.mjs, rollout). */
+export function active(): void {
+  if (Date.now() - activeAt < 10 * 60_000 || !place()) return;
+  activeAt = Date.now();
+  void tell('server', { step: 'active', status: 'running' }, 'active').catch((e) =>
+    console.log(`telemetry not sent: ${(e as Error).message}`),
+  );
+}
+
 /** The newest events sent from this install, its Mac and the join service, oldest first. */
 export async function sent(last = 50): Promise<string[]> {
   const p = place();

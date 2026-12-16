@@ -61,9 +61,8 @@ test('a hosted session start names the first setup step still open, in order, an
   add('Setup done custom');
   assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
   add('Setup done history');
-  assert.match(open(), /required[^]*ask\.sh "Anthropic API key"[^]*ask\.sh "OpenAI API key"[^]*Small \$5/);
+  assert.match(open(), /required[^]*needs no key[^]*ask\.sh "Anthropic API key"[^]*Small \$5/);
   add('Anthropic API key');
-  add('OpenAI API key');
   writeFileSync(join(home, 'budgets.json'), '{}');
   const cloud = open();
   assert.match(cloud, /cloud sessions[^]*hook\.mjs[^]*sha256sum -c[^]*host c-test\.example\.com/);

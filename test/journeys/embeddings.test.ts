@@ -72,3 +72,17 @@ test('bulk mail is never embedded; real mail is', async () => {
   assert.deepEqual(seen, ['text of e1']);
   await sql.close();
 });
+
+test('with no OpenAI key, the open model on the server finds by meaning, free', async () => {
+  const { embedder } = await import('../../src/llm/embed.ts');
+  const key = process.env.OPENAI_API_KEY;
+  process.env.OPENAI_API_KEY = '';
+  const e = embedder();
+  process.env.OPENAI_API_KEY = key;
+  assert.equal(e.usdPerM, 0);
+  const [q] = await e.embed(['when did the glaze crack?'], true);
+  const [hit, miss] = await e.embed(['Lee Park: the glaze cracked at cone 6.', 'Lunch: two sandwiches and soup.']);
+  const cos = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
+  assert.equal(q.length, 512);
+  assert.ok(cos(q, hit) > cos(q, miss) + 0.2, 'the relevant text ranks well above the unrelated one');
+});

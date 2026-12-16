@@ -7,7 +7,7 @@ export const EMBED_SCHEMA = `
 create table if not exists embeddings (
   model text not null, text_hash text not null, vec real[] not null, primary key (model, text_hash));`;
 
-export type Embedder = { model: string; embed(texts: string[]): Promise<number[][]> };
+export type Embedder = { model: string; embed(texts: string[], query?: boolean): Promise<number[][]> };
 
 /** Vectors as base64 float32: compact and exact. */
 const pack = (v: number[]) => Buffer.from(new Float32Array(v).buffer).toString('base64');

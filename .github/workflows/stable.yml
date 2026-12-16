@@ -17,7 +17,7 @@ jobs:
     environment: ship
     permissions:
       contents: write
-      actions: write
+      actions: read
       id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -48,11 +48,3 @@ jobs:
             [ "$n" = 0 ] || { echo "$a fired since $SINCE: waiting"; exit 0; }
           done
           git push origin "$C:refs/heads/stable" && echo "stable is now $(git rev-parse --short "$C"), shipped $SINCE"
-          # Customer servers run what their image holds: new server code builds one, and a new release moves them onto it.
-          hosted() { gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/hosted.yml/dispatches" -f ref=main -f "inputs[action]=$1"; }
-          git diff --quiet origin/stable "$C" -- infra/hosted/releases.json || { hosted apply && echo "servers move onto the new image"; }
-          LAST=$(git show "$C:infra/hosted/releases.json" | jq -r '.[-1].commit')
-          BUSY=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/hosted.yml/runs?per_page=20" --jq '[.workflow_runs[] | select(.status != "completed")] | length')
-          if [ "$BUSY" = 0 ] && ! { git cat-file -e "$LAST" 2> /dev/null && git diff --quiet "$LAST" "$C" -- src er package.json package-lock.json infra/hosted/image; }; then
-            hosted image && echo "a customer image for $(git rev-parse --short "$C")"
-          fi

@@ -1,5 +1,5 @@
 import { recordSpend, requireBudget } from '../llm/budget.ts';
-import { EMBED_USD_PER_M, openaiEmbedder } from '../llm/openai-embed.ts';
+import { embedder, type Paid } from '../llm/embed.ts';
 import type { paths } from '../config.ts';
 import type { Sql } from './db.ts';
 import { EMBED_CHARS, embedRows, ensureVectorIndex, missing } from './embeddings.ts';
@@ -31,25 +31,22 @@ export function chunks<T extends { text: string }>(rows: T[]): T[][] {
 async function embedPaid(
   sql: Sql,
   { archive, home }: Pick<Paths, 'archive' | 'home'>,
-  e: ReturnType<typeof openaiEmbedder>,
+  e: Paid,
   rows: { text_hash: string; text: string }[],
 ) {
   let done = 0;
   for (const c of chunks(rows)) {
-    requireBudget(
-      home,
-      'embeddings',
-      (c.reduce((s, r) => s + Math.ceil(r.text.length / 4), 0) * EMBED_USD_PER_M) / 1e6,
-    );
+    requireBudget(home, 'embeddings', (c.reduce((s, r) => s + Math.ceil(r.text.length / 4), 0) * e.usdPerM) / 1e6);
     done += await embedRows(sql, archive, e, c);
-    recordSpend(home, 'embeddings', (e.lastTokens * EMBED_USD_PER_M) / 1e6, { tokens: e.lastTokens, n: c.length });
+    if (e.usdPerM)
+      recordSpend(home, 'embeddings', (e.lastTokens * e.usdPerM) / 1e6, { tokens: e.lastTokens, n: c.length });
   }
   return done;
 }
 
 /** Embed every distinct turn not yet embedded. */
 export async function embedAll(sql: Sql, archive: string, home: string, log = console.log) {
-  const e = openaiEmbedder();
+  const e = embedder();
   let after: string | null = '';
   let done = 0;
   while (after !== null) {
@@ -64,7 +61,7 @@ export async function embedAll(sql: Sql, archive: string, home: string, log = co
 
 /** By day: embed only what arrived in the last day (the at index, not a walk of every turn), so it is found by meaning in minutes. */
 export async function embedRecent(sql: Sql, archive: string, home: string, limit = 2000): Promise<number> {
-  const e = openaiEmbedder();
+  const e = embedder();
   const rows = (
     await sql.query<{ text_hash: string; text: string }>(
       `select distinct on (t.text_hash) t.text_hash, left(t.text, ${EMBED_CHARS}) text from turns t

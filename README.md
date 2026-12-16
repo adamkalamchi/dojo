@@ -64,7 +64,7 @@ they can give.
 6. Ask them to archive this session, start a new one and paste `Continue setting up my dojo
 (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1, install. The new session
    has their memory, and dojo names each next step there, one at a time: part 2, their data (Google, meeting notes,
-   anything else they want in, their history with other assistants, their own model keys, Anthropic and OpenAI); part 3, coding,
+   anything else they want in, their history with other assistants, their own Anthropic key); part 3, coding,
    optional (how they will work, Claude Code's cloud sessions), then an hour's pause while their data loads; part 4,
    their topics; part 5, trying it.
 

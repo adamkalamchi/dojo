@@ -1,4 +1,5 @@
 duckdb==2.0.0
+fastembed==0.10.0
 pyarrow==26.0.0
 splink==5.0.0
 sqlglot==30.26.0

@@ -24,9 +24,9 @@ R=/opt/dojo/releases/$SHA
 rm -rf \$R && mkdir -p \$R
 curl -fsS '$URL' | tar -xz -C \$R
 cd \$R && PATH=/opt/node/bin:\$PATH npm ci --omit=dev --no-audit --no-fund --loglevel=error
-# Python for the entity scorer: rebuilt only when er/requirements.txt changes.
+# Python for the entity scorer and the embedding model: rebuilt only when er/requirements.txt changes.
 if ! cmp -s \$R/er/requirements.txt /opt/dojo/py/requirements.txt 2>/dev/null; then
-  rm -rf /opt/dojo/py && python3 -m venv /opt/dojo/py && /opt/dojo/py/bin/pip install -q -r \$R/er/requirements.txt && cp \$R/er/requirements.txt /opt/dojo/py/
+  rm -rf /opt/dojo/py && python3 -m venv /opt/dojo/py && /opt/dojo/py/bin/pip install -q -r \$R/er/requirements.txt && /opt/dojo/py/bin/python \$R/er/embed.py --fetch /opt/dojo/py/models && cp \$R/er/requirements.txt /opt/dojo/py/
 fi
 # The 1Password CLI, for the key relay: installed once, here, so a running server and a fresh one both get it.
 command -v op >/dev/null || \$R/infra/server/op-install.sh

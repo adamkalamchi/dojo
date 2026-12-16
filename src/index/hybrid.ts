@@ -1,6 +1,6 @@
 import { dojoHome } from '../config.ts';
 import { inputOf, keep, kept, pay } from '../llm/budget.ts';
-import { EMBED_ID, EMBED_USD_PER_M, openaiEmbedder } from '../llm/openai-embed.ts';
+import { embedder } from '../llm/embed.ts';
 import type { Sql } from './db.ts';
 import { hasPgvector } from './embeddings.ts';
 import { RECENCY, search, type Hit, type SearchOpts } from './query.ts';
@@ -27,7 +27,7 @@ async function byMeaning(sql: Sql, qv: number[], o: SearchOpts, limit: number): 
      order by t.text_hash, t.at desc nulls last`,
     [
       `[${qv.join(',')}]`,
-      EMBED_ID,
+      embedder().model,
       limit * 4,
       o.provider ?? null,
       o.since ?? null,
@@ -40,11 +40,11 @@ async function byMeaning(sql: Sql, qv: number[], o: SearchOpts, limit: number): 
 }
 
 /** A query's meaning, paid for once per wording. */
-async function queryVector(text: string, home = dojoHome(), input = inputOf([EMBED_ID, text])) {
+async function queryVector(text: string, home = dojoHome(), e = embedder(), input = inputOf([e.model, text])) {
   const last = kept<number[]>(home, 'query-vectors', input);
   if (last) return last;
-  pay(home, 'embeddings', (100 * EMBED_USD_PER_M) / 1e6, { kind: 'query', input }); // a query is under 100 tokens
-  return keep(home, 'query-vectors', input, (await openaiEmbedder().embed([text]))[0]);
+  pay(home, 'embeddings', (100 * e.usdPerM) / 1e6, { kind: 'query', input }); // a query is under 100 tokens
+  return keep(home, 'query-vectors', input, (await e.embed([text], true))[0]);
 }
 
 /**

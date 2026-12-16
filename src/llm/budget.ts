@@ -119,6 +119,7 @@ export function room(home: string, job: string): number {
  * `_total` for one-time jobs (all time). Hitting either means asking the owner again.
  */
 export function requireBudget(home: string, job: string, estUsd: number) {
+  if (estUsd === 0) return; // free work (a model on the owner's own server) needs no budget
   const all = budgets(home);
   const b = all[job];
   if (!b) throw new BudgetError(`no approved budget for "${job}": run \`dojo quote\` and ask the owner`);

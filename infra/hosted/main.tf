@@ -160,7 +160,8 @@ module "customer" {
   account  = local.account
   bucket   = aws_s3_bucket.hosted.id
   releases = local.releases
-  ami      = try(local.current.ami, "")
+  # The release this customer's server is held on until they are away (join/watch.mjs, rollout); else the newest.
+  ami = try([for r in local.releases : r.ami if r.version == each.value.release][0], local.current.ami, "")
   zone     = var.zone
   zone_id  = var.cloudflare_zone_id
   # A size other than the owner's, when customers.json gives one; null keeps the module's default.

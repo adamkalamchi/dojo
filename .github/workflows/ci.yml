@@ -37,7 +37,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: entity resolution scorer (Splink, pinned)
-        run: python -m venv "$HOME/.dojo/py" && "$HOME/.dojo/py/bin/pip" install -q -r er/requirements.txt
+        run: python -m venv "$HOME/.dojo/py" && "$HOME/.dojo/py/bin/pip" install -q -r er/requirements.txt && "$HOME/.dojo/py/bin/python" er/embed.py --fetch "$HOME/.dojo/py/models"
       - name: merge main in
         if: github.event_name == 'push' && github.ref != 'refs/heads/main'
         run: |

@@ -6,7 +6,7 @@
 // (billing.mjs), and each morning the day's customer count is kept (usage.mjs). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
-import { address, dispatch, ec2, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
+import { address, dispatch, ec2, editList, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
 import { billing, monthly } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize, noticeKey } from './rules.mjs';
@@ -44,6 +44,7 @@ export async function watch(now = new Date()) {
   );
   await followJobs(now);
   if (hourly) await promote().catch((e) => console.error(`stable: ${e.message}`));
+  if (hourly) await rollout(list, now).catch((e) => console.error(`rollout: ${e.message}`));
   if (hourly && now.getUTCHours() >= USAGE_HOUR)
     // each hour from then until the day is counted, so a failed count is tried again
     await usage(
@@ -59,6 +60,36 @@ export async function watch(now = new Date()) {
 async function promote() {
   const r = await github('/actions/workflows/stable.yml/dispatches', 'POST', { ref: 'main' });
   if (!r.ok) throw new Error(`dispatch-${r.status}`);
+}
+
+const SERVER_CODE = /^(src|er|infra\/hosted\/image)\/|^package(-lock)?\.json$/; // what a customer image holds
+const json = async (path) => (await github(path, 'GET')).json();
+
+/** Servers follow the newest release on stable, each moved while its customer is away (no use in half an hour and their
+ * Mac answering, so it unlocks at once) or once the release is a day old. A new image waits until every server runs the
+ * newest, so at most two releases are in use: the two the unlock approves (src/hosted/unlock.ts). */
+async function rollout(list, now) {
+  const [{ sha, commit }] = await json('/commits?sha=stable&path=infra/hosted/releases.json&per_page=1');
+  const file = await json(`/contents/infra/hosted/releases.json?ref=${sha}`);
+  const newest = JSON.parse(Buffer.from(file.content, 'base64').toString()).at(-1);
+  const old = ago(now, commit.committer.date) > 24 * HOUR;
+  const behind = list.filter((c) => !c.suspended && c.release !== newest.version);
+  const away = async (c) => {
+    const [use, mac] = await Promise.all(
+      ['active', 'mac-answering'].map((n) => read(`customers/${c.id}/telemetry/${n}.json`)),
+    );
+    return ago(now, use?.at) > HOUR / 2 && ago(now, mac?.at) < 10 * 60_000;
+  };
+  const due = (await Promise.all(behind.map(async (c) => (old || (await away(c)) ? c.id : null)))).filter(Boolean);
+  if (due.length) {
+    await editList((l) => l.map((c) => (due.includes(c.id) ? { ...c, release: newest.version } : c)));
+    return dispatch();
+  }
+  if (behind.length) return;
+  const changed = await github(`/compare/${newest.commit}...stable`, 'GET'); // a release from a commit gone from history: build
+  if (changed.ok && !(await changed.json()).files?.some((f) => SERVER_CODE.test(f.filename))) return;
+  const runs = await json('/actions/workflows/hosted.yml/runs?per_page=20');
+  if (!runs.workflow_runs.some((r) => r.status !== 'completed')) await dispatch({ action: 'image' });
 }
 
 /** One customer's work, given at most 40 seconds; a failure reaches the owner and the others carry on. */

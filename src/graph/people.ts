@@ -1,11 +1,12 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { count, type Sql } from '../index/db.ts';
+import { python } from '../llm/embed.ts';
 import { secretList } from '../secrets.ts';
 import { rebuildEntities } from './entities.ts';
 import { ownNames } from './names.ts';
@@ -17,14 +18,6 @@ import { savePeople, type Row } from './people-save.ts';
 
 const SCORER = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'er', 'score.py');
 const run = promisify(execFile);
-
-function python(): string {
-  const p = [process.env.DOJO_PY, join(homedir(), '.dojo', 'py', 'bin', 'python'), '/opt/dojo/py/bin/python'].find(
-    (x) => x && existsSync(x),
-  );
-  if (!p) throw new Error('people: no Python with Splink (set DOJO_PY or create ~/.dojo/py from er/requirements.txt)');
-  return p;
-}
 
 /** Score every candidate pair with Splink (er/score.py). */
 async function score(records: ErRecord[]): Promise<Pair[]> {

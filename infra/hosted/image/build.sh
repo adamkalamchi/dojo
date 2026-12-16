@@ -30,7 +30,7 @@ cp -r $R/opt/dojo/current/infra/hosted/image/root/. $R/ # this release's service
 
 # dojo's own packages, a larger read-only root for node and dojo, and its services on at boot.
 sed -i 's|<package name="pciutils"/>|<package name="pciutils"/><package name="postgresql16-server"/><package name="openssl"/><package name="xfsprogs"/><package name="python3"/><package name="python3.12"/><package name="libatomic"/>|' $D/appliance.kiwi
-sed -i 's|overlayroot_readonly_partsize="2048"|overlayroot_readonly_partsize="5120"|; s|<size unit="G">4</size>|<size unit="G">8</size>|' $D/appliance.kiwi
+sed -i 's|overlayroot_readonly_partsize="2048"|overlayroot_readonly_partsize="6144"|; s|<size unit="G">4</size>|<size unit="G">9</size>|' $D/appliance.kiwi
 cat >> $D/config.sh <<'CFG'
 useradd --system --home /var/lib/dojo --shell /usr/sbin/nologin dojo
 systemctl enable dojo-unseal.service dojo-postgres.service dojo.service dojo-caddy.service dojo-pin.service dojo-grow.timer
@@ -43,8 +43,9 @@ curl -fsSLO "https://nodejs.org/dist/$NODE/node-$NODE-linux-arm64.tar.xz"
 echo "$(input node_sha256)  node-$NODE-linux-arm64.tar.xz" | sha256sum -c -
 mkdir -p $R/opt/node && tar -xJf "node-$NODE-linux-arm64.tar.xz" -C $R/opt/node --strip-components=1
 (cd $R/opt/dojo/current && PATH=$R/opt/node/bin:$PATH npm ci --omit=dev --no-audit --no-fund --loglevel=error)
-# The people scorer (er/score.py, src/graph/people.ts): its pinned packages as wheels for the image's Python 3.12.
+# The people scorer (er/score.py) and the embedding model (er/embed.py): pinned packages as wheels for Python 3.12.
 python3.12 -m venv $R/opt/dojo/py && $R/opt/dojo/py/bin/pip install -q --only-binary=:all: -r $R/opt/dojo/current/er/requirements.txt
+$R/opt/dojo/py/bin/python $R/opt/dojo/current/er/embed.py --fetch $R/opt/dojo/py/models # the open embedding model, in the image
 git init -q pgvector && git -C pgvector fetch -q --depth 1 https://github.com/pgvector/pgvector.git "$(input pgvector)"
 git -C pgvector checkout -q FETCH_HEAD && make -C pgvector && make -C pgvector install DESTDIR=$R
 curl -fsSLo caddy.tgz "https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_linux_arm64.tar.gz"
