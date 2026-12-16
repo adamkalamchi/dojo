@@ -50,7 +50,9 @@ test('a hosted session start names the first setup step still open, in order, an
     /echo yes \| ~\/\.dojo\/node\/bin\/node src\/cli\.ts key "Setup done connector"/,
     'a step can be closed',
   );
-  writeFileSync(join(home, 'oauth.json'), '{}');
+  writeFileSync(join(home, 'oauth.json'), JSON.stringify({ clients: { c: {} }, tokens: {} }));
+  assert.match(open(), /Add custom connector/, 'a sign-in cut short leaves the step open');
+  writeFileSync(join(home, 'oauth.json'), JSON.stringify({ clients: { c: {} }, tokens: { t: {} } }));
   assert.match(open(), /Google accounts[^]*connect --google <address>/);
   add('Dojo Google accounts');
   assert.match(open(), /Granola[^]*Plaud/);

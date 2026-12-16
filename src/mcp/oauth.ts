@@ -55,7 +55,7 @@ export function allowedRedirect(uri: string): boolean {
 }
 
 /** Registered clients and live tokens, on disk; expired tokens and the oldest idle clients beyond the cap drop on save. */
-function grants(file: string) {
+export function grants(file: string) {
   const db: { clients: Record<string, Client>; tokens: Record<string, Grant> } = (existsSync(file) &&
     parse(readFileSync(file, 'utf8'))) || { clients: {}, tokens: {} }; // none on the first run
   const save = () => {

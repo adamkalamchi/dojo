@@ -8,6 +8,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sha256 } from '../archive/hash.ts';
 import { publicUrl } from '../config.ts';
+import { grants } from '../mcp/oauth.ts';
 import { secret } from '../secrets.ts';
 
 /** A command the agent runs on the customer's Mac, in their install: `dojo` is not on their PATH, wherever it stands. */
@@ -27,16 +28,15 @@ const KEY = `${onMac('jq -r .DOJO_TOKEN ~/.dojo/secrets.json | pbcopy')} puts it
 /** The first step still open, and what the agent tells them; none on the owner's own install or once all are done. */
 export function openStep(home: string): { name: string; say: string } | undefined {
   if (!process.env.DOJO_S3_PREFIX) return undefined;
-  const url = publicUrl(),
-    at = (file: string) => existsSync(join(home, file));
+  const url = publicUrl();
   const closed: Record<string, boolean> = {
-    connector: at('oauth.json'),
-    model: has('Anthropic API key', 'ANTHROPIC_API_KEY') && at('budgets.json'),
+    connector: Object.keys(grants(join(home, 'oauth.json')).db.tokens).length > 0, // signed in, not only registered
+    model: has('Anthropic API key', 'ANTHROPIC_API_KEY') && existsSync(join(home, 'budgets.json')),
     google: has('Dojo Google accounts', 'DOJO_GOOGLE_ACCOUNTS'),
     meetings: has('Granola API key', 'GRANOLA_API_KEY') || has('Plaud refresh token'),
   };
   const say: Record<string, string> = {
-    connector: `dojo in the Claude apps (chat, phone, voice): in Claude, Settings, Connectors, Add custom connector, named dojo, URL ${url}/mcp. It asks for their dojo key: ${KEY} Its tools: Always allow, except google and call_api, which stay on Always ask. Then, so every chat and voice message is saved and answered from memory, in Claude, Settings, Your Claude, Instructions (not Claude Code's own), they paste: "In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer." Last, in Claude, Settings, Capabilities, they turn off memory from chat history and search of past chats, so dojo is the one memory.`,
+    connector: `dojo in the Claude apps (chat, phone, voice), with exactly these values, one micro step each: 1. In Claude (the desktop app or claude.ai), Settings, Connectors. 2. Add custom connector. 3. Name: dojo. 4. Remote MCP server URL: ${url}/mcp. 5. Leave Advanced settings (OAuth Client ID and OAuth Client Secret) empty; there are no headers. 6. Put their dojo key on their clipboard: ${KEY} Until they paste it, they copy nothing else. 7. Add, then Connect: a dojo page opens; they paste the key and Sign in. If Claude asks them to log in to Claude first, they do, then Connect again. 8. dojo's tools: Always allow, except google and call_api, which stay on Always ask. 9. Settings, Your Claude, Instructions (not Claude Code's own): they paste "In Claude app chat and voice, on every message, including ones that start with a typed or spoken topic: before each reply, call the dojo turn tool with my exact message, the chat id (a short title on the first message), and your previous reply as previous_reply. Pass any topic I name along to it. Answer from what it returns. Never call any tool after your answer." 10. Settings, Capabilities: turn off memory from chat history and search of past chats, so dojo is the one memory. 11. In a new Claude chat they ask "What does dojo know about me?"; it answers from dojo once connected.`,
     google: `ask which Google accounts dojo should read (mail, calendar, Meet, Drive). For each: ${onMac('dojo connect --google <address>')}; Google's sign-in opens in their browser and comes back to their Mac only. The app is not yet verified by Google: they choose Advanced, then continue.`,
     meetings: `ask whether they take meeting notes with Granola or record with Plaud. Granola: ${ask('Granola API key', 'Your Granola API key (Granola, Settings, API)')}. Plaud: they sign in with Plaud's command-line tool, then ${ask('Plaud refresh token', 'Your Plaud refresh token')}.`,
     history: `their history with the assistants they used before (ChatGPT, Claude, Gemini, Grok). Exports come by email, ChatGPT's in up to 7 days, so first start one for each they use: ChatGPT, Settings, Data controls, Export data, Export; Claude, Settings, Privacy, Export data; Grok, Settings, Data Controls, Download account data. Gemini's export is not read yet. Then, for each one, they paste this into it, save the answer as a text file, and you import it: "Write out everything you know or remember about me: who I am, my work, the people in my life, my projects, my preferences and my ongoing goals. Be thorough and specific, in plain text." ${onMac('dojo collect --import <file> --source <chatgpt, claude, gemini or grok>')}. When an export's zip arrives: ${onMac('dojo collect --import <zip>')}. The step closes once one import lands.`,
