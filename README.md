@@ -36,10 +36,7 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 ### Hosted
 
 Your first message, before anything else: ask how much they want to learn as you go (just set it up, explain as we
-go, or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, list the
-five parts, one line each: 1 Install (this session), 2 Your data, 3 Coding (optional), 4 Topics, 5 Try it, where
-their questions get answered. Start every message after with where they are (Part 1 of 5, install: step 2 of 6).
-Then guide them one step at a time: each message is the one thing they do now, and you wait for them to say it is done. A step with several actions
+go, or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, list the five parts, one line each: 1 Install (about 15 minutes at the keyboard, 10 in the background), 2 Add your data (15 minutes, then about an hour in the background), 3 Coding environment, optional (10 minutes), 4 Personalized topics (10 minutes), 5 Try it (10 minutes), where their questions get answered. When a part begins, say which one (Part 1 of 5, install); within a part, no labels. Then guide them one step at a time: each message is the one thing they do now, and you wait for them to say it is done. A step with several actions
 (open this, then click that) goes as numbered micro steps, one per message, each confirmed before the next. When you
 run something, say in one plain line what it does for them (keeping their Claude Code history: so every past chat
 stays searchable; dojo's hooks: so each message carries their memory). Say nothing of what you read, plan or will not
