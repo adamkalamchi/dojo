@@ -1,7 +1,7 @@
 import { apps } from '../apps.ts';
 import type { Archive, Writer } from '../archive/store.ts';
 import { putSsmSecret, secret, secretList } from '../secrets.ts';
-import { captureCalendar, captureGmail, captureMeet } from '../sources/api/google.ts';
+import { captureCalendar, captureContacts, captureGmail, captureMeet } from '../sources/api/google.ts';
 import { captureClaudeWeb, claudeWebHere } from '../sources/claude-web.ts';
 import type { Step } from './run.ts';
 
@@ -20,7 +20,7 @@ export function throttled(s: Step): Step {
   };
 }
 
-/** Cloud-side collectors for API sources (no Mac needed): Gmail, Google Calendar, Meet transcripts, Granola, Plaud, and each app's. */
+/** Cloud-side collectors for API sources (no Mac needed): Gmail, Google Calendar, Meet transcripts, Google Contacts, Granola, Plaud, and each app's. */
 export function apiSteps(): Step[] {
   const accounts = secretList('DOJO_GOOGLE_ACCOUNTS', 'Dojo Google accounts');
   // A newly connected account starts 90 days back; after that its cursor decides.
@@ -30,6 +30,7 @@ export function apiSteps(): Step[] {
       { name: `gmail ${acct}`, run: (a: Archive, w: Writer) => captureGmail(a, w, acct, since) },
       { name: `gcal ${acct}`, run: (a: Archive, w: Writer) => captureCalendar(a, w, acct) },
       { name: `meet ${acct}`, run: (a: Archive, w: Writer) => captureMeet(a, w, acct) },
+      { name: `contacts ${acct}`, run: (a: Archive, w: Writer) => captureContacts(a, w, acct) },
     ]),
     { name: 'granola', run: (a: Archive, w: Writer) => captureGranola(a, w) },
     { name: 'plaud', run: (a: Archive, w: Writer) => capturePlaud(a, w) },

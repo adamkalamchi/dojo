@@ -98,6 +98,44 @@ export async function captureGmail(a: Archive, w: Writer, account: string, since
   return added;
 }
 
+type Person = {
+  resourceName: string;
+  names?: { displayName?: string }[];
+  emailAddresses?: { value?: string }[];
+  phoneNumbers?: { value?: string }[];
+  organizations?: { name?: string }[];
+};
+
+/** Google Contacts: each of the account's contacts as a card, as the Mac's are, so each seeds a person; an edit is a new version. */
+export async function captureContacts(_: Archive, w: Writer, account: string) {
+  let page: string | undefined,
+    added = 0;
+  do {
+    const q = new URLSearchParams({
+      personFields: 'names,emailAddresses,phoneNumbers,organizations',
+      pageSize: '1000',
+      ...(page ? { pageToken: page } : {}),
+    });
+    const r = await gget<{ connections?: Person[]; nextPageToken?: string }>(
+      account,
+      `https://people.googleapis.com/v1/people/me/connections?${q}`,
+    );
+    for (const p of r.connections ?? []) {
+      const card = {
+        id: `${account}:${p.resourceName}`,
+        name: p.names?.[0]?.displayName,
+        emails: p.emailAddresses?.map((e) => e.value),
+        phones: p.phoneNumbers?.map((e) => e.value),
+        org: p.organizations?.[0]?.name,
+      };
+      if (await w.put({ source: 'contact-cards', kind: 'card', key: card.id, at: null, body: JSON.stringify(card) }))
+        added++;
+    }
+    page = r.nextPageToken;
+  } while (page);
+  return added;
+}
+
 type EventsPage = { items?: { id: string; updated?: string }[]; nextPageToken?: string; nextSyncToken?: string };
 
 /** Google Calendar: every calendar, every event version, deletions included (sync tokens). */
