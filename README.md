@@ -44,7 +44,7 @@ for what only they can give.
    without one, they subscribe at https://robotdojo.ai first. Ask what to call their server: 3 to 24 lowercase
    letters, digits or hyphens, which becomes its address.
 2. Ask once whether dojo may install the software it needs on this Mac. Then run
-   `curl -fsSL https://raw.githubusercontent.com/adamkalamchi/dojo/stable/infra/hosted/start.sh | bash -s <name> <code>`,
+   `curl -fsSL https://github.com/adamkalamchi/dojo/raw/stable/infra/hosted/start.sh | bash -s <name> <code>`,
    and again while it exits 75 (their server is being made, about ten minutes). If it says the Mac lacks room, help
    them make it: the largest files in Downloads, the Trash, System Settings > General > Storage, and Optimize Mac
    Storage for iCloud Drive and Photos. Content-free progress goes to the operator (`node src/cli.ts telemetry` in

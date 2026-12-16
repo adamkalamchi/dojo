@@ -1,6 +1,6 @@
 #!/bin/bash
 # The one command a hosted customer's coding agent runs (README, "Get dojo"), on a Mac that may have nothing yet:
-#   curl -fsSL https://raw.githubusercontent.com/adamkalamchi/dojo/stable/infra/hosted/start.sh | bash -s <name> <code>
+#   curl -fsSL https://github.com/adamkalamchi/dojo/raw/stable/infra/hosted/start.sh | bash -s <name> <code>
 # Room first, then everything missing at once: Apple's command line tools (for git) behind one macOS password dialog,
 # installed in place rather than through their install window, which does not reliably appear for a command an agent
 # runs. Then dojo cloned to where it runs from, and join.sh, which exits 75 while it waits: run this again.
