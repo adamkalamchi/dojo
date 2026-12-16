@@ -36,12 +36,14 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 ### Hosted
 
 Your first message, before anything else: ask how much they want to learn as you go (just set it up, explain as we
-go, or teach me everything), and keep to it; "just set it up" means a few words a step. Then guide them one step at a
-time: each message is the one thing they do now, and you wait for them to say it is done. A step with several actions
+go, or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, list the
+five parts, one line each: 1 Install (this session), 2 Your data, 3 Coding (optional), 4 Topics, 5 Try it, where
+their questions get answered. Start every message after with where they are (Part 1 of 5, install: step 2 of 6).
+Then guide them one step at a time: each message is the one thing they do now, and you wait for them to say it is done. A step with several actions
 (open this, then click that) goes as numbered micro steps, one per message, each confirmed before the next. When you
 run something, say in one plain line what it does for them (keeping their Claude Code history: so every past chat
 stays searchable; dojo's hooks: so each message carries their memory). Say nothing of what you read, plan or will not
-do, no steps ahead, and never word a change of course as if something went wrong. Run every command yourself, never in
+do, and never word a change of course as if something went wrong. Run every command yourself, never in
 a Terminal of theirs. Ask only for what only they can give.
 
 1. Their code is in the line they pasted (`cs_` from the page after payment, or `dojo_`, the operator's invite code);
@@ -59,11 +61,11 @@ a Terminal of theirs. Ask only for what only they can give.
 5. Run `echo '{}' | ~/.dojo/node/bin/node ~/.dojo/app/hooks/dojo-hook.mjs session-start`: their server names the
    first setup step, dojo in the Claude apps; guide it here.
 6. Ask them to archive this session, start a new one and paste `Continue setting up my dojo
-   (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1 of 4, install. The new session
+(https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1, install. The new session
    has their memory, and dojo names each next step there, one at a time: part 2, their data (Google, meeting notes,
-   anything else they want in, their history with other assistants, their own model key, optional), then an hour's
-   pause while it loads; part 3, their topics; part 4, trying it, with how they will work and memory in Claude Code's
-   cloud sessions too.
+   anything else they want in, their history with other assistants, their own model key, optional); part 3, coding,
+   optional (how they will work, Claude Code's cloud sessions), then an hour's pause while their data loads; part 4,
+   their topics; part 5, trying it.
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
 (`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".
@@ -78,19 +80,19 @@ prefix `VAULT_ONLY=1` until the server exists). Do not run any of it in someone 
 2. 1Password: a vault named `dojo` (another name goes in `~/.dojo/config.json` as `"vault"`) and a service account that can read it. They copy its token; you run
    `mkdir -p ~/.dojo && (umask 077; pbpaste > ~/.dojo/op-token)`.
 3. AWS: an admin IAM user's access key, kept with `VAULT_ONLY=1 ask.sh --keep "AWS access key ID" ...` and `"AWS secret
-   access key"`. Cloudflare: `"Cloudflare API token"` (DNS edit on the zone) and `"Cloudflare zone ID"`; their server's
+access key"`. Cloudflare: `"Cloudflare API token"` (DNS edit on the zone) and `"Cloudflare zone ID"`; their server's
    address, e.g. mcp.example.com, as `"Dojo domain"`. A new name of theirs for Terraform's state as `"Terraform state
-   bucket"` (Terraform reads it at init, `infra/server/admin.sh`), then `infra/server/admin.sh aws s3 mb s3://<that name>`.
+bucket"` (Terraform reads it at init, `infra/server/admin.sh`), then `infra/server/admin.sh aws s3 mb s3://<that name>`.
 4. Their settings: `infra/server/owner-settings.sh deploySubject`, the subject of their repo's GitHub OIDC token for the
    `ship` environment (the form is in `infra/server/ship.tf`).
 5. The archive: `infra/server/admin.sh terraform -chdir=infra/archive init`, then `apply`. Pipe its writer keys into the
    vault unseen: `infra/server/admin.sh terraform -chdir=infra/archive output -raw writer_access_key_id |
-   VAULT_ONLY=1 infra/server/rotate-key.sh "Dojo archive writer AWS access key ID"`, and the same for
+VAULT_ONLY=1 infra/server/rotate-key.sh "Dojo archive writer AWS access key ID"`, and the same for
    `writer_secret_access_key` as "Dojo archive writer AWS secret access key".
 6. The server, its address and HTTPS (Caddy), the deploy and Terraform roles: `infra/server/tf.sh apply`. Its MCP token:
    `openssl rand -hex 32 | VAULT_ONLY=1 infra/server/rotate-key.sh "Dojo MCP token"`, then `infra/server/admin.sh sh -c
-   'aws ssm put-parameter --name /dojo/token --type SecureString --overwrite --value "$(op read "op://dojo/Dojo MCP
-   token/credential")" > /dev/null'`.
+'aws ssm put-parameter --name /dojo/token --type SecureString --overwrite --value "$(op read "op://dojo/Dojo MCP
+token/credential")" > /dev/null'`.
 7. GitHub, in their fork: an environment `ship` with variables `DOJO_DEPLOY_ROLE`, `DOJO_DEPLOY_BUCKET` and
    `DOJO_INSTANCE_ID` (the `deploy_role`, `deploy_bucket` and `instance_id` outputs of `infra/server/tf.sh output`),
    and an environment `infra`, deployable from `main` only (a deployment branch rule), with `DOJO_DEPLOY_ROLE` and
@@ -103,7 +105,7 @@ prefix `VAULT_ONLY=1` until the server exists). Do not run any of it in someone 
 9. Google, in their own Google Cloud project: turn on the Gmail, Calendar, Drive, Docs, Sheets and Slides APIs; an
    OAuth consent screen (External and In production, or Internal for a Workspace domain; Testing sign-ins expire in 7
    days); a Web application client with the redirect URI `https://<domain>/auth/google/callback`. Keep `"Google OAuth
-   client ID"`, `"Google OAuth client secret"` and `"Dojo Google accounts"` (their addresses, comma separated).
+client ID"`, `"Google OAuth client secret"` and `"Dojo Google accounts"` (their addresses, comma separated).
 10. Meetings, if they use them: `"Granola API key"`; `"Plaud refresh token"` from Plaud's command-line sign-in.
 11. This Mac: `infra/mac/setup.sh` (the collector, Claude Code hooks, following main; it asks for the archive bucket,
     `dojo-archive-<account id>`). Then Full Disk Access for Dojo.app, and for each Google address
