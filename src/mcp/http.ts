@@ -63,11 +63,13 @@ async function googleCallback(req: IncomingMessage, res: ServerResponse, auth: A
   }
 }
 
-/** A hosted customer's sign-in form (oauth.ts keyPage) is back: on to the client, or nowhere for a stale form. */
+/** A hosted customer's sign-in form (oauth.ts keyPage) is back: on to the client, the form again for a wrong key, or
+ * nowhere for a stale form. */
 async function keySignIn(req: IncomingMessage, res: ServerResponse, auth: Auth, key: string) {
   const back = auth.finishKey(new URLSearchParams((await readRaw(req, 4096)).toString()), key);
-  if (back) return void res.writeHead(302, { location: back }).end();
-  res.writeHead(400, { 'content-type': 'text/html' }).end(page('This sign-in expired. Start it again in Claude.'));
+  if (back?.to) return void res.writeHead(302, { location: back.to }).end();
+  const expired = page('This sign-in expired. Start it again in Claude.');
+  res.writeHead(back ? 200 : 400, { 'content-type': 'text/html' }).end(back?.page ?? expired);
 }
 
 export async function readRaw(req: IncomingMessage, max: number): Promise<Buffer> {

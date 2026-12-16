@@ -212,22 +212,25 @@ test("a hosted customer's connector signs in with their dojo key, never through 
       body: JSON.stringify({ redirect_uris: [CALLBACK], token_endpoint_auth_method: 'none' }),
     });
     const client = ((await reg.json()) as { client_id: string }).client_id;
-    const signIn = async (key: string) => {
-      const q = new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: CALLBACK, state: 's' });
-      q.set('code_challenge', createHash('sha256').update('v'.repeat(43)).digest('base64url'));
-      q.set('code_challenge_method', 'S256');
-      const form = await (await fetch(`${base}/authorize?${q}`)).text();
-      const state = /name="state" value="([0-9a-f]+)"/.exec(form)![1];
-      const back = await fetch(`${base}/authorize/key`, {
+    const q = new URLSearchParams({ response_type: 'code', client_id: client, redirect_uri: CALLBACK, state: 's' });
+    q.set('code_challenge', createHash('sha256').update('v'.repeat(43)).digest('base64url'));
+    q.set('code_challenge_method', 'S256');
+    const state = /name="state" value="([0-9a-f]+)"/.exec(await (await fetch(`${base}/authorize?${q}`)).text())![1];
+    const send = (key: string) =>
+      fetch(`${base}/authorize/key`, {
         method: 'POST',
         headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({ state, key }),
         redirect: 'manual',
       });
-      return new URL(back.headers.get('location')!).searchParams;
-    };
-    assert.equal((await signIn('a-guess')).get('error'), 'access_denied');
-    const ok = await signIn('their-key\n');
+    const wrong = await send('a-guess');
+    assert.equal(wrong.status, 200, 'a wrong key gets no code');
+    assert.match(
+      await wrong.text(),
+      new RegExp(`not this dojo's key[^]*value="${state}"`),
+      'and the form again, saying why',
+    );
+    const ok = new URL((await send('their-key\n')).headers.get('location')!).searchParams;
     assert.ok(ok.get('code'), 'the key their Mac holds signs the connector in');
     assert.equal(ok.get('state'), 's');
   } finally {

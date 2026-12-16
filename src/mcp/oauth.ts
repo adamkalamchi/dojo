@@ -110,8 +110,8 @@ function remember(waiting: Map<string, Waiting>, client: string, params: Authori
 }
 
 /** A hosted server's sign-in page: the customer pastes their dojo key, which their Mac put on their clipboard. */
-const keyPage = (state: string) =>
-  `<!doctype html><meta charset="utf-8"><title>Dojo</title><form method="post" action="/authorize/key" style="font:16px system-ui;margin:40px">Your dojo key (Claude Code put it on your clipboard)<br><input type="password" name="key" autofocus> <input type="hidden" name="state" value="${state}"><button>Sign in</button></form>`;
+const keyPage = (state: string, wrong = false) =>
+  `<!doctype html><meta charset="utf-8"><title>Dojo</title><form method="post" action="/authorize/key" style="font:16px system-ui;margin:40px">${wrong ? "That is not this dojo's key. Ask Claude Code to copy it again, then paste it here.<br><br>" : ''}Your dojo key (Claude Code put it on your clipboard)<br><input type="password" name="key" autofocus> <input type="hidden" name="state" value="${state}"><button>Sign in</button></form>`;
 
 /** Equal secrets, compared in constant time. */
 export const sameSecret = (a: string, b: string) =>
@@ -156,14 +156,10 @@ function provider(home: string, base: string, resource: string) {
 function grant(s: ReturnType<typeof provider>, w: Waiting, denied: string): string {
   const back = new URL(w.params.redirectUri);
   if (w.params.state) back.searchParams.set('state', w.params.state);
-  if (denied) {
-    back.searchParams.set('error', 'access_denied');
-    back.searchParams.set('error_description', denied);
-    return back.href;
-  }
   const code = randomBytes(32).toString('hex');
-  s.codes.set(code, { ...w, until: Date.now() + 5 * 60_000 });
-  back.searchParams.set('code', code);
+  if (!denied) s.codes.set(code, { ...w, until: Date.now() + 5 * 60_000 });
+  const why = denied ? { error: 'access_denied', error_description: denied } : { code };
+  for (const [k, v] of Object.entries(why)) back.searchParams.set(k, v);
   return back.href;
 }
 
@@ -186,12 +182,14 @@ async function finish(s: ReturnType<typeof provider>, base: string, q: URLSearch
   return grant(s, w, ok ? '' : email ? `${email} is not the owner of this dojo` : 'sign-in did not finish');
 }
 
-/** A hosted customer signed in with their dojo key: a code when it is this server's, access_denied otherwise. */
+/** A hosted customer signed in with their dojo key: on to the client when it is this server's; a wrong one (a stale
+ * clipboard, most often) gets the form again with why, since the client would only say it could not connect. */
 function finishKey(s: ReturnType<typeof provider>, form: URLSearchParams, key: string) {
-  const w = take(s, form.get('state'));
-  if (!w) return undefined;
-  const ok = w.until >= Date.now() && sameSecret(form.get('key')?.trim() ?? '', key);
-  return grant(s, w, ok ? '' : "that is not this dojo's key");
+  const state = form.get('state') ?? '',
+    w = s.waiting.get(state);
+  if (!w || w.until < Date.now()) return undefined;
+  const ok = !!key && sameSecret(form.get('key')?.trim() ?? '', key); // a server without its key yet takes none
+  return ok ? { to: grant(s, take(s, state)!, '') } : { page: keyPage(state, true) };
 }
 
 /** The sign-in endpoints, mounted on the plain HTTP server, and a check for the tokens they issue. */
