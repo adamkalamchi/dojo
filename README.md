@@ -60,7 +60,7 @@ a Terminal of theirs. Ask only for what only they can give.
    first setup step, dojo in the Claude apps; guide it here.
 6. Ask them to archive this session, start a new one and paste `Continue setting up my dojo
    (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` The new session has their memory, and dojo names
-   each next step there: Google, meeting notes, anything else they want in, their history with other assistants, their own model key (optional),
+   each next step there: Google, meeting notes, anything else they want in, their history with other assistants, their own model key (optional), their topics,
    and last, optional, memory in Claude Code's cloud sessions, so work goes on with their laptop closed.
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo

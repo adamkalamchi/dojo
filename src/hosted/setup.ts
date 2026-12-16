@@ -1,7 +1,7 @@
 // A hosted customer finishes setting up in chat, never from a written guide. Install, name, keys and unlock happen on
 // their Mac (infra/hosted/join.sh, README "Get dojo"); from the first chat with dojo's hooks, each session start names
 // the first step still open: the Claude apps (named before the first new session), Google, meeting notes, anything
-// else they want in, their history with other assistants, their own model key, and last, optional, Claude Code's
+// else they want in, their history with other assistants, their own model key, their topics, and last, optional, Claude Code's
 // cloud sessions (work with the lid shut). A step closes when the server sees
 // its result (a landed history import sends its key), or when the customer is done with it or skips it (the "Setup done
 // <step>" key); telemetry.ts reports each step's start and finish to the operator.
@@ -43,6 +43,7 @@ export function openStep(home: string): { name: string; say: string } | undefine
     custom: `ask whether there is anything else they want in their memory, with examples: other email or calendar accounts (Outlook, iCloud), chat apps (Slack, Telegram, Signal), meeting transcripts from other tools (Zoom, Otter, Fireflies), notes and documents (Notion, Obsidian, Dropbox, a folder on their Mac), voice notes, health or finance records; anything at all. Their Mac already brings in iMessage, WhatsApp, Notes, contacts and calls. A one-time export goes in with ${onMac('dojo collect --import <file>')}; something to keep current becomes their own app, which you build with them (docs/apps.md in dojo).`,
     history: `their history with the assistants they used before (ChatGPT, Claude, Gemini, Grok). Exports come by email, ChatGPT's in up to 7 days, so first start one for each they use: ChatGPT, Settings, Data controls, Export data, Export; Claude, Settings, Privacy, Export data; Grok, Settings, Data Controls, Download account data. Gemini's export is not read yet. Then, for each one, they paste this into it, save the answer as a text file, and you import it: "List everything you have stored in memory about me and everything you have learned about me from our conversations: who I am, my work and role, the people in my life, my projects past and current, my goals, how I like you to respond, the tools and workflows I use, and every instruction I have given you. Be exhaustive and specific; leave nothing out and do not summarize. One entry per line, starting with its date if you know it (YYYY-MM-DD) or 'undated', all in a single code block." ${onMac('dojo collect --import <file> --source <chatgpt, claude, gemini or grok>')}. When an export's zip arrives: ${onMac('dojo collect --import <zip>')}. The step closes once one import lands.`,
     model: `optional: dojo's background work (summaries, topics) runs on their own Anthropic key: ${ask('Anthropic API key', 'Your Anthropic API key')}, then the monthly limit they set for it: ${onMac('infra/hosted/ask.sh budget')}. Optional, for search by meaning: ${ask('OpenAI API key', 'Your OpenAI API key (search embeddings)')}.`,
+    topics: `the subjects of their life, under which dojo files every chat. Say in one plain line that they can start any message with its subject, casually ("topic: kitchen remodel", or just "about the move"), and that dojo learns new ones from how they talk, so this is only a start. Offer broad ones to pick from: Work, Projects, Family, Relationships, Health, Finances, Home, Learning, Hobbies, Travel, Personal; then ask for the specific ones they keep coming back to (each job or company, a big project, a move). Add each one they choose with add_node, type topic.`,
     cloud: `optional: memory in Claude Code's cloud sessions, so their work goes on with their laptop closed: in a cloud session, the environment menu in the title bar, Edit. Setup script (replacing an older dojo line): \`curl -fsS ${url}/hook.mjs -o /tmp/dojo-hook.mjs && echo "${HOOK}  /tmp/dojo-hook.mjs" | sha256sum -c - && DOJO_URL=${url} node /tmp/dojo-hook.mjs install-cloud || true\`. Network secret: host ${new URL(url).host}, header Authorization, value "Bearer " then their dojo key: ${KEY}`,
   };
   const name = Object.keys(say).find((n) => !closed[n] && secret('', `Setup done ${n}`) !== mark(n));
@@ -52,10 +53,8 @@ export function openStep(home: string): { name: string; say: string } | undefine
 const PACE = `If list_preferences has no setup pace yet, take it from their message ("Pace: ...") or else ask it first: just set it up, explain as we go, or teach me everything; save it with add_preference and keep to it. Whenever they ask how dojo works, answer from about("dojo:"). Give one action per message, as numbered micro steps (open Settings; then Connectors; then Add), and wait for each to be done; say in one plain line what a step gives them, and nothing of your own process.`;
 
 /** The first open step, as an instruction to the agent; empty when setup is done or this is not a hosted server. */
-export function setupStep(home: string): string {
-  const step = openStep(home);
-  return step ? `Setup is not finished. ${PACE}\nWalk them through this step now: ${step.say}` : '';
-}
+export const setupStep = (home: string, step = openStep(home)) =>
+  step ? `Setup is not finished. ${PACE}\nWalk them through this step now: ${step.say}` : '';
 
 /** What the agent tells them about a resize of their server in the last six hours (resize.json, which
  * infra/hosted/resize.sh writes); the words are built here from its fields, so the operator cannot put any in. */

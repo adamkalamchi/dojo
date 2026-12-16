@@ -64,6 +64,8 @@ test('a hosted session start names the first setup step still open, in order, an
   assert.match(open(), /optional[^]*ask\.sh "Anthropic API key"/);
   add('Anthropic API key');
   writeFileSync(join(home, 'budgets.json'), '{}');
+  assert.match(open(), /broad ones[^]*add_node/);
+  add('Setup done topics');
   const cloud = open();
   assert.match(cloud, /cloud sessions[^]*hook\.mjs[^]*sha256sum -c[^]*host c-test\.example\.com/);
   add('Setup done cloud', 'an-older-hook');
