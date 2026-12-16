@@ -17,7 +17,8 @@ change here changes every agent and the check in the same commit.
 4. **Data**: the append-only archive and the index derived from it.
 
 Release line: the owner runs `main`; customers' Macs and hosted images run `stable`, which `.github/workflows/stable.yml`
-fast-forwards each hour to the newest main commit that has run a clean day (deploy active, no server alarm).
+fast-forwards each hour to the newest main commit that has run cleanly for its set hours (deploy active, no server
+alarm; none while fixes must reach customers fast, then a day).
 
 The check runs on every commit over the whole tree, on the owner's Macs, in CI and on a customer's Mac, and blocks
 the commit or push that adds a hit: gitleaks for secrets, the id patterns here, the private terms the install keeps
