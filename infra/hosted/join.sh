@@ -1,13 +1,13 @@
 #!/bin/bash
 # On a hosted customer's Mac, run by their coding agent (README, "Get dojo"): their server, and dojo installed here.
-#   infra/hosted/join.sh <name>              the first time; <name> becomes their server's address
+#   infra/hosted/join.sh <name> <checkout>   the first time; <name> becomes their server's address, <checkout> is the
+#                                            id the page after payment shows (or the operator's invite code)
 #   infra/hosted/join.sh <recovery-file>     a new Mac, in place of a lost one
-# It proves who they are with their GitHub account (one the operator did not invite signs up): they sign in to dojo's GitHub app with no scopes
-# (GitHub's device flow, a code they enter at github.com), a token that shows their username and reaches nothing else;
-# the join service asks GitHub whose it is and keeps nothing. It claims the name, and waits while their server is made.
-# Their S3 keys come from the join service to this Mac alone. Then the collector (which also unlocks their server),
-# following releases and the Claude Code hooks (infra/mac/setup.sh). Run it again until it says it is done: it carries
-# on where it stopped, and exits 75 while it waits (the GitHub sign-in, their server being made, its first unlock).
+# They paid first: the join service asks Stripe that the checkout is paid, spends it once, claims the name, and this
+# waits while their server is made. Their S3 keys come from the join service to this Mac alone. Then the collector
+# (which also unlocks their server), following releases and the Claude Code hooks (infra/mac/setup.sh). Run it again
+# until it says it is done: it carries on where it stopped, and exits 75 while it waits (their server being made, its
+# first unlock).
 # Writes the recovery file: the share that opens their data, which never leaves this Mac except sealed to their
 # attested server. Without it a lost Mac means their data cannot be opened, so they keep it; the operator never sees it.
 set -euo pipefail
@@ -28,21 +28,9 @@ if [ $# = 1 ] && [ -f "$1" ]; then
   jq -n '{DOJO_SHARE_B: env.SHARE}' > "$H/secrets.json" # a new Mac makes a new dojo key (step 2), so an old one is spent
 elif [ ! -f "$H/join.json" ]; then
   [[ ${1:-} =~ ^[a-z][a-z0-9-]{1,22}[a-z0-9]$ ]] || die "a name is 3 to 24 lowercase letters, digits or hyphens, starting with a letter"
-  CID=$("$REPO/infra/hosted/operator.sh" github_client_id) || die "the operator has not set up dojo's GitHub sign-in yet"
-  hub() { curl -sS -m 30 -X POST -H 'accept: application/json' "https://github.com/login/$1" -d "client_id=$CID" "${@:2}"; }
-  [ "$(jq -r '.until // 0' "$H/device.json" 2> /dev/null || echo 0)" -gt "$(date +%s)" ] \
-    || hub device/code -d scope= | jq --argjson now "$(date +%s)" '. + {until: ($now + .expires_in)}' > "$H/device.json"
-  D=$(cat "$H/device.json") GH=
-  echo "Prove who you are on GitHub (dojo sees only your username): open $(jq -r .verification_uri <<< "$D") and enter $(jq -r .user_code <<< "$D")"
-  for _ in $(seq 1 15); do
-    sleep $(($(jq -r .interval <<< "$D") + 1))
-    GH=$(hub oauth/access_token -d "device_code=$(jq -r .device_code <<< "$D")" -d grant_type=urn:ietf:params:oauth:grant-type:device_code | jq -r '.access_token // empty')
-    [ -z "$GH" ] || break
-  done
-  [ -n "$GH" ] || { echo "Waiting for the GitHub code to be entered: run this again once it is."; exit 75; }
-  rm -f "$H/device.json"
+  [ -n "${2:-}" ] || die "after the name comes the code the page after payment shows (or the operator's invite code)"
   CLAIM=$(openssl rand -hex 32)
-  R=$(GH=$GH NAME=$1 CLAIM=$CLAIM jq -n '{github_token: env.GH, name: env.NAME, claim: env.CLAIM}' | post claim)
+  R=$(PASS=$2 NAME=$1 CLAIM=$CLAIM jq -n '{checkout: env.PASS, name: env.NAME, claim: env.CLAIM}' | post claim)
   jq -e .id <<< "$R" > /dev/null || die "$(jq -r '.error // "the join service did not answer; run this again"' <<< "$R" 2> /dev/null)"
   CLAIM=$CLAIM jq '. + {claim: env.CLAIM}' <<< "$R" > "$H/join.json"
 fi
@@ -83,18 +71,7 @@ if [ ! -f "$H/installed" ]; then
   touch "$H/installed"
 fi
 
-# 5. A sign-up pays last: their server waits stopped until the GitHub account they signed in with subscribes, on the
-# payment page this opens (named for that account), and is deleted with all of theirs if a day passes unpaid.
-R=$(jq '{id, claim}' "$H/join.json" | post paid)
-if L=$(jq -er .pay <<< "$R" 2> /dev/null); then
-  PAY="$("$REPO/infra/hosted/operator.sh" payment_link)?client_reference_id=$L"
-  echo "Subscribe (\$$("$REPO/infra/hosted/operator.sh" price_usd_month) a month) at $PAY to start your server, then run this again."
-  open "$PAY" || true # the link is printed above for one who opens it by hand
-  exit 75
-fi
-jq -e .paid <<< "$R" > /dev/null 2>&1 || die "$(jq -r '.error // "the join service did not answer; run this again"' <<< "$R" 2> /dev/null)"
-
-# 6. The first session waits for the first pin: their hooks send nothing to a server whose TLS key this Mac has not
+# 5. The first session waits for the first pin: their hooks send nothing to a server whose TLS key this Mac has not
 # taken from its attested unlock (hooks/dojo-hook.mjs).
 for _ in $(seq 1 9); do jq -e '.known[0]' "$H/pins.json" > /dev/null 2>&1 && break; sleep 10; done
 jq -e '.known[0]' "$H/pins.json" > /dev/null 2>&1 || { echo "Your server is still unlocking: run this again in a few minutes."; exit 75; }

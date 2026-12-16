@@ -1,17 +1,17 @@
-// The join service: a hosted customer's Mac claims the server it was invited to, with no step by the owner.
-// An invitation (an email and a GitHub handle) comes from the owner (the `hosted` workflow, action onboard) or from a
-// paid sign-up (watch.mjs); it is kept in the hosted bucket, never in the repo. The code is public, so the customer's
-// agent clones it with no step of ours and runs infra/hosted/join.sh, which signs them in to GitHub with dojo's
-// sign-in app and no scopes (GitHub's device flow): a token that proves who they are and can reach nothing else. This
-// asks GitHub whose it is and forgets it. The invited account claims a name (their address): matched by GitHub's numeric
-// user id, kept at invite time, since a handle can be renamed and registered again by someone else. The claim
-// joins the customer list, and the hosted workflow is dispatched to make their server. Their Mac then asks for its S3
-// keys with the claim secret it chose, and gets them straight from IAM: neither the owner nor any store holds them.
+// The join service: a hosted customer's Mac claims a server with what they paid for, with no step by the owner.
+// A customer pays first, on the operator's payment page; the page Stripe sends them to afterwards shows their checkout
+// session's id, which only the payer sees. Their agent clones this public repo and runs infra/hosted/join.sh with a
+// name and that id: this asks Stripe that the checkout is complete and its subscription live, and the paid checkout,
+// with the email they paid with, is who they are. The owner's test users pay nothing: they get an invite code instead
+// (invite). Either is spent once, on the first claim, and kept only as its hash. The claim joins the customer list, and
+// the hosted workflow is dispatched to make their server. Their Mac then asks for its S3 keys with the claim secret it
+// chose, and gets them straight from IAM: neither the owner nor any store holds them.
 // Each step leaves a content-free event the owner reads (src/hosted/telemetry.ts has the format).
 import { CreateAccessKeyCommand, DeleteAccessKeyCommand, ListAccessKeysCommand } from '@aws-sdk/client-iam';
 import { ListObjectsV2Command } from '@aws-sdk/client-s3';
 import { lookup } from 'node:dns/promises';
-import { HANDLE, invitedAccount, noticeKey } from './rules.mjs';
+import { randomBytes } from 'node:crypto';
+import { noticeKey } from './rules.mjs';
 import {
   BUCKET,
   address,
@@ -28,8 +28,8 @@ import {
   write,
   writeIf,
 } from './store.mjs';
-import { billing, cancel, payment, reprice } from './billing.mjs';
-import { instances, paid, watch } from './watch.mjs';
+import { bought, cancel, reprice } from './billing.mjs';
+import { watch } from './watch.mjs';
 
 // A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
 // for itself (the service's, and the common names a company's own site and mail use).
@@ -44,30 +44,8 @@ const RESERVED = new Set(
 );
 const named = (n) => NAME.test(String(n)) && !RESERVED.has(n);
 const CLAIM = /^[0-9a-f]{64}$/; // the claim secret join.sh makes: 32 random bytes, hex
-const TOKEN = /^gho_[A-Za-z0-9]{36,251}$/; // an OAuth app's token, as GitHub's device flow gives join.sh
-
-/** Whose GitHub token this is ({login, id}), asked of GitHub itself; the token is used for this one request and kept
- * nowhere. Only a token with no scopes is taken (GitHub lists them on every answer), so nobody hands over one that
- * reaches their code. */
-export async function githubLogin(token, fetcher = fetch) {
-  const r = await fetcher('https://api.github.com/user', {
-    headers: { authorization: `Bearer ${token}`, accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
-  });
-  if (!r.ok) throw fail(401, 'GitHub did not accept that sign-in; run join.sh again');
-  if ((r.headers.get('x-oauth-scopes') ?? '').trim())
-    throw fail(400, 'send a sign-in with no scopes: run join.sh again');
-  const u = await r.json();
-  return { login: String(u.login).toLowerCase(), id: u.id };
-}
-
-/** The numeric id of the GitHub account a handle names today (public, so no token): what a claim is matched on. */
-export async function githubId(handle, fetcher = fetch) {
-  const r = await fetcher(`https://api.github.com/users/${encodeURIComponent(handle)}`, {
-    headers: { accept: 'application/vnd.github+json', 'user-agent': 'dojo-join' },
-  });
-  if (!r.ok) throw fail(400, `no GitHub account ${handle} (GitHub answered ${r.status})`);
-  return (await r.json()).id;
-}
+const CHECKOUT = /^cs_(live|test)_[A-Za-z0-9]{10,250}$/; // a Stripe Checkout session's id, as the after-payment page shows it
+const CODE = /^dojo_[0-9a-f]{32}$/; // an owner's invite code (invite)
 
 /** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares), and no
  * address in the zone yet. */
@@ -81,28 +59,25 @@ async function free(name, list) {
 
 const record = (id) => ({ id, bucket: BUCKET, url: `https://${address(id)}` });
 
-/** The invited account claims its name, once; asking again with the same claim secret answers the same. The invitation
- * is spent first, written only over the copy read, so of two claims at once only one gets a server. `id` is the signed-in
- * account's numeric id; only the operator's direct invoke (a trial's fictional handle) has none. */
-export async function claim(login, name, secret, id) {
-  // An account with no invitation signs up: one unpaid server per account, until it pays (settle) or a day passes.
-  const held = (await read(`invites/${login}.json`)) ?? (await signUp(login, id));
-  if (!invitedAccount(held.body, id)) throw fail(403, 'this GitHub account cannot claim that invitation');
+/** A paid checkout or an invite code claims its name, once; asking again with the same claim secret answers the same.
+ * The pass is spent first, written only over the copy read, so of two claims at once only one gets a server. */
+export async function claim(pass, name, secret) {
+  const key = `invites/${sha(pass)}.json`;
+  const held = (await read(key)) ?? (await paidFor(pass, key));
   if (held.body.id) {
     if (held.body.claim !== sha(secret)) throw fail(409, 'already joined; on a new Mac, use your recovery file');
     return record(held.body.id);
   }
   await free(name, (await read('customers.json'))?.body ?? []);
   const spent = { ...held.body, id: name, claim: sha(secret), at: new Date().toISOString() };
-  if (!(await writeIf(`invites/${login}.json`, spent, held))) throw fail(409, 'busy; run join.sh again');
-  const { subscription, by } = held.body; // a paid sign-up's, which the watch follows (watch.mjs, billing)
-  const unpaid = by === 'signup' && { unpaid: spent.at, suspended: spent.at, github: login }; // made stopped
+  if (!(await writeIf(key, spent, held))) throw fail(409, 'busy; run join.sh again');
+  const { subscription } = held.body; // a paid checkout's, which the watch follows (billing.mjs); none for an invite code
   const joined = async (list) => {
     await free(name, list); // checked again on the list as written: another may have taken the name meanwhile
-    return [...list, { id: name, ...(subscription && { subscription }), ...unpaid }];
+    return [...list, { id: name, ...(subscription && { subscription }) }];
   };
   await editList(joined).catch(async (e) => {
-    await write(`invites/${login}.json`, held.body); // the name was not theirs after all: the invitation is unspent
+    await write(key, held.body); // the name was not theirs after all: the pass is unspent
     throw e;
   });
   await write(`claims/${name}.json`, { claim: sha(secret) });
@@ -114,29 +89,14 @@ export async function claim(login, name, secret, id) {
   return record(name);
 }
 
-/** A sign-up's own invitation: the account that signed in, by its id, with nothing paid yet. */
-async function signUp(login, id) {
-  await write(`invites/${login}.json`, {
-    github: login,
-    github_id: id,
-    invited_at: new Date().toISOString(),
-    by: 'signup',
-  });
-  await event(null, 'invite-signup', 'finished');
-  return read(`invites/${login}.json`);
-}
-
-/** Their server starts once the GitHub account that signed up has paid on the page join.sh opens. */
-export async function settle(id, secret) {
-  await holder(id, secret);
-  const c = ((await read('customers.json'))?.body ?? []).find((e) => e.id === id);
-  if (!c?.unpaid) return { paid: true };
-  const subscription = await payment(c.github);
-  if (!subscription) throw Object.assign(fail(402, 'subscribe to start your server'), { github: c.github });
-  await editList((list) => list.map((e) => (e.id === id ? { ...e, subscription, unpaid: undefined } : e)));
-  await billing({ ...c, subscription }, (await instances())[id], new Date()); // starts it: paid, and stopped
-  await event(id, 'billing', 'paid');
-  return { paid: true };
+/** A checkout's invitation, made on its first claim once Stripe says it bought a live subscription; an invite code the
+ * owner never made has none. Two first claims at once write one: the second reads the first's. */
+async function paidFor(pass, key) {
+  if (!CHECKOUT.test(pass)) throw fail(403, 'that invite code is not valid; ask the operator for a new one');
+  const p = await bought(pass);
+  await writeIf(key, { ...p, invited_at: new Date().toISOString(), by: 'stripe' });
+  await event(null, 'invite-stripe', 'finished');
+  return read(key);
 }
 
 /** The customer's own request (their Mac holds the claim secret, and so does their recovery file). */
@@ -198,53 +158,33 @@ export async function keys(id, secret) {
   return { ...record(id), key_id: k.AccessKeyId, key_secret: k.SecretAccessKey, google };
 }
 
-/** Invite a customer: their invitation in the bucket, which their GitHub sign-in claims a server with. The repo is public,
- * so nothing at GitHub changes; one who joined is left be. */
-export async function invite(email, handle, by = 'owner', subscription) {
-  const g = String(handle ?? '').toLowerCase();
-  if (!HANDLE.test(g) || !/^[^@\s]+@[^@\s]+$/.test(email ?? ''))
-    throw fail(400, 'an invitation needs an email and a GitHub handle');
-  const had = await read(`invites/${g}.json`);
-  if (had?.body.id) return { invited: 'already joined' };
-  // An invitation from before ids were kept gets one now, keeping what it held.
-  if (!had?.body.github_id)
-    await write(`invites/${g}.json`, {
-      ...had?.body,
-      email,
-      github: g,
-      github_id: await githubId(g),
-      invited_at: new Date().toISOString(),
-      by,
-      ...(subscription && { subscription }),
-    });
-  await event(null, `invite-${by}`, 'finished');
-  return { invited: "they paste this repo's link into Claude Code on their Mac" };
+/** The owner's invitation for a test user who pays nothing: a code that claims a server once, as a paid checkout does.
+ * It goes back to the owner alone (infra/hosted/invite.sh); the bucket keeps only its hash. */
+export async function invite(email) {
+  if (!/^[^@\s]+@[^@\s]+$/.test(email ?? '')) throw fail(400, 'an invitation needs an email');
+  const code = `dojo_${randomBytes(16).toString('hex')}`;
+  await write(`invites/${sha(code)}.json`, { email, invited_at: new Date().toISOString(), by: 'owner' });
+  await event(null, 'invite-owner', 'finished');
+  return { code };
 }
 
-/** Function URL: POST /claim {github_token, name, claim}, /keys, /paid, /resize and /leave {id, claim}. A claim's token is
- * an identity-only GitHub sign-in: GitHub says whose it is, and only the invited login's claims. A direct invoke (IAM, the
- * operator's own test) sends {trial: {github, name, claim}}: the same claim, for a fictional handle no token can prove;
- * the hosted workflow sends {invite: {email, github}}, {signups: true} and {dispatch: true}; EventBridge runs the watch every 5 minutes. */
+/** Function URL: POST /claim {checkout, name, claim}, where checkout is a paid checkout's id or an invite code, and
+ * /keys, /resize and /leave {id, claim}. A direct invoke (IAM: the owner's invite.sh, the hosted workflow) sends
+ * {invite: {email}} or {dispatch: true}; EventBridge runs the watch every 5 minutes. */
 export async function handler(e) {
-  if (e.trial) return claim(e.trial.github, e.trial.name, e.trial.claim);
-  if (e.invite) return invite(e.invite.email, e.invite.github).catch((err) => ({ error: err.message }));
-  if (e.signups) return paid(invite, true); // the owner's read-only look at Stripe: what would be invited
+  if (e.invite) return invite(e.invite.email).catch((err) => ({ error: err.message }));
   // The owner's check that this service can start the hosted workflow: it starts `list`, which only reads.
   if (e.dispatch)
     return dispatch({ action: 'list' }).then(
       () => ({ dispatched: 'list' }),
       (err) => ({ error: err.message }),
     );
-  if (e.source === 'aws.events') return watch(invite);
+  if (e.source === 'aws.events') return watch();
   const route = e.requestContext?.http?.method === 'POST' ? e.rawPath : '';
   try {
     const b = wellFormed(route, e);
-    if (route === '/claim') {
-      const who = await githubLogin(b.github_token);
-      return reply(200, await claim(who.login, b.name, b.claim, who.id));
-    }
+    if (route === '/claim') return reply(200, await claim(b.checkout, b.name, b.claim));
     if (route === '/keys') return reply(200, await keys(b.id, b.claim));
-    if (route === '/paid') return reply(200, await settle(b.id, b.claim));
     if (route === '/resize') return reply(200, await accept(b.id, b.claim));
     return reply(200, await leave(b.id, b.claim));
   } catch (err) {
@@ -252,15 +192,15 @@ export async function handler(e) {
     // make the service write to the bucket. The owner reads them with infra/hosted/telemetry.sh.
     console.error(err.status ? `refused ${route} http-${err.status}` : err);
     const error = err.status ? err.message : 'the join service failed; try again soon';
-    return reply(err.status ?? 500, { error, ...(err.github && { pay: err.github }) });
+    return reply(err.status ?? 500, { error });
   }
 }
 
 /** The request's body, when its route and fields have the shapes join.sh sends; anything else is refused before the
- * service asks GitHub, IAM or the bucket anything. */
+ * service asks Stripe, IAM or the bucket anything. */
 function wellFormed(route, e) {
-  if (!['/claim', '/keys', '/paid', '/resize', '/leave'].includes(route))
-    throw fail(400, 'POST /claim, /keys, /paid, /resize or /leave');
+  if (!['/claim', '/keys', '/resize', '/leave'].includes(route))
+    throw fail(400, 'POST /claim, /keys, /resize or /leave');
   let b;
   try {
     b = JSON.parse((e.isBase64Encoded ? Buffer.from(e.body ?? '', 'base64').toString() : e.body) || '{}');
@@ -270,8 +210,8 @@ function wellFormed(route, e) {
   const name = route === '/claim' ? b?.name : b?.id;
   if (!named(name)) throw fail(400, NAMING);
   if (!CLAIM.test(String(b.claim))) throw fail(400, 'a claim secret is 64 hex characters');
-  if (route === '/claim' && !TOKEN.test(String(b.github_token)))
-    throw fail(400, "that is not dojo's GitHub sign-in; run join.sh again");
+  if (route === '/claim' && !CHECKOUT.test(String(b.checkout)) && !CODE.test(String(b.checkout)))
+    throw fail(400, 'that is not a checkout id or an invite code; copy it again from the page after payment');
   return b;
 }
 

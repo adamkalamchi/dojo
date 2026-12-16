@@ -21,7 +21,7 @@ Claude Code and the Claude apps (laptop, phone, any device) as MCP tools.
 
 If your user pasted this repository's link (https://github.com/adamkalamchi/dojo) to get dojo, set it up for them on their Mac; do not work on the code. dojo
 needs a Mac: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools. Ask
-first: hosted (they signed up with their GitHub username; their server is made for them) or self-host (they run all of it in their own
+first: hosted (they subscribe at the operator's site, and their server is made for them) or self-host (they run all of it in their own
 AWS account)? Never ask for a secret in chat: every one goes through `infra/hosted/ask.sh`, a hidden
 macOS dialog piped straight to where it is kept. Whenever they ask how dojo works, use the dojo tool `about` with "dojo:".
 What belongs where (this public code, their own private apps repo, their configuration, their data) is SPEC.md, Layers.
@@ -30,13 +30,13 @@ What belongs where (this public code, their own private apps repo, their configu
 
 1. Tell them setup sends the operator content-free progress (steps, timings, error kinds, record counts; never their
    data), and that `cd ~/.dojo/app && ~/.dojo/node/bin/node src/cli.ts telemetry` shows every event sent.
-2. Clone this repo: a download is all they need, no copy of their own on GitHub. Ask them to name their server: 3 to 24 lowercase letters, digits or
-   hyphens. It becomes their address; it need not be their name.
-3. Run `infra/hosted/join.sh <name>` from the clone; run it again while it exits 75. It proves who they are with a
-   GitHub sign-in that reaches nothing of theirs: show them the code it prints, which they enter at the GitHub page it
-   names. Then it waits while their server is made and dojo installs here, and last opens the operator's payment page,
-   named for their GitHub account: their server starts once they have paid (unpaid, it is deleted after a day), and
-   running it again waits until it first unlocks.
+2. Clone this repo: a download is all they need, no account anywhere but the operator's. Ask them for the code the
+   page after their payment showed (it starts `cs_`; an invited test user has the operator's invite code instead); not
+   subscribed yet, they subscribe at https://robotdojo.ai first. Ask them to name their server: 3 to 24 lowercase
+   letters, digits or hyphens. It becomes their address; it need not be their name.
+3. Run `infra/hosted/join.sh <name> <code>` from the clone; run it again while it exits 75. The code is what they
+   paid for, and claims one server once. It waits while their server is made and dojo installs here, and running it
+   again waits until it first unlocks.
 4. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
    `~/.dojo/app/infra/hosted/ask.sh budget`.
 5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new Claude Code

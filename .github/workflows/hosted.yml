@@ -1,10 +1,7 @@
 name: hosted
-# Hosted dojo (infra/hosted), never touching the live server. Customers join on their own (docs/hosted.md): the owner
-# only runs onboard; the join service dispatches apply when an invited customer claims a name.
-#   onboard invite a customer: their email and GitHub handle (inputs), through the join service (join/index.mjs,
-#           invite): kept in the hosted bucket, never in the repo; their agent clones this public repo and runs
-#           infra/hosted/join.sh, whose GitHub sign-in claims it. A paid sign-up is invited the same way, on its own.
-#   signups what the join service reads from Stripe (read-only): checkout sessions, paid sign-ups, how many it would invite
+# Hosted dojo (infra/hosted), never touching the live server. Customers join on their own (docs/hosted.md): they pay,
+# and the join service dispatches apply when their paid checkout (or the owner's invite code, infra/hosted/invite.sh)
+# claims a name.
 #   dispatch the join service starts this workflow's list action with its own token: proof it can start apply and leave
 #   resize  one customer's server to a size (input size: an m7g type, or a disk in GB); the join service dispatches this
 #           on the evidence of their health (infra/hosted/resize.sh)
@@ -13,7 +10,7 @@ name: hosted
 #           running server moves onto it and keeps its data disk
 #   leave   a customer leaves and nothing of theirs is kept: disk, server, address, every version of everything in their
 #           place in the bucket, their invitation, claim and parameters; their key is scheduled for deletion (leave.sh)
-#   trial   the whole journey with a fictional customer: invite, claim through the join service, the server made by the
+#   trial   the whole journey with a fictional customer: an invite code, claim through the join service, the server made by the
 #           apply it dispatches, the Mac's keys from the service, unlock, HTTPS, telemetry, a disk grown online, a larger
 #           size with the Mac answering, a reboot that it unlocks again, the privacy proof, and leaving
 #   mac     act once as a test customer's Mac (its share and token kept in Parameter Store, which a real customer's
@@ -26,7 +23,7 @@ name: hosted
 #   names   the Parameter Store names under /dojo/ (never a value), to see which keys are there
 #   list    what hosted holds in AWS, read-only: customers and invitations by kind, every server and loose disk, so a
 #           stopped trial or build leaves nothing running unseen (ids classed, never printed)
-# Customers can read this repo's run logs, so no customer id, email or handle may appear in them: the inputs are read
+# Customers can read this repo's run logs, so no customer id, email or code may appear in them: the inputs are read
 # from the event inside the first step that needs them and masked there, never put in a step's env or script text,
 # which the log prints before any mask exists. A run the join service starts carries its job (join/jobs.mjs), marked
 # started and finished in the bucket so a run GitHub dropped is started again, and its lane: what changes Terraform's
@@ -37,31 +34,9 @@ on:
     inputs:
       action:
         type: choice
-        options:
-          [
-            onboard,
-            signups,
-            dispatch,
-            image,
-            apply,
-            resize,
-            leave,
-            trial,
-            mac,
-            reboot,
-            rebuild,
-            drop,
-            console,
-            proof,
-            names,
-            list,
-          ]
+        options: [dispatch, image, apply, resize, leave, trial, mac, reboot, rebuild, drop, console, proof, names, list]
       customer:
         default: c-test1
-      email:
-        default: ''
-      github:
-        default: ''
       size:
         default: ''
       job:
@@ -111,9 +86,9 @@ jobs:
       - name: terraform's inputs
         run: |
           input() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
-          C=$(input customer) EMAIL=$(input email) HANDLE=$(input github) SIZE=$(input size) JOB=$(input job)
-          for v in "$C" "$EMAIL" "$HANDLE" "${HANDLE,,}"; do [ -z "$v" ] || echo "::add-mask::$v"; done
-          { echo "C=$C"; echo "EMAIL=$EMAIL"; echo "HANDLE=$HANDLE"; echo "SIZE=$SIZE"; echo "JOB=$JOB"; } >> "$GITHUB_ENV"
+          C=$(input customer) SIZE=$(input size) JOB=$(input job)
+          [ -z "$C" ] || echo "::add-mask::$C"
+          { echo "C=$C"; echo "SIZE=$SIZE"; echo "JOB=$JOB"; } >> "$GITHUB_ENV"
           p() { aws ssm get-parameter --name "/dojo/secret/$1" --with-decryption --query Parameter.Value --output text; }
           T=$(p Cloudflare_API_token) && echo "::add-mask::$T"
           D=$(p Dojo_domain) && echo "::add-mask::$D" && echo "::add-mask::${D#*.}"
@@ -139,22 +114,11 @@ jobs:
           [ -z "$JOB" ] || job "{started: \"$(date -u +%FT%TZ)\", run: $GITHUB_RUN_ID}"
           # A customer's server and disk, by id, for the actions below.
           echo "I=$($TF output -json customers 2>/dev/null | jq -r --arg c "$C" '.[$c].instance // empty')" >> "$GITHUB_ENV"
-      - name: invite a customer
-        if: inputs.action == 'onboard'
-        run: |
-          jq -n '{invite: {email: env.EMAIL, github: env.HANDLE}}' > "$RUNNER_TEMP/in.json"
-          aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload "file://$RUNNER_TEMP/in.json" "$RUNNER_TEMP/out.json" > /dev/null
-          jq -r '.invited // .error' "$RUNNER_TEMP/out.json" && ! jq -e .error "$RUNNER_TEMP/out.json" > /dev/null
       - name: the join service starts this workflow (list)
         if: inputs.action == 'dispatch'
         run: |
           aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload '{"dispatch":true}' "$RUNNER_TEMP/out.json" > /dev/null
           echo "join service: $(cat "$RUNNER_TEMP/out.json")" && jq -e .dispatched "$RUNNER_TEMP/out.json" > /dev/null
-      - name: what Stripe holds (read-only)
-        if: inputs.action == 'signups'
-        run: |
-          aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload '{"signups":true}' "$RUNNER_TEMP/out.json" > /dev/null
-          echo "Stripe, read with the restricted key: $(cat "$RUNNER_TEMP/out.json")"
       - name: resize a customer's server
         if: inputs.action == 'resize'
         run: infra/hosted/resize.sh "$C" "$SIZE"
@@ -206,23 +170,24 @@ jobs:
       - name: a fictional customer joins on their own
         if: inputs.action == 'trial'
         run: |
-          N=t$(date +%m%d%H%M) G=dojo-trial-$GITHUB_RUN_ID K=$(openssl rand -hex 32) J=$($TF output -raw join_url)
-          # The fictional customer is masked as a real one is, so the run's log shows neither.
-          for v in "$K" "$N" "$G"; do echo "::add-mask::$v"; done
-          { echo "C=$N"; echo "G=$G"; echo "JOIN=$J"; echo "CLAIM=$K"; } >> "$GITHUB_ENV"
-          join() { aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload "$1" "$RUNNER_TEMP/out.json" > /dev/null; cat "$RUNNER_TEMP/out.json"; }
+          N=t$(date +%m%d%H%M) K=$(openssl rand -hex 32) J=$($TF output -raw join_url)
+          claim() { jq -n --arg n "$N" --arg k "$K" --arg p "$1" '{checkout: $p, name: $n, claim: $k}' | curl -sS -X POST "${J}claim" -d @- -w "\n%{http_code}"; }
           J0=$(aws s3 ls "s3://$B/telemetry/join/" | wc -l)
-          # A malformed request is refused on sight, before GitHub or the bucket is asked anything.
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d '{"github_token":"made-up","name":"x","claim":"y"}')
-          [ "$code" = 400 ] && echo "a malformed claim: refused on sight (HTTP $code)"
-          # Identity is GitHub's word: a token GitHub does not know is refused.
-          code=$(jq -n --arg n "$N" --arg k "$K" --arg t "gho_$(openssl rand -hex 18)" '{github_token: $t, name: $n, claim: $k}' \
-            | curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d @-)
-          [ "$code" = 401 ] && echo "a token GitHub does not know: refused (HTTP $code)"
+          # A malformed request is refused on sight, before Stripe or the bucket is asked anything.
+          refused() { [ "$1" = "$2" ] || { echo "$3: answered HTTP $1, not $2"; exit 1; }; echo "$3: refused (HTTP $1)"; }
+          refused "$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}claim" -d '{"checkout":"made-up","name":"x","claim":"y"}')" 400 "a malformed claim"
+          # Who they are is what they paid for: a checkout Stripe does not have, or a code the owner never made, is refused.
+          refused "$(claim "cs_live_$(openssl rand -hex 24)" | tail -1)" 402 "a checkout Stripe does not have"
+          refused "$(claim "dojo_$(openssl rand -hex 16)" | tail -1)" 403 "an invite code nobody made"
           [ "$(aws s3 ls "s3://$B/telemetry/join/" | wc -l)" = "$J0" ] && echo "the refusals wrote nothing to the bucket"
-          jq -n --arg g "$G" '{email: "trial@example.com", github: $g, invited_at: (now | todate)}' \
-            | aws s3 cp - "s3://$B/invites/$G.json" --content-type application/json
-          join "{\"trial\":{\"github\":\"$G\",\"name\":\"$N\",\"claim\":\"$K\"}}" | jq -e --arg n "$N" '.id == $n' > /dev/null
+          # The owner's invite code (infra/hosted/invite.sh), claimed through the public URL as a customer's join.sh does.
+          aws lambda invoke --function-name dojo-hosted-join --cli-binary-format raw-in-base64-out --payload '{"invite":{"email":"trial@example.com"}}' "$RUNNER_TEMP/out.json" > /dev/null
+          CODE=$(jq -er .code "$RUNNER_TEMP/out.json") && G=$(printf %s "$CODE" | sha256sum | cut -d' ' -f1)
+          # The fictional customer is masked as a real one is, so the run's log shows neither.
+          for v in "$K" "$N" "$CODE"; do echo "::add-mask::$v"; done
+          { echo "C=$N"; echo "G=$G"; echo "PASS=$CODE"; echo "JOIN=$J"; echo "CLAIM=$K"; } >> "$GITHUB_ENV"
+          claim "$CODE" | head -1 | jq -e --arg n "$N" '.id == $n' > /dev/null
+          claim "$CODE" | head -1 | jq -e --arg n "$N" '.id == $n' > /dev/null && echo "claimed; asked again with the same secret, the same answer"
           sleep 5 # the service's own account of the dispatch, as the owner reads it
           P=$(aws s3 ls "s3://$B/customers/$N/telemetry/" | awk '{print $4}' | while read -r k; do aws s3 cp --quiet "s3://$B/customers/$N/telemetry/$k" -; done | jq -r 'select(.step == "provision") | "\(.status) \(.error // "")"')
           echo "claimed; the join service's dispatch of apply: $P"
@@ -230,7 +195,6 @@ jobs:
           if [[ $P == failed* ]]; then echo "NOT self-serve this run: applying from the trial"; $TF apply -input=false -auto-approve > /dev/null; fi
           code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$(openssl rand -hex 32)\"}")
           [ "$code" = 403 ] && echo "keys for a wrong claim secret: refused (HTTP $code)"
-          curl -sS -X POST "${J}paid" -d "{\"id\":\"$N\",\"claim\":\"$K\"}" | jq -e .paid > /dev/null && echo "an invited customer has nothing to pay"
           for i in $(seq 1 90); do
             R=$(curl -sS -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$K\"}")
             if jq -e .key_id <<< "$R" > /dev/null; then
@@ -425,8 +389,8 @@ jobs:
           echo "objects left in their place in the bucket, every version counted: $(left)"
           [ -z "$K" ] || echo "their key: $(aws kms describe-key --key-id "$K" --query KeyMetadata.KeyState --output text)"
           for f in join watch; do # the service's own logs never name who
-            n=$(aws logs filter-log-events --log-group-name "/aws/lambda/dojo-hosted-$f" --start-time $(($(date +%s) - 10800))000 --filter-pattern "\"$G\"" --query 'length(events)' --output text 2> /dev/null || echo 0)
-            echo "dojo-hosted-$f log lines naming the trial's handle: $n"
+            n=$(aws logs filter-log-events --log-group-name "/aws/lambda/dojo-hosted-$f" --start-time $(($(date +%s) - 10800))000 --filter-pattern "\"$PASS\"" --query 'length(events)' --output text 2> /dev/null || echo 0)
+            echo "dojo-hosted-$f log lines holding the trial's invite code: $n"
           done
           [ "$(left)" = 0 ]
       - name: parameter names
@@ -440,7 +404,7 @@ jobs:
         run: |
           kind='if . == "" then "-" elif test("^(c-test|t[0-9])") then "test customer" else "customer" end'
           echo "customers: $(aws s3 cp "s3://$B/customers.json" - | jq -c "[.[].id | $kind]")"
-          echo "invitations: $(aws s3 ls "s3://$B/invites/" | wc -l), from trials: $(aws s3 ls "s3://$B/invites/" | grep -c dojo-trial- || true)"
+          echo "invitations and spent checkouts: $(aws s3 ls "s3://$B/invites/" | wc -l)"
           tags='((.Tags // []) | map({(.Key): .Value}) | add // {})'
           aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running,stopping,stopped | jq -r ".Reservations[].Instances[] | $tags as \$t
             | [.InstanceType, .State.Name, .LaunchTime, (\$t.Name // \"\" | if test(\"builder\") then \"builder\" elif test(\"^dojo(-server)?$\") then \"owner server\" else \"server\" end), (\$t[\"dojo-customer\"] // \"\" | $kind)] | @tsv"

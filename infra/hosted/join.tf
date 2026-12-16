@@ -1,6 +1,6 @@
-# The join service (join/): an invited customer's Mac claims a server with no step by the owner, and every five minutes
-# its watch, a function of its own, watches the servers, decides resizes and turns paid sign-ups into invitations
-# (join/watch.mjs). A public function
+# The join service (join/): a paying customer's Mac claims a server with no step by the owner, and every five minutes
+# its watch, a function of its own, watches the servers, decides resizes and follows payments (join/watch.mjs). A
+# public function
 # URL; what it may touch is listed here: the customer list, invites and claims, telemetry, its watch state, the Macs'
 # access keys, and the values it reads from Parameter Store. It never reads a customer's data (all of it sealed anyway).
 variable "repo" {

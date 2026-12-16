@@ -12,38 +12,34 @@ one with full admin and fails. The code is public to every customer here and the
 server goes through one client that sends only to the TLS key their attested server reported (`send`,
 `hooks/dojo-hook.mjs`), and nothing before it. Anyone who wants zero trust in the operator self-hosts.
 
-## How a customer joins (no step by the owner after the invitation)
+## How a customer joins (no step by the owner)
 
-1. Any GitHub account signs up by claiming a name: one unpaid server per account, made stopped (`unpaid` and
-   `suspended` in its `customers.json` entry). Once dojo is installed on their Mac, join.sh opens the operator's
-   payment link (the operator's monthly price, `price_usd_month`, whatever size their server becomes), naming that
-   account (`client_reference_id`); its next run asks the join service (`/paid`), which finds the paid checkout in Stripe
-   (a restricted key: read checkout sessions and customers, write subscriptions), keeps the subscription and starts the
-   server. A day unpaid, the watch deletes everything of theirs (`leave`), and the account can sign up again. One who
-   paid on the payment page first is invited by the watch within five minutes, with its GitHub username field
-   (`join/watch.mjs`). The owner
-   invites test users without payment: workflow `hosted`, action `onboard`, with an email and a GitHub handle.
-2. An invitation is kept in the hosted bucket (`invites/`), never in the repo; it is what lets their GitHub sign-in
-   claim a server. The code is public, so nothing at GitHub changes for them. No id, email or handle appears
-   in a run's log either: the workflow reads them from the run's event inside a step and masks
-   them before anything prints, and a run's concurrency group names a customer only by a hash.
-3. They paste the repo's link into Claude Code on their Mac. The agent follows README "Get dojo": has them name
-   their server, and runs `infra/hosted/join.sh <name>`.
-4. join.sh signs them in to dojo's GitHub app with no scopes (GitHub's device flow: a code they enter at github.com;
-   the app's client id is the operator's `github_client_id`), a token that shows their username and reaches nothing
-   else, and sends it to the join service (`join.tf`, a Lambda behind the operator's public `join_url`), which asks
-   GitHub whose it is, refuses one with any scope, and keeps nothing of it. A request in the wrong shape is refused in
-   milliseconds, before GitHub or the bucket is asked anything, and a refusal is only a line in the function's log.
-   The watch is its own function on a schedule, whose invocations a flood delays (queued and retried) but cannot drop. An invited
-   handle claims the name (`<name>.<zone>`; common names and any address already in the zone are kept for the operator): the invitation is spent first, written only over the copy read, so
-   one invitation makes one server; the name joins `customers.json` (also a conditional write), and the service
-   dispatches `apply`. Their
+1. They pay first, on the operator's payment link (Stripe; the operator's monthly price, whatever size their server
+   becomes). The paid checkout, with the email they paid with, is who they are: no other account. Stripe sends them
+   afterwards to the operator's page, which shows their checkout session's id (the link's after-completion URL carries
+   Stripe's `{CHECKOUT_SESSION_ID}`), a secret only the payer sees, and the line to paste into Claude Code. Anyone not
+   ready to pay self-hosts from the open code. The owner invites test users without payment with an invite code,
+   claimed the same way: `infra/server/admin.sh infra/hosted/invite.sh <email>` on the owner's Mac prints it, and the
+   bucket keeps only its hash.
+2. They paste the repo's link and that line into Claude Code on their Mac. The agent follows README "Get dojo": has
+   them name their server, and runs `infra/hosted/join.sh <name> <checkout id>`.
+3. join.sh sends it to the join service (`join.tf`, a Lambda behind the operator's public `join_url`), which asks
+   Stripe for that checkout (a restricted key: read checkout sessions, customers and prices, write subscriptions) and
+   takes it only complete, with a live subscription. A request in the wrong shape is refused in milliseconds, before
+   Stripe or the bucket is asked anything, and a refusal is only a line in the function's log. The watch is its own
+   function on a schedule, whose invocations a flood delays (queued and retried) but cannot drop. The checkout (or
+   invite code) claims the name (`<name>.<zone>`; common names and any address already in the zone are kept for the
+   operator): it is spent first, kept in the hosted bucket as its hash (`invites/`, with the email and subscription,
+   never in the repo) and written only over the copy read, so one payment makes one server; the name joins
+   `customers.json` with its subscription (also a conditional write), and the service dispatches `apply`. No id,
+   email or code appears in a run's log: the workflow masks them before anything prints, and a run's concurrency group
+   names a customer only by a hash. Their
    Mac then fetches its S3 keys with the claim secret it chose: the service makes them in IAM and hands them straight
    to the Mac, with the product's Google sign-in app (a Desktop OAuth client; Google treats its secret as public).
-5. join.sh installs the collector, hooks and release-following (`infra/mac/setup.sh`), seals their token and the
+4. join.sh installs the collector, hooks and release-following (`infra/mac/setup.sh`), seals their token and the
    Google app to their server, writes their recovery file, and waits until their Mac has pinned the server's key. Secrets (their Anthropic key, budget, Granola key) go
    through `infra/hosted/ask.sh`, a hidden macOS dialog piped straight into the sealing command: never the chat.
-6. From the next Claude Code session, every session start names the next open step (`src/hosted/setup.ts`): their
+5. From the next Claude Code session, every session start names the next open step (`src/hosted/setup.ts`): their
    model key and budget, Google accounts (signed in on their Mac through a loopback address with PKCE, so the
    refresh token goes to their server sealed), Granola or Plaud, the Claude connector (it signs in with their dojo
    key, which their Mac puts on the clipboard), and the Claude Code cloud environment. `about("dojo:")` explains dojo
@@ -57,7 +53,7 @@ per source, memory, swap, CPU count and load, database size and disk use; each r
 locked) and the disk growing into it. Their Mac overwrites `telemetry/mac-answering.json` every five minutes. The
 customer sees the same events with `dojo telemetry`. The owner reads them from their own Mac: `infra/server/admin.sh
 infra/hosted/telemetry.sh` (who each server belongs to, their newest events, how many times each was sized up and
-down, invitations not yet claimed, the join service's refusals from its log). Nothing in them is their data, a name or text.
+down, invitations and checkouts not yet claimed, the join service's refusals from its log). Nothing in them is their data, a name or text.
 
 ## Size (the customer chooses, on dojo's recommendation)
 
@@ -99,11 +95,10 @@ it decides (`infra/hosted/resize.sh`):
    starts small, an m7g.medium with a 50 GB data disk; `"type"` and `"disk_gb"` in their entry hold the size a resize
    gave it. The join service runs this itself when a customer claims a name.
 3. `resize`: one customer's server to a size (`size`: an m7g type, or a disk in GB), as the join service does hourly.
-4. `signups`: what the join service reads from Stripe, read-only: sessions, paid sign-ups, how many it would invite.
-5. `trial`: the whole journey with a fictional customer (an invitation, a claim through the join service, the
+4. `trial`: the whole journey with a fictional customer (an invite code, a claim through the join service, the
    server the dispatched apply makes, the Mac's keys, unlock, HTTPS, a search, telemetry, the disk grown online, a
    larger size while the Mac answers, a reboot it unlocks again, the privacy proof) and leaving.
-6. `proof`: with full admin, tries KMS, SSM and the bucket for that customer; every attempt must fail.
+5. `proof`: with full admin, tries KMS, SSM and the bucket for that customer; every attempt must fail.
 
 ## Runs, payment and costs
 
@@ -155,5 +150,5 @@ it decides (`infra/hosted/resize.sh`):
   left (0) and the key's state (PendingDeletion). Leaving first cancels their subscription in Stripe (`cancel`, the key's one
   write); if that fails, their agent gives them the billing portal's link (the operator's `portal_link`); once deleted, their name can be taken again.
 
-Price, payment link, billing portal, join service and GitHub sign-in app are the operator's
+Price, payment link, billing portal and join service are the operator's
 settings, served by the operator's site (`infra/hosted/operator.sh`, `robotdojo.ai/hosted.json`), never kept here. The code is MIT licensed (`LICENSE`).

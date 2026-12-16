@@ -10,18 +10,15 @@ export const DISK_GB = 50; // where a disk starts (infra/hosted/customer/main.tf
 // theirs resizes on its own up to what the smallest price pays for: an m7g.medium (about $30 a month), its address ($4)
 // and a disk up to 150 GB ($12); anything larger the owner approves on Telegram with the hosted workflow's resize.
 export const AUTO = { type: 'm7g.medium', disk_gb: 150 };
-export const HANDLE = /^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/; // a GitHub username, lowercased
-
-/** An invitation is claimed by the account it was made for, by GitHub's numeric id: a handle can be renamed and taken
- * again by someone else. Only the operator's direct invoke (a trial's fictional handle, no account) has no id to match. */
-export const invitedAccount = (invite, id) => id === undefined || invite.github_id === id;
 
 // One hourly health sample (src/hosted/telemetry.ts): short of memory, swapping, or more work than processors.
 const tight = (h) =>
   h.memory.available < 0.1 * h.memory.total || h.memory.swap_used > 0.1 * h.memory.total || h.cpu.load[1] > h.cpu.count;
 // Nearing that: a size up is offered here, before it slows them down.
 const near = (h) =>
-  h.memory.available < 0.25 * h.memory.total || h.memory.swap_used > 0.05 * h.memory.total || h.cpu.load[1] > 0.8 * h.cpu.count;
+  h.memory.available < 0.25 * h.memory.total ||
+  h.memory.swap_used > 0.05 * h.memory.total ||
+  h.cpu.load[1] > 0.8 * h.cpu.count;
 // Would fit, with room, on half the memory and half the processors.
 const roomy = (h) => h.memory.total - h.memory.available < 0.35 * h.memory.total && h.cpu.load[1] < 0.35 * h.cpu.count;
 
@@ -57,23 +54,12 @@ export function nextSize(customer, events) {
   return null;
 }
 
-/** Paid sign-ups through the payment link (the operator's settings, infra/hosted/operator.sh): the email and the "GitHub username" field of each completed,
- * paid checkout session, as Stripe lists them. */
-export function signups(sessions) {
-  return sessions.flatMap((s) => {
-    const field = (s.custom_fields ?? []).find((f) => /github/i.test(`${f.key} ${f.label?.custom ?? ''}`));
-    const github = String(s.client_reference_id ?? field?.text?.value ?? '') // join.sh's payment page names them
-      .trim()
-      .replace(/^@/, '')
-      .toLowerCase();
-    const email = s.customer_details?.email;
-    const paid = s.payment_link && s.status === 'complete' && s.payment_status === 'paid';
-    return paid && email && HANDLE.test(github) ? [{ email, github, subscription: s.subscription }] : [];
-  });
+/** What a checkout session (its subscription expanded) bought: the email they paid with and the subscription, when the
+ * checkout is complete and the subscription live; otherwise null. */
+export function purchase(s) {
+  const live = s?.status === 'complete' && ['active', 'trialing'].includes(s.subscription?.status);
+  return live ? { email: s.customer_details?.email ?? null, subscription: s.subscription.id } : null;
 }
-
-/** A sign-up's server, made before they pay, is deleted once a day passes unpaid. */
-export const unpaidExpired = (c, now) => Boolean(c.unpaid && !c.leaving && now - new Date(c.unpaid) > 86400_000);
 
 /** Where the operator's side leaves a notice for a customer's Mac (billing.json): their telemetry, which
  * their Mac reads (src/hosted/telemetry.ts, keep) and cannot write (customer/main.tf). */

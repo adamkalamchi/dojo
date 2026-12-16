@@ -1,17 +1,20 @@
-// Journey: an invitation is claimed by the GitHub account it was made for, matched by GitHub's numeric id, so a handle
-// renamed and registered again by someone else claims nothing (infra/hosted/join/index.mjs, claim).
+// Journey: a customer pays first, and what they paid for is who they are: a claim carries the id of a checkout that is
+// complete with a live subscription (or the owner's invite code), and the email they paid with is kept as theirs
+// (infra/hosted/join/index.mjs, claim).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { invitedAccount } from '../../infra/hosted/join/rules.mjs';
+import { purchase } from '../../infra/hosted/join/rules.mjs';
 
-test('only the invited account claims: a re-registered handle does not, and only a trial has no id to match', () => {
-  const invite = { github: 'octo-test', github_id: 42 };
-  assert.equal(invitedAccount(invite, 42), true);
-  assert.equal(invitedAccount(invite, 7), false, 'the same handle, another account');
-  assert.equal(
-    invitedAccount({ github: 'octo-test' }, 42),
-    false,
-    'an invitation with no id is not claimable by sign-in',
-  );
-  assert.equal(invitedAccount({ github: 'dojo-trial-1' }, undefined), true, "the operator's direct invoke");
+test('a checkout buys a server only when it is complete and its subscription live: its email and subscription', () => {
+  const checkout = (over: object) => ({
+    status: 'complete',
+    customer_details: { email: 'ada@example.com' },
+    subscription: { id: 'sub_1', status: 'active' },
+    ...over,
+  });
+  assert.deepEqual(purchase(checkout({})), { email: 'ada@example.com', subscription: 'sub_1' });
+  assert.equal(purchase(checkout({ status: 'open' })), null, 'not paid yet');
+  assert.equal(purchase(checkout({ subscription: { id: 'sub_1', status: 'canceled' } })), null, 'cancelled since');
+  assert.equal(purchase(checkout({ subscription: null })), null, 'a one-off payment buys no server');
+  assert.equal(purchase(null), null, 'a checkout Stripe does not have');
 });

@@ -3,23 +3,21 @@
 // stopped outside a resize is started again; the hosted workflow's runs are followed to their end (jobs.mjs). At the
 // top of each hour each server's content-free health decides a resize (rules.mjs), which the hosted workflow carries
 // out (infra/hosted/resize.sh), each customer's place in the bucket is held to its quota, and their payment is checked
-// (billing.mjs), and each morning the owner gets the day's customer count (usage.mjs); a paid sign-up through the payment link becomes an invitation (index.mjs, invite). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
+// (billing.mjs), and each morning the owner gets the day's customer count (usage.mjs). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
 import { address, dispatch, ec2, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
-import { billing, monthly, paid } from './billing.mjs';
+import { billing, monthly } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize, noticeKey } from './rules.mjs';
 import { usage, USAGE_HOUR } from './usage.mjs';
-
-export { paid };
 
 const TEST = /^(c-test|t[0-9])/; // the hosted workflow's fictional customers: watched, but the owner is not paged
 const QUOTA_GB = 200; // a customer's place in the bucket (their sealed archive, telemetry): about $5 a month at most
 const HOUR = 3600_000;
 const ago = (now, at) => now - new Date(at ?? 0);
 
-export async function watch(invite, now = new Date()) {
+export async function watch(now = new Date()) {
   const list = (await read('customers.json'))?.body ?? [];
   const was = (await read('watch.json'))?.body ?? {};
   // State only for customers still listed: one who left leaves nothing here either.
@@ -51,7 +49,7 @@ export async function watch(invite, now = new Date()) {
       now,
     ).catch((e) => console.error(`usage: ${e.message}`));
   await write('watch.json', s);
-  return { checked: list.length, signups: await paid(invite).catch((e) => e.message) };
+  return { checked: list.length };
 }
 
 /** The release line customers follow moves on (stable.yml), each hour: GitHub's own schedule drops most runs. */
