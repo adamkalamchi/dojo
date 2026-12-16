@@ -7,8 +7,8 @@ on:
   workflow_dispatch:
     inputs:
       hours:
-        description: hours on the owner's setup before a commit ships (0 before customers depend on stable)
-        default: '24'
+        description: hours on the owner's setup before a commit ships (0 while fixes must reach customers fast; 24 once stable)
+        default: '0'
 concurrency: stable
 jobs:
   promote:
