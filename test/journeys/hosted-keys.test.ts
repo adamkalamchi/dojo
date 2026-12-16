@@ -54,15 +54,15 @@ test('a hosted session start names the first setup step still open, in order, an
     'a step can be closed',
   );
   writeFileSync(join(home, 'oauth.json'), '{}');
-  assert.match(open(), /optional[^]*ask\.sh "Anthropic API key"/);
-  add('Anthropic API key');
-  writeFileSync(join(home, 'budgets.json'), '{}');
-  assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
-  add('Setup done history');
   assert.match(open(), /Google accounts[^]*connect --google <address>/);
   add('Dojo Google accounts');
   assert.match(open(), /Granola[^]*Plaud/);
   add('Setup done meetings');
+  assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
+  add('Setup done history');
+  assert.match(open(), /optional[^]*ask\.sh "Anthropic API key"/);
+  add('Anthropic API key');
+  writeFileSync(join(home, 'budgets.json'), '{}');
   const cloud = open();
   assert.match(cloud, /cloud sessions[^]*hook\.mjs[^]*sha256sum -c[^]*host c-test\.example\.com/);
   add('Setup done cloud', 'an-older-hook');

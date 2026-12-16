@@ -57,9 +57,12 @@ for what only they can give.
    `~/.dojo/app/infra/hosted/ask.sh budget`.
 4. Run `open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"` and ask them to turn on
    Dojo there (or +, then Applications in their home folder, then Dojo).
-5. Ask them to archive this session, then start a new one and paste `Continue setting up my dojo.` A new session has
-   their memory, and dojo names each next step there, one at a time (their history with other assistants, Google,
-   meeting notes, the Claude apps, cloud sessions).
+5. Run `echo '{}' | ~/.dojo/node/bin/node ~/.dojo/app/hooks/dojo-hook.mjs session-start`: their server names the
+   first setup step, dojo in the Claude apps; guide it here.
+6. Ask them to archive this session, start a new one and paste
+   `Continue setting up my dojo (https://github.com/adamkalamchi/dojo).` The new session has their memory, and dojo
+   names each next step there: Google, meeting notes, their history with other assistants, their own model key, and
+   last, optional, memory in Claude Code's cloud sessions, so work goes on with their laptop closed.
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
 (`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".

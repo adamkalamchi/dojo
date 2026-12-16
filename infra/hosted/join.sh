@@ -82,4 +82,4 @@ echo
 echo "Done: $URL unlocks within a few minutes, once this Mac answers it."
 echo "Your recovery file is $RECOVERY. Put it in your password manager now and delete it from the Desktop:"
 echo "without it, a lost Mac means your data cannot be opened. Never send it to anyone, the operator included."
-echo "Next: archive this session, start a new one and paste: Continue setting up my dojo."
+echo "Next: dojo in the Claude apps, then a new session (README, Get dojo)."
