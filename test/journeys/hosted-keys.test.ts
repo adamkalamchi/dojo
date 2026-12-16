@@ -44,12 +44,17 @@ test('a hosted session start names the first setup step still open, in order, an
   const secrets: Record<string, string> = {};
   const add = (k: string, v = 'yes') =>
     writeFileSync(join(home, 'secrets.json'), JSON.stringify(Object.assign(secrets, { [k]: v })));
-  assert.match(open(), /how much they want to learn[^]*ask\.sh "Anthropic API key"/);
   assert.match(
     open(),
-    /echo yes \| ~\/\.dojo\/node\/bin\/node src\/cli\.ts key "Setup done model"/,
+    /how much they want to learn[^]*Add custom connector[^]*https:\/\/c-test\.example\.com\/mcp[^]*pbcopy/,
+  );
+  assert.match(
+    open(),
+    /echo yes \| ~\/\.dojo\/node\/bin\/node src\/cli\.ts key "Setup done connector"/,
     'a step can be closed',
   );
+  writeFileSync(join(home, 'oauth.json'), '{}');
+  assert.match(open(), /optional[^]*ask\.sh "Anthropic API key"/);
   add('Anthropic API key');
   writeFileSync(join(home, 'budgets.json'), '{}');
   assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
@@ -58,8 +63,6 @@ test('a hosted session start names the first setup step still open, in order, an
   add('Dojo Google accounts');
   assert.match(open(), /Granola[^]*Plaud/);
   add('Setup done meetings');
-  assert.match(open(), /Add custom connector[^]*https:\/\/c-test\.example\.com\/mcp[^]*pbcopy/);
-  writeFileSync(join(home, 'oauth.json'), '{}');
   const cloud = open();
   assert.match(cloud, /cloud sessions[^]*hook\.mjs[^]*sha256sum -c[^]*host c-test\.example\.com/);
   add('Setup done cloud', 'an-older-hook');
