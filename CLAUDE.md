@@ -26,6 +26,9 @@ Decisions (filing, notes, goals, preferences) are archive events, so a rebuild k
   message names the one step it fixed, `[rerun: dojo dream --step linked]`, never the whole pipeline (its cost) or an
   id, and the deploy reruns that step on the server's data, failing the run if it fails. Done is the live record
   after that rerun. A hand edit, or an answer restated so the data comes out right, is never the fix.
+- The owner runs exactly the customer setup, with maximum data, and a change reaches every customer at once across the
+  whole product (Mac, server image, setup). Done means it runs on a customer server, not only the owner's: stable
+  moving is not done until the customer image that holds it is released and servers are on it.
 - Read the board for the topic (`board` tool) and keep it current with `card`: doing when you start, done
   only once deployed and verified.
 - Search memory (`search`, `resume_topic`) for what was already decided. Don't redo verified work.
