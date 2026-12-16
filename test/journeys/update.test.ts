@@ -1,44 +1,84 @@
-// Journey: a push to GitHub reaches every Mac on its own. infra/mac/follow.sh moves the service's clone
-// to origin/main, reinstalls packages only when the lock moved, and steps back (to retry) when they fail.
+// Journey: a push to GitHub reaches every Mac on its own. infra/mac/follow.sh downloads the newest commit beside the
+// service's copy (infra/mac/fetch.sh, no git), reinstalls packages only when the lock moved, and swaps it in only once
+// they are in. GitHub's API is stood in for by a local server over a test repository.
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { execFile, execFileSync, spawn } from 'node:child_process';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
+import { promisify } from 'node:util';
 
-const FOLLOW = resolve('infra/mac/follow.sh');
+const FOLLOW = resolve('infra/mac/follow.sh'),
+  FETCH = resolve('infra/mac/fetch.sh');
 const git = (dir: string, ...a: string[]) =>
   execFileSync('git', ['-C', dir, '-c', 'user.name=t', '-c', 'user.email=t@example.com', ...a], {
     encoding: 'utf8',
   }).trim();
+const run = promisify(execFile);
 
-function repos() {
+/** GitHub's three answers fetch.sh asks for, read from a bare repository. */
+async function github(origin: string) {
+  const ok = (ref: string) => {
+    try {
+      return git(origin, 'rev-parse', '--verify', `${ref}^{commit}`);
+    } catch {
+      return '';
+    }
+  };
+  const server = createServer((req, res) => {
+    const [what, ref] = (req.url ?? '').split('/').slice(4).map(decodeURIComponent);
+    const [a, b] = ref.split('...').map(ok);
+    if (!a || (what === 'compare' && !b)) return res.writeHead(404).end();
+    if (what === 'commits') return res.end(a);
+    if (what === 'tarball')
+      return res.end(execFileSync('git', ['-C', origin, 'archive', '--format=tar.gz', '--prefix=r/', a]));
+    const holds = () => {
+      try {
+        return git(origin, 'merge-base', '--is-ancestor', a, b) === '';
+      } catch {
+        return false; // not an ancestor, or no shared history at all
+      }
+    };
+    res.end(JSON.stringify({ status: a === b ? 'identical' : holds() ? 'ahead' : 'diverged' }));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  after(() => server.close());
+  return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+}
+
+async function repos() {
   const t = mkdtempSync(join(tmpdir(), 'dojo-follow-'));
   const [origin, dev, app, log, apps, home] = ['origin.git', 'dev', 'app', 'npm.log', 'apps', 'home'].map((d) =>
     join(t, d),
   );
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
   execFileSync('git', ['clone', '-q', origin, dev]);
-  const push = (file: string, text: string) => {
+  const push = (file: string, text: string, force = false) => {
     writeFileSync(join(dev, file), text);
     git(dev, 'add', '.');
     git(dev, 'commit', '-qm', file);
-    git(dev, 'push', '-q', 'origin', 'HEAD:main');
+    git(dev, 'push', '-q', ...(force ? ['-f'] : []), 'origin', 'HEAD:main');
   };
+  mkdirSync(join(dev, 'infra/mac'), { recursive: true });
+  copyFileSync(FETCH, join(dev, 'infra/mac/fetch.sh'));
+  writeFileSync(join(dev, 'package-lock.json'), '{}');
   push('a.ts', 'v1');
-  execFileSync('git', ['clone', '-q', '--branch', 'main', origin, app]);
-  // npm stands in as a logger; "fail" fails a plain install, as offline would, and lets the cache restore pass
+  const api = await github(origin);
+  const env = { ...process.env, DOJO_GITHUB_API: api, DOJO_REPO: 'o/dojo' };
+  await run('bash', [FETCH, app, 'main'], { env });
+  // npm stands in as a logger; "fail" fails it, as offline would
   const npm = join(t, 'npm');
-  writeFileSync(npm, `#!/bin/sh\necho "ci$*" >> ${log}\n[ "$NPM" = ok ] || [ "$1" = --offline ]\n`, { mode: 0o755 });
+  writeFileSync(npm, `#!/bin/sh\necho "ci$*" >> ${log}\n[ "$NPM" = ok ]\n`, { mode: 0o755 });
   // DOJO_BUSY off: an app's long job running on this Mac (the guard's real job) must not skip the test's runs
-  const follow = (mode: 'ok' | 'fail' = 'ok', busy = '') => {
+  const follow = async (mode: 'ok' | 'fail' = 'ok', busy = '') => {
     try {
-      return execFileSync('bash', [FOLLOW, app], {
+      const { stdout } = await run('bash', [FOLLOW, app], {
         encoding: 'utf8',
-        stdio: ['ignore', 'pipe', 'ignore'],
         env: {
-          ...process.env,
+          ...env,
           DOJO_SERVICE: '',
           DOJO_BUSY: busy,
           DOJO_NPM_CI: npm,
@@ -47,6 +87,7 @@ function repos() {
           DOJO_HOME: home,
         },
       });
+      return stdout;
     } catch {
       return 'failed';
     }
@@ -58,48 +99,51 @@ function repos() {
       return [];
     }
   };
-  return { t, app, apps, home, push, follow, npmRuns };
+  const at = () => readFileSync(join(app, '.commit'), 'utf8').trim();
+  return { t, app, apps, home, dev, push, follow, npmRuns, at };
 }
 
-test('follow: the clone tracks origin/main; packages reinstall only when the lock moved', () => {
-  const { app, push, follow, npmRuns } = repos();
-  assert.equal(follow(), '', 'nothing new: no restart');
+test('follow: the copy tracks main; packages reinstall only when the lock moved', async () => {
+  const { app, push, follow, npmRuns } = await repos();
+  assert.equal(await follow(), '', 'nothing new: no restart');
   push('a.ts', 'v2');
-  assert.match(follow(), /updated to [0-9a-f]{12}/);
+  assert.match(await follow(), /updated to [0-9a-f]{12}/);
   assert.equal(readFileSync(join(app, 'a.ts'), 'utf8'), 'v2');
   assert.deepEqual(npmRuns(), [], 'lock unchanged: no reinstall');
-  push('package-lock.json', '{}');
-  follow();
+  push('package-lock.json', '{"v":2}');
+  await follow();
   assert.deepEqual(npmRuns(), ['ci']);
+  assert.equal(existsSync(`${app}.next`) || existsSync(`${app}.old`), false, 'nothing left beside it');
 });
 
-test('follow: failed packages step back to the old code and restore its packages, so the next run retries', () => {
-  const { app, push, follow, npmRuns } = repos();
-  const before = git(app, 'rev-parse', 'HEAD');
-  push('package-lock.json', '{}');
-  assert.equal(follow('fail'), 'failed');
-  assert.equal(git(app, 'rev-parse', 'HEAD'), before);
-  assert.deepEqual(npmRuns(), ['ci', 'ci--offline'], 'old packages restored from the cache');
-  assert.match(follow(), /updated to/, 'retried and moved');
+test('follow: failed packages leave the running code as it was, so the next run retries', async () => {
+  const { app, push, follow, npmRuns, at } = await repos();
+  const before = at();
+  push('package-lock.json', '{"v":2}');
+  assert.equal(await follow('fail'), 'failed');
+  assert.equal(at(), before);
+  assert.equal(readFileSync(join(app, 'package-lock.json'), 'utf8'), '{}');
+  assert.deepEqual(npmRuns(), ['ci']);
+  assert.match(await follow(), /updated to/, 'retried and moved');
 });
 
-test("follow: while an app's long job runs it waits, then moves on the next run", () => {
-  const { app, push, follow } = repos();
-  const before = git(app, 'rev-parse', 'HEAD');
+test("follow: while an app's long job runs it waits, then moves on the next run", async () => {
+  const { push, follow, at } = await repos();
+  const before = at();
   push('a.ts', 'v2');
   const busy = spawn('sleep', ['31.4159']); // stands in for an app's long job
   try {
-    assert.equal(follow('ok', 'sleep 31.4159'), '', 'skipped quietly');
+    assert.equal(await follow('ok', 'sleep 31.4159'), '', 'skipped quietly');
   } finally {
     busy.kill();
   }
-  assert.equal(git(app, 'rev-parse', 'HEAD'), before);
-  assert.match(follow(), /updated to/);
+  assert.equal(at(), before);
+  assert.match(await follow(), /updated to/);
 });
 
-test("follow: the apps repo in this person's configuration is cloned beside core and followed; without one, core runs alone", () => {
-  const { t, app, apps, home, follow } = repos();
-  assert.equal(follow(), '', 'no apps repo: nothing to follow');
+test("follow: the apps repo in this person's configuration is cloned beside core and followed; without one, core runs alone", async () => {
+  const { t, app, apps, home, follow } = await repos();
+  assert.equal(await follow(), '', 'no apps repo: nothing to follow');
   const origin = join(t, 'origin-apps'),
     dev = join(t, 'dev-apps');
   execFileSync('git', ['init', '-q', '--bare', '-b', 'main', origin]);
@@ -113,27 +157,29 @@ test("follow: the apps repo in this person's configuration is cloned beside core
   push('v1');
   mkdirSync(home, { recursive: true });
   writeFileSync(join(home, 'config.json'), JSON.stringify({ apps_repo: origin }));
-  assert.match(follow(), /apps from/);
+  assert.match(await follow(), /apps from/);
   assert.equal(
     readFileSync(join(apps, 'core', 'a.ts'), 'utf8'),
     readFileSync(join(app, 'a.ts'), 'utf8'),
     'core beside',
   );
   push('v2');
-  assert.match(follow(), /apps updated to [0-9a-f]{12}/);
+  assert.match(await follow(), /apps updated to [0-9a-f]{12}/);
   assert.equal(readFileSync(join(apps, 'index.ts'), 'utf8'), 'v2');
-  assert.equal(follow(), '');
+  assert.equal(await follow(), '');
 });
 
-test('follow: a clone whose history differs from main is refused and stays marked until it follows again; after a day the Mac tells the owner, once a day', async () => {
-  const { app, home, push, follow } = repos();
+test('follow: a main whose history was rewritten is refused and stays marked until it follows again; after a day the Mac tells the owner, once a day', async () => {
+  const { app, home, dev, push, follow, at } = await repos();
   mkdirSync(home, { recursive: true });
-  git(app, 'commit', '-q', '--allow-empty', '-m', 'only here'); // as after the repo moved: this clone's history is not main's
-  push('a.ts', 'v2');
-  assert.equal(follow(), 'failed');
+  const before = at();
+  git(dev, 'commit', '-q', '--amend', '-m', 'rewritten'); // a force-push: main no longer holds what runs here
+  push('a.ts', 'v2', true);
+  assert.equal(await follow(), 'failed');
+  assert.equal(at(), before);
   const stuck = join(home, 'follow-stuck');
   const since = readFileSync(stuck, 'utf8');
-  follow();
+  await follow();
   assert.equal(readFileSync(stuck, 'utf8'), since, 'the first refused day is kept');
   const { watchFollow } = await import('../../src/serve.ts');
   const sent: string[] = [];
@@ -144,8 +190,8 @@ test('follow: a clone whose history differs from main is refused and stays marke
   await watchFollow(home, send);
   await watchFollow(home, send);
   assert.deepEqual(sent, ["Update this Mac's dojo, stuck since 2026-01-02: ask your agent."], 'told once that day');
-  git(app, 'reset', '-q', '--hard', 'origin/main');
+  writeFileSync(join(app, '.commit'), `${git(dev, 'rev-parse', 'HEAD')}\n`); // as after their agent fetched main afresh
   push('a.ts', 'v3');
-  assert.match(follow(), /updated to/);
+  assert.match(await follow(), /updated to/);
   assert.equal(existsSync(stuck), false, 'following again clears the mark');
 });

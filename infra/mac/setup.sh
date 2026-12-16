@@ -13,12 +13,10 @@ H="${DOJO_HOME:-$HOME/.dojo}"
 NODE_VERSION=v25.8.2
 mkdir -p "$H" && chmod 700 "$H"
 
-# 0. Run from this Mac's own clone ($H/app), which follow.sh keeps at GitHub's main: the tree you edit is never live.
+# 0. Run from this Mac's own copy ($H/app), which follow.sh keeps at GitHub's main: the tree you edit is never live.
 APP="$H/app"
 if [ "$(pwd -P)" != "$(cd "$APP" 2>/dev/null && pwd -P)" ]; then
-  B=$(jq -r '.branch // "main"' "$H/config.json" 2> /dev/null || echo main) # a customer's: stable (join.sh)
-  [ -d "$APP/.git" ] || git clone -q --branch "$B" "$(git remote get-url origin)" "$APP"
-  git -C "$APP" fetch -q origin "$B" && git -C "$APP" reset -q --hard FETCH_HEAD
+  [ -f "$APP/.commit" ] || infra/mac/fetch.sh "$APP" "$(jq -r '.branch // "main"' "$H/config.json" 2> /dev/null || echo main)"
   exec "$APP/infra/mac/setup.sh" "$@"
 fi
 
@@ -91,7 +89,7 @@ S="$HOME/.claude/settings.json"
 mkdir -p "$HOME/.claude"
 [ -f "$S" ] && cp "$S" "$S.bak-dojo-$(date +%s)"
 node -e 'const f=process.argv[1],fs=require("fs");const s=fs.existsSync(f)?JSON.parse(fs.readFileSync(f,"utf8")):{};s.cleanupPeriodDays=36500;fs.writeFileSync(f,JSON.stringify(s,null,2)+"\n")' "$S"
-node src/cli.ts hooks --install "$S" # the memory hooks run from this clone, so they follow GitHub too
+node src/cli.ts hooks --install "$S" # the memory hooks run from this copy, so they follow GitHub too
 
 echo
 echo "Done. Last step: System Settings > Privacy & Security > Full Disk Access > + > ~/Applications/Dojo.app"

@@ -1,34 +1,36 @@
 #!/bin/bash
 # Keep this Mac's dojo, and the owner's apps, at GitHub's main, so a push reaches every machine within 10 minutes. launchd runs
-# this (setup.sh installs it) on the service's own clone, which nobody edits: fetch, reset, reinstall
-# packages when the lock moved, restart the service. Homebrew's auto-update works the same way.
-#   infra/mac/follow.sh [clone]      (default: the clone this script is in)
+# this (setup.sh installs it) on the service's own copy, which nobody edits: download the new commit (fetch.sh, no git),
+# reinstall packages when the lock moved, swap it in, restart the service. Homebrew's auto-update works the same way.
+#   infra/mac/follow.sh [dir]      (default: the copy this script is in)
 set -euo pipefail
 cd "${1:-$(dirname "$0")/../..}"
 SERVICE="${DOJO_SERVICE-ai.dojo.serve}"
 NPM_CI="${DOJO_NPM_CI:-npm ci --omit=dev --no-audit --no-fund --loglevel=error}"
-export GIT_TERMINAL_PROMPT=0 # a repo this Mac cannot read is skipped, never asked about
+export GIT_TERMINAL_PROMPT=0 # an apps repo this Mac cannot read is skipped, never asked about
 H="${DOJO_HOME:-$HOME/.dojo}"
 # An app's long job (named in the apps repo's `busy` file, a process pattern) is never cut short: try again next time.
 BUSY="${DOJO_BUSY-$(cat "${DOJO_APPS:-$H/apps}/busy" 2> /dev/null || true)}"
 [ -n "$BUSY" ] && pgrep -f "$BUSY" >/dev/null && exit 0
 B="${DOJO_BRANCH:-$(jq -r '.branch // "main"' "$H/config.json" 2> /dev/null || echo main)}" # a customer's: stable
-fetch() { git -C "$1" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch -q origin "${2:-main}"; } # a stalled network gives up in a minute
-fetch . "$B"
-old=$(git rev-parse HEAD) new=$(git rev-parse FETCH_HEAD) moved=
-# Only history that extends what runs here: a rewritten main (a force-push) is refused, and this clone keeps its own.
+D=$PWD old=$(cat .commit 2> /dev/null || true) new=$(infra/mac/fetch.sh --head "$B") moved=
+# Only history that extends what runs here: a rewritten main (a force-push) is refused, and this Mac keeps its own.
 # A refusal is kept in follow-stuck from its first day, so the collector can tell the owner (watchFollow); following again clears it.
-git merge-base --is-ancestor "$old" "$new" || {
+[ -z "$old" ] || infra/mac/fetch.sh --extends "$old" "$new" || {
   [ -f "$H/follow-stuck" ] || date -u +%FT%TZ > "$H/follow-stuck"
   echo "$(date -u +%FT%TZ) refused ${new:0:12}: main's history was rewritten" >&2; exit 1
 }
 rm -f "$H/follow-stuck"
+# The new code goes beside the running one, gets its packages there, and only then takes its place: a failure leaves
+# what runs untouched, and the next run retries. Packages are copied (an APFS clone) when the lock did not move.
 if [ "$old" != "$new" ]; then
-  git reset -q --hard "$new"
-  if [ -n "$(git diff --name-only "$old" "$new" -- package-lock.json)" ] && ! $NPM_CI; then
-    git reset -q --hard "$old"; $NPM_CI --offline || true # back to the old code and its packages (npm ci emptied them); the next run retries
-    echo "$(date -u +%FT%TZ) packages failed for ${new:0:12}; still on ${old:0:12}" >&2; exit 1
+  infra/mac/fetch.sh "$D.next" "$new"
+  if cmp -s package-lock.json "$D.next/package-lock.json"; then
+    [ ! -d node_modules ] || cp -Rc node_modules "$D.next/" 2> /dev/null || cp -R node_modules "$D.next/"
+  elif ! (cd "$D.next" && $NPM_CI); then
+    rm -rf "$D.next"; echo "$(date -u +%FT%TZ) packages failed for ${new:0:12}; still on ${old:0:12}" >&2; exit 1
   fi
+  mv "$D" "$D.old" && mv "$D.next" "$D" && rm -rf "$D.old" && cd "$D"
   echo "$(date -u +%FT%TZ) updated to ${new:0:12}"
   [ -f "$HOME/.claude/settings.json" ] && node src/cli.ts hooks --install "$HOME/.claude/settings.json" >/dev/null || true # hooks and guardrails follow main too
   moved=1
@@ -38,7 +40,7 @@ A="${DOJO_APPS:-$H/apps}" R="${DOJO_APPS_REPO:-$(jq -r '.apps_repo // empty' "$H
 if [ ! -d "$A/.git" ] && [ -n "$R" ] && git ls-remote -q "$R" main >/dev/null 2>&1 && git clone -q --branch main "$R" "$A"; then
   ln -sfn "$PWD" "$A/core" && moved=1
   echo "$(date -u +%FT%TZ) apps from $R"
-elif [ -d "$A/.git" ] && fetch "$A" && [ "$(git -C "$A" rev-parse HEAD)" != "$(git -C "$A" rev-parse FETCH_HEAD)" ]; then
+elif [ -d "$A/.git" ] && git -C "$A" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch -q origin main && [ "$(git -C "$A" rev-parse HEAD)" != "$(git -C "$A" rev-parse FETCH_HEAD)" ]; then
   git -C "$A" reset -q --hard FETCH_HEAD && moved=1
   echo "$(date -u +%FT%TZ) apps updated to $(git -C "$A" rev-parse --short=12 HEAD)"
 fi

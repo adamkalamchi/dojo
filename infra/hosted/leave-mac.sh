@@ -1,7 +1,7 @@
 #!/bin/bash
 # On a hosted customer's Mac, run by their agent when they leave (docs/dojo.md, "leaving"): their hosted dojo is deleted
 # (the join service runs infra/hosted/leave.sh), then everything dojo put on this Mac: its launchd jobs, Dojo.app,
-# its Claude Code hooks, ~/.dojo and the recovery file. Their Claude Code transcripts and their clone of this repo stay.
+# its Claude Code hooks, ~/.dojo and the recovery file. Their Claude Code transcripts stay.
 #   infra/hosted/leave-mac.sh         what goes, changing nothing: the agent shows them and asks
 #   infra/hosted/leave-mac.sh --yes   once they agree
 set -euo pipefail
