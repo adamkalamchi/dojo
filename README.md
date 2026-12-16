@@ -62,8 +62,8 @@ a Terminal of theirs. Ask only for what only they can give.
    (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1 of 4, install. The new session
    has their memory, and dojo names each next step there, one at a time: part 2, their data (Google, meeting notes,
    anything else they want in, their history with other assistants, their own model key, optional), then an hour's
-   pause while it loads; part 3, their topics; part 4, trying it; and last, optional, memory in Claude Code's cloud
-   sessions, so work goes on with their laptop closed.
+   pause while it loads; part 3, their topics; part 4, trying it, with how they will work and memory in Claude Code's
+   cloud sessions too.
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
 (`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".
