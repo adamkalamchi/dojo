@@ -4,7 +4,8 @@
 #   infra/mac/fetch.sh --head [ref]      the commit a branch is at
 #   infra/mac/fetch.sh --extends <old> <new>   succeeds when <new>'s history holds <old>
 set -euo pipefail
-api() { curl -fsSL -m 300 -H "Accept: application/vnd.github${2:-+json}" "${DOJO_GITHUB_API:-https://api.github.com}/repos/${DOJO_REPO:-adamkalamchi/dojo}/$1"; }
+R=${DOJO_REPO:-github.com/adamkalamchi/dojo} && R=${R#github.com/} # a fork names its own
+api() { curl -fsSL -m 300 -H "Accept: application/vnd.github${2:-+json}" "${DOJO_GITHUB_API:-https://api.github.com}/repos/$R/$1"; }
 case $1 in
   --head) api "commits/${2:-main}" .sha ;;
   --extends) [[ $(api "compare/$2...$3" | jq -r .status) =~ ^(ahead|identical)$ ]] ;;

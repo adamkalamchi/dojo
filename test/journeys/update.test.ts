@@ -67,7 +67,7 @@ async function repos() {
   writeFileSync(join(dev, 'package-lock.json'), '{}');
   push('a.ts', 'v1');
   const api = await github(origin);
-  const env = { ...process.env, DOJO_GITHUB_API: api, DOJO_REPO: 'o/dojo' };
+  const env = { ...process.env, DOJO_GITHUB_API: api, DOJO_REPO: 'github.com/o/dojo' };
   await run('bash', [FETCH, app, 'main'], { env });
   // npm stands in as a logger; "fail" fails it, as offline would
   const npm = join(t, 'npm');
