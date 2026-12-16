@@ -61,10 +61,10 @@ test('a hosted session start names the first setup step still open, in order, an
   add('Setup done custom');
   assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
   add('Setup done history');
-  assert.match(open(), /optional[^]*ask\.sh "Anthropic API key"/);
+  assert.match(open(), /optional[^]*ask\.sh "Anthropic API key"[^]*come back in about an hour/);
   add('Anthropic API key');
   writeFileSync(join(home, 'budgets.json'), '{}');
-  assert.match(open(), /broad ones[^]*add_node/);
+  assert.match(open(), /part 3 of 4[^]*employer[^]*add_node[^]*part 4 of 4[^]*calendar tomorrow/);
   add('Setup done topics');
   const cloud = open();
   assert.match(cloud, /cloud sessions[^]*hook\.mjs[^]*sha256sum -c[^]*host c-test\.example\.com/);
