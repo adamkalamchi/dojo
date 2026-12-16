@@ -3,7 +3,7 @@
 // stopped outside a resize is started again; the hosted workflow's runs are followed to their end (jobs.mjs). At the
 // top of each hour each server's content-free health decides a resize (rules.mjs), which the hosted workflow carries
 // out (infra/hosted/resize.sh), each customer's place in the bucket is held to its quota, and their payment is checked
-// (billing.mjs), and each morning the owner gets the day's customer count (usage.mjs). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
+// (billing.mjs), and each morning the day's customer count is kept (usage.mjs). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
 import { address, dispatch, ec2, event, github, keysUnder, read, tellOwner, write } from './store.mjs';

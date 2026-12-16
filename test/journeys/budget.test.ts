@@ -48,9 +48,9 @@ test('a monthly budget resets each month', () => {
 
 test('the digest names only what needs the owner, and silent sources first', async () => {
   const { digestText } = await import('../../src/notify/digest.ts');
-  assert.equal(digestText({ people: 0, silent: [] }), null, 'no message on a quiet day');
-  const t = digestText({ people: 5, silent: [{ source: 'cursor', days: 4 }] })!;
-  assert.match(t, /^Dojo needs you:\nReconnect cursor: nothing captured for 4 days\.\nSettle 5 possible duplicate/);
+  assert.equal(digestText({ silent: [] }), null, 'no message on a quiet day');
+  const t = digestText({ silent: [{ source: 'cursor', days: 4 }] })!;
+  assert.equal(t, 'Dojo needs you:\nReconnect cursor: nothing captured for 4 days.');
 });
 
 test("the owner's total cap stops every job together", () => {

@@ -87,7 +87,3 @@ export function count(day, list, now, before, cloners) {
     chats: Object.fromEntries(list.map((c) => [c.id, now[c.id] ?? was[c.id] ?? 0])),
   };
 }
-
-export const summary = (u) =>
-  `Customers today: ${u.installs} hosted (${u.new} new), ${u.paying} paying, ${u.active} active. ` +
-  `GitHub: ${u.cloners ?? 'unknown'} unique cloners in 14 days.`;

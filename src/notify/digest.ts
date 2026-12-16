@@ -2,7 +2,7 @@ import { send as request } from '../../hooks/dojo-hook.mjs';
 import { dojoHome, serverUrl } from '../config.ts';
 import { stopped } from '../llm/budget.ts';
 import type { Archive } from '../archive/store.ts';
-import { count, type Sql } from '../index/db.ts';
+import type { Sql } from '../index/db.ts';
 import { learnable } from '../index/normalize/index.ts';
 import { secret } from '../secrets.ts';
 
@@ -11,15 +11,13 @@ import { secret } from '../secrets.ts';
 const WATCHED = ['claude-code', 'gmail', 'gcal', 'granola', 'google-meet', 'imessage'];
 
 export type Needs = {
-  people: number;
   silent: { source: string; days: number }[];
   unread?: { source: string; records: number }[];
   stopped?: string[];
 };
 
-/** What needs the owner today: people to settle, sources that went quiet, sources captured but unreadable. */
+/** What needs the owner today: sources that went quiet, sources captured but unreadable, paid jobs stopped. */
 export async function whatNeedsYou(sql: Sql, archive: Archive, quietDays = 3): Promise<Needs> {
-  const people = await count(sql, 'select count(*)::int n from er_review');
   const last = archive.stats();
   const silent = WATCHED.map((s) => ({ source: s, at: last.find((l) => l.source === s)?.captured }))
     .filter((x) => x.at && Date.now() - Date.parse(x.at) > quietDays * 86400000)
@@ -34,7 +32,7 @@ export async function whatNeedsYou(sql: Sql, archive: Archive, quietDays = 3): P
     ).rows.map((r) => r.provider),
   );
   const unread = counts.filter((c) => !read.has(c.source)).map((c) => ({ source: c.source, records: c.n }));
-  return { people, silent, unread, stopped: stopped(dojoHome()) };
+  return { silent, unread, stopped: stopped(dojoHome()) };
 }
 
 export function digestText(n: Needs): string | null {
@@ -43,7 +41,6 @@ export function digestText(n: Needs): string | null {
   for (const u of n.unread ?? [])
     lines.push(`Ask your agent to fix reading ${u.source}: ${u.records} records captured, none readable.`);
   for (const j of n.stopped ?? []) lines.push(`Ask your agent why ${j} stopped: its paid replies kept failing.`);
-  if (n.people) lines.push(`Settle ${n.people} possible duplicate people: ask "review people".`);
   return lines.length ? `Dojo needs you:\n${lines.join('\n')}` : null;
 }
 
@@ -54,9 +51,10 @@ export function telegram() {
   return token && chat ? { api: `https://api.telegram.org/bot${token}`, chat } : null;
 }
 
-/** The only messages Telegram carries, each something the owner must do himself; any other send is dropped, so a
- * one-off script calling this can never page him. */
-export const ALERTS = ['needs-you', 'server-down', 'trades', 'prints-failed'] as const;
+/** The only messages Telegram carries: a product break (a source gone quiet or unreadable, a stuck Mac, the server
+ * down) or a cost problem (a paid job stopped); hosted customer problems come from the join service. Any other send,
+ * an app's included, is dropped, so nothing else can page the owner. */
+export const ALERTS = ['needs-you', 'server-down'] as const;
 
 /** Telegram, plain text, in as many messages as its 4,096-character limit needs. */
 export async function sendTelegram(kind: (typeof ALERTS)[number], text: string): Promise<boolean> {

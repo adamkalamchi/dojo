@@ -132,7 +132,7 @@ test('every telemetry event a script sends puts an error kind third, never its s
 });
 
 test("each morning's customer count: servers, new, paying, and active when their chats grew since yesterday", async () => {
-  const { chats, count, summary } = await import('../../infra/hosted/join/rules.mjs');
+  const { chats, count } = await import('../../infra/hosted/join/rules.mjs');
   const said = (counts: object) => [{ from: 'server', step: 'health', counts }];
   assert.equal(chats(said({ 'claude-code': 40, gmail: 900, claude: 2 })), 42, 'mail grows on its own: not use');
   assert.equal(chats([]), null);
@@ -143,8 +143,4 @@ test("each morning's customer count: servers, new, paying, and active when their
     { day: '2026-11-02', installs: 3, new: 1, paying: 1, active: 1, cloners: 7, chats: undefined },
   );
   assert.deepEqual(u.chats, { a: 42, b: 10, c: 0 }, 'one silent today keeps its count');
-  assert.equal(
-    summary({ ...u, cloners: null }),
-    'Customers today: 3 hosted (1 new), 1 paying, 1 active. GitHub: unknown unique cloners in 14 days.',
-  );
 });
