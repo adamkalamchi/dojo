@@ -63,10 +63,10 @@ they can give.
    first setup step, dojo in the Claude apps; guide it here.
 6. Ask them to archive this session, start a new one and paste `Continue setting up my dojo
 (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1, install. The new session
-   has their memory, and dojo names each next step there, one at a time: part 2, their data (Google, meeting notes,
-   anything else they want in, their history with other assistants, their own Anthropic key); part 3, coding,
-   optional (how they will work, Claude Code's cloud sessions), then an hour's pause while their data loads; part 4,
-   their topics; part 5, trying it.
+   has their memory, and dojo names each next step there, one at a time: part 2, their data (their Anthropic key
+   first, so what arrives is processed at once; then Google, their history with other assistants, meeting notes and
+   anything else); part 3, coding, optional (how they will work, Claude Code's cloud sessions); part 4, their topics,
+   once their data has landed (about an hour); part 5, trying it.
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
 (`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".

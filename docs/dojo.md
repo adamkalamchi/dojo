@@ -77,9 +77,10 @@ nobody can open your data, the operator included.
 Setup runs in chat, in five parts, named at the start with how long each takes at the keyboard and in the background, and each part says when it begins. Each
 step goes one at a time, split into micro steps you confirm one by one; any step can be skipped and done later.
 1 Install: your Mac installs dojo, names your server, unlocks it, and adds dojo to the Claude apps. 2 Add your data:
-Google, meeting notes, anything else you want in, your history with other assistants (ChatGPT, Claude, Gemini, Grok),
-your own Anthropic key, which dojo needs to summarize and file (search by meaning runs on your server, no key). 3 Coding environment, optional: how you will work, and Claude Code in the cloud; then an hour while your data
-loads. 4 Personalized topics. 5 Try it, where your questions get answered.
+your own Anthropic key first, which dojo needs to summarize and file what arrives (search by meaning runs on your
+server, no key), then Google, your history with other assistants (ChatGPT, Claude, Gemini, Grok), meeting notes and
+anything else you want in. 3 Coding environment, optional: how you will work, and Claude Code in the cloud. 4
+Personalized topics, once your data has loaded (about an hour). 5 Try it, where your questions get answered.
 
 ## working
 

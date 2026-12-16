@@ -53,23 +53,29 @@ test('a hosted session start names the first setup step still open, in order, an
   writeFileSync(join(home, 'oauth.json'), JSON.stringify({ clients: { c: {} }, tokens: {} }));
   assert.match(open(), /Add custom connector/, 'a sign-in cut short leaves the step open');
   writeFileSync(join(home, 'oauth.json'), JSON.stringify({ clients: { c: {} }, tokens: { t: {} } }));
+  assert.match(
+    open(),
+    /part 2 of 5[^]*Required, and first[^]*needs no key[^]*ask\.sh "Anthropic API key"[^]*Small \$5/,
+  );
+  add('Anthropic API key');
+  writeFileSync(join(home, 'budgets.json'), '{}');
   assert.match(open(), /Google accounts[^]*connect --google <address>/);
   add('Dojo Google accounts');
+  assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
+  add('Setup done history');
   assert.match(open(), /Granola[^]*Plaud/);
   add('Setup done meetings');
   assert.match(open(), /anything else[^]*collect --import <file>/);
   add('Setup done custom');
-  assert.match(open(), /Data controls[^]*collect --import <file> --source[^]*collect --import <zip>/);
-  add('Setup done history');
-  assert.match(open(), /required[^]*needs no key[^]*ask\.sh "Anthropic API key"[^]*Small \$5/);
-  add('Anthropic API key');
-  writeFileSync(join(home, 'budgets.json'), '{}');
   const cloud = open();
   assert.match(cloud, /cloud sessions[^]*hook\.mjs[^]*sha256sum -c[^]*host c-test\.example\.com/);
   add('Setup done cloud', 'an-older-hook');
   assert.match(open(), /cloud sessions/, 'a hook that changed since opens the step again');
   add('Setup done cloud', /echo ([0-9a-f]{64}) \|/.exec(cloud)![1]);
-  assert.match(open(), /part 4 of 5[^]*employer[^]*add_node[^]*part 5 of 5[^]*calendar tomorrow/);
+  assert.match(
+    open(),
+    /part 4 of 5[^]*archive_status[^]*come back in about an hour[^]*employer[^]*add_node[^]*part 5 of 5[^]*calendar tomorrow/,
+  );
   add('Setup done topics');
   assert.equal(open(), '');
   for (const k of ['DOJO_S3_PREFIX', 'DOJO_HOME', 'DOJO_PUBLIC_URL']) delete process.env[k];
