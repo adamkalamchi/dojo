@@ -74,9 +74,23 @@ nobody can open your data, the operator included.
 
 ## setup
 
-Setup runs in chat. Your Mac installs dojo, names your server and unlocks it; then each new Claude Code session names
-the next open step: your model key, your history with other assistants (ChatGPT, Claude, Gemini, Grok), Google,
-meeting notes, the Claude apps, cloud sessions. Each step comes one at a time, split into micro steps you confirm one by one, and any step can be skipped and done later.
+Setup runs in chat, in four parts, each step one at a time, split into micro steps you confirm one by one; any step can
+be skipped and done later. Install: your Mac installs dojo, names your server, unlocks it, and adds dojo to the Claude
+apps. Your data: Google, meeting notes, anything else you want in, your history with other assistants (ChatGPT,
+Claude, Gemini, Grok), your own model key; then an hour while it loads. Your topics. Trying it, and how you will work.
+
+## working
+
+Where you work depends on what you want, and the default needs nothing more:
+
+- **Default: your Mac.** Claude Code on your Mac, in one folder for everything (setup makes `~/Documents/dojo`). Your
+  memory follows you into any folder, so the folder only decides where files you make are saved.
+- **The same threads on your phone.** Remote Control in the Claude desktop app (Settings, Claude Code) opens your Mac's
+  sessions on your phone while your Mac is awake. Chat and voice in the Claude app reach the same memory anywhere.
+- **Working with your laptop closed.** Claude Code's cloud sessions, with dojo's line in the cloud environment (the
+  last setup step). They run on Anthropic's machines, so they keep going when your Mac sleeps.
+- **Building software.** A repository is only for code: your own private GitHub repository, made with you when you
+  first build something (apps, "Your own apps repo"). Without one, nothing is missing.
 
 ## new-account
 
