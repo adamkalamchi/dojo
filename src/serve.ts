@@ -16,7 +16,7 @@ import { rebuildPeople } from './graph/people.ts';
 import { kv, openSql, setKv, type Sql } from './index/db.ts';
 import { deriveInto } from './index/derive.ts';
 import { takeKeys } from './hosted/keys.ts';
-import { keep, tellProgress } from './hosted/telemetry.ts';
+import { keep, tell, tellProgress } from './hosted/telemetry.ts';
 import { watchCerts } from './hosted/pin.ts';
 import { answerUnlocks } from './hosted/unlock.ts';
 import { refreshLexicon } from './index/lexicon.ts';
@@ -81,9 +81,17 @@ function daily(job: string, hour: number): boolean {
   return Number(time.slice(0, 2)) === hour && once(job, day);
 }
 
-/** A message that would repeat every tick (a budget reached) is logged once per run. */
+/** A message that would repeat every tick (a budget reached) is logged once per run; on a hosted server a failure also
+ * reaches the operator, as its step and HTTP status only, never its text. */
 function quietOnce(log: Log, m: string) {
-  if (once(`quiet ${m}`, 'run')) log(m);
+  if (!once(`quiet ${m}`, 'run')) return;
+  log(m);
+  if (process.env.DOJO_S3_PREFIX && / skipped|failed/.test(m))
+    void tell('server', {
+      step: m.split(/[ :]/)[0],
+      status: 'failed',
+      error: /\b[45]\d\d\b/.exec(m)?.[0] ?? 'error',
+    }).catch((e) => log(`telemetry not sent: ${e.message}`));
 }
 
 /** Capture every live store (Apple's with Full Disk Access, the APIs on the server); returns how many records were added. */
@@ -149,7 +157,7 @@ async function refreshPeople(sql: Sql, turns: number, log: Log) {
   const age = Date.now() - Date.parse((await kv(sql, 'people_at')) ?? '1970');
   if ((turns > 0 || age > PEOPLE_MS) && age > PEOPLE_MIN_MS) {
     await setKv(sql, 'people_at', stamp());
-    log(`${stamp()} people: ${await rebuildPeople(sql)}`);
+    log(`${stamp()} people: ${await rebuildPeople(sql).catch((e) => quietOnce(log, `people failed: ${e.message}`))}`);
   }
 }
 
