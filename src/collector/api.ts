@@ -23,11 +23,9 @@ export function throttled(s: Step): Step {
 /** Cloud-side collectors for API sources (no Mac needed): Gmail, Google Calendar, Meet transcripts, Google Contacts, Granola, Plaud, and each app's. */
 export function apiSteps(): Step[] {
   const accounts = secretList('DOJO_GOOGLE_ACCOUNTS', 'Dojo Google accounts');
-  // A newly connected account starts 90 days back; after that its cursor decides.
-  const since = process.env.DOJO_GMAIL_SINCE ?? new Date(Date.now() - 90 * 864e5).toISOString().slice(0, 10);
   return [
     ...accounts.flatMap((acct) => [
-      { name: `gmail ${acct}`, run: (a: Archive, w: Writer) => captureGmail(a, w, acct, since) },
+      { name: `gmail ${acct}`, run: (a: Archive, w: Writer) => captureGmail(a, w, acct) },
       { name: `gcal ${acct}`, run: (a: Archive, w: Writer) => captureCalendar(a, w, acct) },
       { name: `meet ${acct}`, run: (a: Archive, w: Writer) => captureMeet(a, w, acct) },
       { name: `contacts ${acct}`, run: (a: Archive, w: Writer) => captureContacts(a, w, acct) },

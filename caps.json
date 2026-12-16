@@ -1,9 +1,10 @@
 {
-  "core_lines": 12057,
+  "core_lines": 12058,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-16: core 12021 -> 12058 (+37 of +100 approved) for capturing all of every granted source (Gmail's whole history, with accounts that began later passing over the history before it, and Google Contacts as contact cards that seed people) and both model keys required in hosted setup, approved by the owner.",
     "2026-12-14: core 11971 -> 12055 (+84) for WhatsApp as a source captured on the Mac like iMessage: its chats, groups and members, private ids linked to phones through the app's own contacts, and the text helpers both sources share moved out of iMessage into one module, approved by the owner.",
     "2026-12-11: core 11984 -> 11987 (+3 of +10 approved, with main merged) for one nightly step rerun on its own, so a deploy tests a fix live, and for records reaching the people and companies they name (a person by a full or shortened name, a company by its name as written, a misheard name as its cleaning corrected it) and the voice learning from texts the owner sent, approved by the owner.",
     "2026-12-07: core 11978 -> 11991 (+13) for paid answers kept: a question asked again is answered from the paid answer for free, and a search query's meaning is paid for once per wording, approved by the owner.",

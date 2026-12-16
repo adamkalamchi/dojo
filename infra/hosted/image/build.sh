@@ -16,7 +16,7 @@ curl -fsS "$URL" | tar -xz -C /build/src && cp /build/src/infra/hosted/image/inp
 input() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' /build/inputs.json "$1"; }
 RELEASEVER=$(rpm -q --qf '%{VERSION}' system-release)
 dnf install -y kiwi-cli python3-kiwi kiwi-systemdeps-core python3-poetry-core qemu-img veritysetup erofs-utils git cargo \
-  aws-nitro-tpm-tools kiwi-image-descriptions-examples postgresql16-server-devel gcc make
+  aws-nitro-tpm-tools kiwi-image-descriptions-examples postgresql16-server-devel gcc make python3.12
 # The files are the commit's: their git tree must be the commit's tree, which anyone with the repo can check.
 TREE=$(cd /build/src && git init -q && git add -A -f && git write-tree) && rm -rf /build/src/.git
 [ "$TREE" = "$WANT" ] || { echo "the files hash to tree $TREE, not the commit's $WANT" >&2; exit 1; }
@@ -29,20 +29,22 @@ echo "$VERSION" > $R/opt/dojo/current/VERSION # the release its health telemetry
 cp -r $R/opt/dojo/current/infra/hosted/image/root/. $R/ # this release's services and unseal
 
 # dojo's own packages, a larger read-only root for node and dojo, and its services on at boot.
-sed -i 's|<package name="pciutils"/>|<package name="pciutils"/><package name="postgresql16-server"/><package name="openssl"/><package name="xfsprogs"/><package name="python3"/><package name="libatomic"/>|' $D/appliance.kiwi
+sed -i 's|<package name="pciutils"/>|<package name="pciutils"/><package name="postgresql16-server"/><package name="openssl"/><package name="xfsprogs"/><package name="python3"/><package name="python3.12"/><package name="libatomic"/>|' $D/appliance.kiwi
 sed -i 's|overlayroot_readonly_partsize="2048"|overlayroot_readonly_partsize="5120"|; s|<size unit="G">4</size>|<size unit="G">8</size>|' $D/appliance.kiwi
 cat >> $D/config.sh <<'CFG'
 useradd --system --home /var/lib/dojo --shell /usr/sbin/nologin dojo
 systemctl enable dojo-unseal.service dojo-postgres.service dojo.service dojo-caddy.service dojo-pin.service dojo-grow.timer
 CFG
 
-# Node, Caddy and pgvector, each by digest; dojo's packages from its lockfile.
+# Node, Caddy and pgvector, each by digest; dojo's packages from its lockfile; the people scorer's from its pins.
 cd /tmp
 NODE=$(input node) CADDY=$(input caddy)
 curl -fsSLO "https://nodejs.org/dist/$NODE/node-$NODE-linux-arm64.tar.xz"
 echo "$(input node_sha256)  node-$NODE-linux-arm64.tar.xz" | sha256sum -c -
 mkdir -p $R/opt/node && tar -xJf "node-$NODE-linux-arm64.tar.xz" -C $R/opt/node --strip-components=1
 (cd $R/opt/dojo/current && PATH=$R/opt/node/bin:$PATH npm ci --omit=dev --no-audit --no-fund --loglevel=error)
+# The people scorer (er/score.py, src/graph/people.ts): its pinned packages as wheels for the image's Python 3.12.
+python3.12 -m venv $R/opt/dojo/py && $R/opt/dojo/py/bin/pip install -q --only-binary=:all: -r $R/opt/dojo/current/er/requirements.txt
 git init -q pgvector && git -C pgvector fetch -q --depth 1 https://github.com/pgvector/pgvector.git "$(input pgvector)"
 git -C pgvector checkout -q FETCH_HEAD && make -C pgvector && make -C pgvector install DESTDIR=$R
 curl -fsSLo caddy.tgz "https://github.com/caddyserver/caddy/releases/download/v$CADDY/caddy_${CADDY}_linux_arm64.tar.gz"

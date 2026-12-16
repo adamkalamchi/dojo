@@ -35,13 +35,17 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 
 ### Hosted
 
-Your first message, before anything else: ask how much they want to learn as you go (just set it up, explain as we
-go, or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, list the five parts, one line each: 1 Install (about 15 minutes at the keyboard, 10 in the background), 2 Add your data (15 minutes, then about an hour in the background), 3 Coding environment, optional (10 minutes), 4 Personalized topics (10 minutes), 5 Try it (10 minutes), where their questions get answered. When a part begins, say which one (Part 1 of 5, install); within a part, no labels. Then guide them one step at a time: each message is the one thing they do now, and you wait for them to say it is done. A step with several actions
-(open this, then click that) goes as numbered micro steps, one per message, each confirmed before the next. When you
-run something, say in one plain line what it does for them (keeping their Claude Code history: so every past chat
-stays searchable; dojo's hooks: so each message carries their memory). Say nothing of what you read, plan or will not
-do, and never word a change of course as if something went wrong. Run every command yourself, never in
-a Terminal of theirs. Ask only for what only they can give.
+Your first message, before anything else: ask how much they want to learn as you go (just set it up, explain as we go,
+or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, show the five
+parts as a table of part, at keyboard, in background: 1 Install, 15 min, 10 min; 2 Add your data, 15 min, about 1 hour; 3
+Coding environment (optional), 10 min, none; 4 Personalized topics, 10 min, none; 5 Try it, 10 min, none. When a part
+begins, say which one (Part 1 of 5, install); within a part, no labels. Then guide them one step at a time: each message
+is the one thing they do now, and you wait for them to say it is done. A step with several actions (open this, then
+click that) goes as numbered micro steps, one per message, each confirmed before the next. When you run something, say
+in one plain line what it does for them (keeping their Claude Code history: so every past chat stays searchable; dojo's
+hooks: so each message carries their memory). Say nothing of what you read, plan or will not do, and never word a change
+of course as if something went wrong. Run every command yourself, never in a Terminal of theirs. Ask only for what only
+they can give.
 
 1. Their code is in the line they pasted (`cs_` from the page after payment, or `dojo_`, the operator's invite code);
    without one, they subscribe at https://robotdojo.ai first. Ask what to call their server: 3 to 24 lowercase
@@ -60,7 +64,7 @@ a Terminal of theirs. Ask only for what only they can give.
 6. Ask them to archive this session, start a new one and paste `Continue setting up my dojo
 (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1, install. The new session
    has their memory, and dojo names each next step there, one at a time: part 2, their data (Google, meeting notes,
-   anything else they want in, their history with other assistants, their own model key, optional); part 3, coding,
+   anything else they want in, their history with other assistants, their own model keys, Anthropic and OpenAI); part 3, coding,
    optional (how they will work, Claude Code's cloud sessions), then an hour's pause while their data loads; part 4,
    their topics; part 5, trying it.
 
@@ -99,7 +103,7 @@ token/credential")" > /dev/null'`.
 8. Model work: `ask.sh --keep "Anthropic API key" "Your Anthropic API key"`, optionally `"OpenAI API key"` (search by
    meaning), then the monthly budgets they approve, e.g. `infra/server/budget.sh dream 30 "summaries" month`, and the
    same for `topics` and `embeddings` (`src/llm/budget.ts`: without one, paid work stays off).
-9. Google, in their own Google Cloud project: turn on the Gmail, Calendar, Drive, Docs, Sheets and Slides APIs; an
+9. Google, in their own Google Cloud project: turn on the Gmail, Calendar, People, Drive, Docs, Sheets and Slides APIs; an
    OAuth consent screen (External and In production, or Internal for a Workspace domain; Testing sign-ins expire in 7
    days); a Web application client with the redirect URI `https://<domain>/auth/google/callback`. Keep `"Google OAuth
 client ID"`, `"Google OAuth client secret"` and `"Dojo Google accounts"` (their addresses, comma separated).

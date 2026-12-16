@@ -65,13 +65,15 @@ const PER_TICK = 400; // bounded work per tick; a backfill continues next tick
  * Gmail: every message (text parts and headers; attachments as metadata) since the cursor,
  * one day of overlap so nothing at a boundary is missed. Known ids are not fetched again.
  */
-export async function captureGmail(a: Archive, w: Writer, account: string, sinceDefault: string) {
+export async function captureGmail(a: Archive, w: Writer, account: string, get = gget) {
+  const from = Date.parse(process.env.DOJO_GMAIL_SINCE ?? '1990-01-01') / 1000; // all of it, mail imported from before Gmail too
   const ck = `gmail:${account}`;
-  const since = a.cursor<{ since: number }>(ck)?.since ?? Math.floor(Date.parse(sinceDefault) / 1000);
-  let page: string | undefined;
-  let newest = since;
-  let added = 0;
-  let capped = false;
+  const c = a.cursor<{ since: number; from?: number }>(ck),
+    since = c && (c.from ?? Infinity) <= from ? c.since : from; // a cursor that started later passes over the history before it
+  let page: string | undefined,
+    newest = since,
+    added = 0,
+    capped = false;
   do {
     const q = new URLSearchParams({
       q: `after:${since - OVERLAP_S}`,
@@ -79,22 +81,19 @@ export async function captureGmail(a: Archive, w: Writer, account: string, since
       includeSpamTrash: 'true',
       ...(page ? { pageToken: page } : {}),
     });
-    const list = await gget<{ messages?: { id: string }[]; nextPageToken?: string }>(account, `${GMAIL}/messages?${q}`);
+    const list = await get<{ messages?: { id: string }[]; nextPageToken?: string }>(account, `${GMAIL}/messages?${q}`);
     for (const { id } of list.messages ?? []) {
       const key = `${account}:${id}`;
       if (a.hasKey('gmail', key)) continue;
-      if (added >= PER_TICK) {
-        capped = true;
-        break;
-      }
-      const m = await gget<{ internalDate?: string }>(account, `${GMAIL}/messages/${id}?format=full`);
+      if ((capped = added >= PER_TICK)) break;
+      const m = await get<{ internalDate?: string }>(account, `${GMAIL}/messages/${id}?format=full`);
       const at = m.internalDate ? new Date(Number(m.internalDate)).toISOString() : null;
       newest = Math.max(newest, Math.floor(Number(m.internalDate ?? 0) / 1000));
       if (await w.put({ source: 'gmail', kind: 'message', key, at, body: JSON.stringify(m) })) added++;
     }
     page = capped ? undefined : list.nextPageToken;
   } while (page);
-  if (!capped) w.setCursor(ck, { since: newest }); // advance only after a complete pass
+  if (!capped) w.setCursor(ck, { since: Math.max(newest, c?.since ?? 0), from }); // advance only after a complete pass
   return added;
 }
 
@@ -107,7 +106,7 @@ type Person = {
 };
 
 /** Google Contacts: each of the account's contacts as a card, as the Mac's are, so each seeds a person; an edit is a new version. */
-export async function captureContacts(_: Archive, w: Writer, account: string) {
+export async function captureContacts(_: Archive, w: Writer, account: string, get = gget) {
   let page: string | undefined,
     added = 0;
   do {
@@ -116,7 +115,7 @@ export async function captureContacts(_: Archive, w: Writer, account: string) {
       pageSize: '1000',
       ...(page ? { pageToken: page } : {}),
     });
-    const r = await gget<{ connections?: Person[]; nextPageToken?: string }>(
+    const r = await get<{ connections?: Person[]; nextPageToken?: string }>(
       account,
       `https://people.googleapis.com/v1/people/me/connections?${q}`,
     );
