@@ -127,6 +127,11 @@ it decides (`infra/hosted/resize.sh`):
 - **A restart.** Each boot asks the Mac afresh (`unlock/<instance>-<boot>.cbor`). The Mac's collector (launchd) answers within
   a minute; while it is away the server waits with its disk closed and nothing served. AWS reboots
   a hung server and moves one off failed hardware (alarms per customer). `reboot` tests it.
+- **Every customer failure reaches the owner** on Telegram: a sign-up request the join service refused or failed
+  (each kind at most every ten minutes; a malformed request is noise and stays in the log), each step that failed in
+  a customer's telemetry since the watch's last pass (their Mac's setup, their server, the join service, a cancel
+  that failed), a watch step that failed on a customer (once a day), a payment that stopped and a deletion for
+  non-payment, and failed or lost jobs (`join/jobs.mjs`).
 - **Down and cost alerts.** The join service checks each customer's `/health` every five minutes and tells the owner
   on Telegram once it has stayed down 30 minutes, and never when it heals (`join/watch.mjs`); nothing of their data is read. Each
   customer has an AWS budget on their `dojo-customer` tag that emails the owner when the month is forecast past the

@@ -3,7 +3,7 @@
 // customer's pass to claim a server, and a customer whose payment stopped has their server stopped. Owner-invited test
 // users have no subscription and are never stopped here.
 import { StopInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
-import { dispatch, editList, ec2, event, fail, param, write } from './store.mjs';
+import { dispatch, editList, ec2, event, fail, param, tellOwner, write } from './store.mjs';
 import { noticeKey, purchase } from './rules.mjs';
 
 const KEEP_DAYS = 30; // a stopped customer's sealed data waits this long for them to pay again, then all of it goes
@@ -90,7 +90,8 @@ export async function billing(c, server, now) {
     if (server) await ec2.send(new StopInstancesCommand({ InstanceIds: [server.id] }));
     await mark({ suspended: now.toISOString() });
     await notice('stopped');
-    return event(c.id, 'billing', 'stopped'); // handled: the customer gets the notice, the owner has nothing to do
+    await tellOwner(`Hosted dojo ${c.id}: payment stopped (${KEEP_DAYS} days to pay before it is deleted).`);
+    return event(c.id, 'billing', 'stopped');
   }
   if (!lapsed && c.suspended) {
     if (server) await ec2.send(new StartInstancesCommand({ InstanceIds: [server.id] }));
@@ -101,6 +102,7 @@ export async function billing(c, server, now) {
   if (lapsed && !c.leaving && now - new Date(c.suspended) > KEEP_DAYS * 86400_000) {
     await mark({ leaving: now.toISOString() });
     await dispatch({ action: 'leave', customer: c.id });
+    await tellOwner(`Hosted dojo ${c.id}: unpaid for ${KEEP_DAYS} days, deleting everything of theirs.`);
     await event(c.id, 'billing', 'deleting');
   }
 }

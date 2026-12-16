@@ -23,13 +23,16 @@ export async function watch(now = new Date()) {
   // State only for customers still listed: one who left leaves nothing here either.
   const keep = (m = {}) => Object.fromEntries(list.filter((c) => c.id in m).map((c) => [c.id, m[c.id]]));
   const s = Object.fromEntries(
-    ['down', 'seen', 'alerted', 'resizing', 'capped', 'quota', 'offered'].map((k) => [k, keep(was[k])]),
+    ['down', 'seen', 'alerted', 'resizing', 'capped', 'quota', 'offered', 'erred'].map((k) => [k, keep(was[k])]),
   );
+  const since = was.since ?? new Date(now - 10 * 60_000).toISOString(); // the last pass, so no failure is missed
+  s.since = now.toISOString();
   const servers = await instances();
   const hourly = now.getUTCMinutes() < 5;
   await Promise.all(
     list.map((c) =>
-      bounded(c.id, async () => {
+      bounded(c.id, s, now, async () => {
+        await failures(c, since);
         if (!c.suspended) await health(c, s);
         await restart(c, servers[c.id], s, now);
         if (!hourly) return;
@@ -58,12 +61,34 @@ async function promote() {
   if (!r.ok) throw new Error(`dispatch-${r.status}`);
 }
 
-/** One customer's work, given at most 40 seconds; a failure is logged for the owner and the others carry on. */
-const bounded = (id, work) =>
+/** One customer's work, given at most 40 seconds; a failure reaches the owner and the others carry on. */
+const bounded = (id, s, now, work) =>
   Promise.race([
     work(),
     new Promise((_, no) => setTimeout(() => no(new Error('took too long')), 40_000).unref()),
-  ]).catch((e) => console.error(`watch ${id}: ${e.message}`));
+  ]).catch((e) => trouble(id, e, s, now));
+
+/** The watch failed on one customer: logged, and the owner hears it, once a day per customer. */
+async function trouble(id, e, s, now) {
+  console.error(`watch ${id}: ${e.message}`);
+  if (TEST.test(id) || ago(now, s.erred[id]) < 24 * HOUR) return;
+  s.erred[id] = now.toISOString();
+  await tellOwner(`Look at hosted dojo ${id}: the watch failed on it (${e.message}).`).catch(
+    () => {}, // Telegram down: the line above is in the log
+  );
+}
+
+/** Every step that failed for a customer since the last pass (setup on their Mac, their server, this service, a
+ * leave whose cancel failed) reaches the owner, in one message per customer and pass; the error is only its kind. */
+async function failures(c, since) {
+  if (TEST.test(c.id)) return; // a trial's failures fail its run
+  const Prefix = `customers/${c.id}/telemetry/`;
+  const { keys } = await keysUnder(Prefix, 1, Prefix + since);
+  const events = await Promise.all(keys.slice(-50).map((k) => read(k.key)));
+  const failed = events.map((o) => o?.body).filter((e) => /fail/.test(e?.status ?? ''));
+  const say = (e) => `${e.from} ${e.step} ${e.status}${e.error ? ` (${String(e.error).slice(0, 80)})` : ''}`;
+  if (failed.length) await tellOwner(`Hosted dojo ${c.id} failed: ${failed.map(say).join('; ')}.`);
+}
 
 /** Each customer's newest server by its tag: its instance, state, and when it last stopped. */
 export async function instances() {

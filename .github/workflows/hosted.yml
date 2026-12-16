@@ -171,7 +171,7 @@ jobs:
         if: inputs.action == 'trial'
         run: |
           N=t$(date +%m%d%H%M) K=$(openssl rand -hex 32) J=$($TF output -raw join_url)
-          claim() { jq -n --arg n "$N" --arg k "$K" --arg p "$1" '{checkout: $p, name: $n, claim: $k}' | curl -sS -X POST "${J}claim" -d @- -w "\n%{http_code}"; }
+          claim() { jq -n --arg n "$N" --arg k "$K" --arg p "$1" '{checkout: $p, name: $n, claim: $k}' | curl -sS -X POST "${J}claim" -H 'x-dojo-trial: 1' -d @- -w "\n%{http_code}"; }
           J0=$(aws s3 ls "s3://$B/telemetry/join/" | wc -l)
           # A malformed request is refused on sight, before Stripe or the bucket is asked anything.
           refused() { [ "$1" = "$2" ] || { echo "$3: answered HTTP $1, not $2"; exit 1; }; echo "$3: refused (HTTP $1)"; }
@@ -193,7 +193,7 @@ jobs:
           echo "claimed; the join service's dispatch of apply: $P"
           # Without the dispatch token (an owner step), the trial applies here so the rest of the journey is still tested.
           if [[ $P == failed* ]]; then echo "NOT self-serve this run: applying from the trial"; $TF apply -input=false -auto-approve > /dev/null; fi
-          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$(openssl rand -hex 32)\"}")
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -X POST "${J}keys" -H 'x-dojo-trial: 1' -d "{\"id\":\"$N\",\"claim\":\"$(openssl rand -hex 32)\"}")
           [ "$code" = 403 ] && echo "keys for a wrong claim secret: refused (HTTP $code)"
           for i in $(seq 1 90); do
             R=$(curl -sS -X POST "${J}keys" -d "{\"id\":\"$N\",\"claim\":\"$K\"}")

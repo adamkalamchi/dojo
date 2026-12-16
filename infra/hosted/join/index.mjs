@@ -25,6 +25,7 @@ import {
   read,
   s3,
   sha,
+  tellOwner,
   write,
   writeIf,
 } from './store.mjs';
@@ -191,27 +192,43 @@ export async function handler(e) {
     // Only the function's own log holds a refusal or failure (its kind, never who): the public URL must not let anyone
     // make the service write to the bucket. The owner reads them with infra/hosted/telemetry.sh.
     console.error(err.status ? `refused ${route} http-${err.status}` : err);
+    if (!e.headers?.['x-dojo-trial']) await warn(route, err); // a trial's refusals are its own checks
     const error = err.status ? err.message : 'the join service failed; try again soon';
     return reply(err.status ?? 500, { error });
   }
 }
 
+const told = new Map(); // this instance's alerts by kind: a flood of refusals is one message each 10 minutes
+
+/** A request that was well formed but refused or failed reaches the owner (a malformed one is the internet's noise). */
+async function warn(route, err) {
+  const kind = `${route} ${err.status ?? 500}`;
+  if (err.malformed || Date.now() - (told.get(kind) ?? 0) < 600_000) return;
+  told.set(kind, Date.now());
+  const what = err.status ? `refused (HTTP ${err.status}): ${err.message}` : `failed: ${err.message}`;
+  await tellOwner(`Hosted sign-up ${route} ${what}.`).catch(
+    () => {}, // Telegram down: the refusal is in the log
+  );
+}
+
+const malformed = (error) => Object.assign(fail(400, error), { malformed: true });
+
 /** The request's body, when its route and fields have the shapes join.sh sends; anything else is refused before the
  * service asks Stripe, IAM or the bucket anything. */
 function wellFormed(route, e) {
   if (!['/claim', '/keys', '/resize', '/leave'].includes(route))
-    throw fail(400, 'POST /claim, /keys, /resize or /leave');
+    throw malformed('POST /claim, /keys, /resize or /leave');
   let b;
   try {
     b = JSON.parse((e.isBase64Encoded ? Buffer.from(e.body ?? '', 'base64').toString() : e.body) || '{}');
   } catch {
-    throw fail(400, 'the body is not JSON');
+    throw malformed('the body is not JSON');
   }
   const name = route === '/claim' ? b?.name : b?.id;
-  if (!named(name)) throw fail(400, NAMING);
-  if (!CLAIM.test(String(b.claim))) throw fail(400, 'a claim secret is 64 hex characters');
+  if (!named(name)) throw malformed(NAMING);
+  if (!CLAIM.test(String(b.claim))) throw malformed('a claim secret is 64 hex characters');
   if (route === '/claim' && !CHECKOUT.test(String(b.checkout)) && !CODE.test(String(b.checkout)))
-    throw fail(400, 'that is not a checkout id or an invite code; copy it again from the page after payment');
+    throw malformed('that is not a checkout id or an invite code; copy it again from the page after payment');
   return b;
 }
 
