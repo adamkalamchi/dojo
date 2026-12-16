@@ -26,6 +26,13 @@ AWS account)? Never ask for a secret in chat: every one goes through `infra/host
 macOS dialog piped straight to where it is kept. Whenever they ask how dojo works, use the dojo tool `about` with "dojo:".
 What belongs where (this public code, their own private apps repo, their configuration, their data) is SPEC.md, Layers.
 
+If you are a coding agent other than Claude Code, close the gap on this Mac before you finish, so your user gets what
+Claude Code gets: dojo connected as an MCP server (the address and key `hooks/dojo-hook.mjs` reads), and dojo's hooks
+run by your own hook or rules mechanism the way `node src/cli.ts hooks --install` wires them into Claude Code
+(`hooks/dojo-hook.mjs session-start` when a session starts and `prompt` with each user message, their output added to
+your context; `stop` when a turn ends). Where you have no hooks, write your instructions file (AGENTS.md, Cursor rules)
+to call dojo's `turn` tool before every reply. Test it in a new session, and tell your user anything you could not match.
+
 ### Hosted
 
 1. Tell them setup sends the operator content-free progress (steps, timings, error kinds, record counts; never their
@@ -39,8 +46,8 @@ What belongs where (this public code, their own private apps repo, their configu
    again waits until it first unlocks.
 4. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
    `~/.dojo/app/infra/hosted/ask.sh budget`.
-5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new Claude Code
-   session: it has their memory, and dojo names each next step there (their history with other assistants, Google,
+5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new session of
+   their coding agent: it has their memory, and dojo names each next step there (their history with other assistants, Google,
    meeting notes, the Claude apps, cloud sessions).
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
