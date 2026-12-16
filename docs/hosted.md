@@ -21,8 +21,9 @@ server goes through one client that sends only to the TLS key their attested ser
    ready to pay self-hosts from the open code. The owner invites test users without payment with an invite code,
    claimed the same way: `infra/server/admin.sh infra/hosted/invite.sh <email>` on the owner's Mac prints it, and the
    bucket keeps only its hash.
-2. They paste the repo's link and that line into Claude Code on their Mac. The agent follows README "Get dojo": has
-   them name their server, and runs `infra/hosted/join.sh <name> <checkout id>`.
+2. They paste that line into their coding agent on their Mac. The agent follows README "Get dojo": has them name their
+   server, and runs `infra/hosted/start.sh <name> <checkout id>` (room on the Mac, Apple's command line tools behind
+   one password dialog, the clone), which runs `infra/hosted/join.sh`.
 3. join.sh sends it to the join service (`join.tf`, a Lambda behind the operator's public `join_url`), which asks
    Stripe for that checkout (a restricted key: read checkout sessions, customers and prices, write subscriptions) and
    takes it only complete, with a live subscription. A request in the wrong shape is refused in milliseconds, before

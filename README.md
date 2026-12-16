@@ -20,9 +20,9 @@ Claude Code and the Claude apps (laptop, phone, any device) as MCP tools.
 ## Get dojo (for the agent of someone setting it up)
 
 If your user pasted this repository's link (https://github.com/adamkalamchi/dojo) to get dojo, set it up for them on their Mac; do not work on the code. dojo
-needs a Mac: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools. Ask
-first: hosted (they subscribe at the operator's site, and their server is made for them) or self-host (they run all of it in their own
-AWS account)? Never ask for a secret in chat: every one goes through `infra/hosted/ask.sh`, a hidden
+needs a Mac: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools. Unless their
+message says which, ask: hosted (they subscribe at the operator's site, and their server is made for them) or self-host
+(they run all of it in their own AWS account)? Never ask for a secret in chat: every one goes through `infra/hosted/ask.sh`, a hidden
 macOS dialog piped straight to where it is kept. Whenever they ask how dojo works, use the dojo tool `about` with "dojo:".
 What belongs where (this public code, their own private apps repo, their configuration, their data) is SPEC.md, Layers.
 
@@ -35,20 +35,25 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 
 ### Hosted
 
-1. Tell them setup sends the operator content-free progress (steps, timings, error kinds, record counts; never their
-   data), and that `cd ~/.dojo/app && ~/.dojo/node/bin/node src/cli.ts telemetry` shows every event sent.
-2. Clone this repo: a download is all they need, no account anywhere but the operator's. Ask them for the code the
-   page after their payment showed (it starts `cs_`; an invited test user has the operator's invite code instead); not
-   subscribed yet, they subscribe at https://robotdojo.ai first. Ask them to name their server: 3 to 24 lowercase
-   letters, digits or hyphens. It becomes their address; it need not be their name.
-3. Run `infra/hosted/join.sh <name> <code>` from the clone; run it again while it exits 75. The code is what they
-   paid for, and claims one server once. It waits while their server is made and dojo installs here, and running it
-   again waits until it first unlocks.
-4. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
+Guide them one step at a time: each message is the one thing they do now, in a line or two. Say nothing of what you
+read, plan, run or will not do, and no steps ahead. Run every command yourself, never in a Terminal of theirs. Ask only
+for what only they can give.
+
+1. Their code is in the line they pasted (`cs_` from the page after payment, or `dojo_`, the operator's invite code);
+   without one, they subscribe at https://robotdojo.ai first. Ask what to call their server: 3 to 24 lowercase
+   letters, digits or hyphens, which becomes its address.
+2. Ask once whether dojo may install the software it needs on this Mac. Then run
+   `curl -fsSL https://raw.githubusercontent.com/adamkalamchi/dojo/stable/infra/hosted/start.sh | bash -s <name> <code>`,
+   and again while it exits 75 (their server is being made, about ten minutes). If it says the Mac lacks room, help
+   them make it: the largest files in Downloads, the Trash, System Settings > General > Storage, and Optimize Mac
+   Storage for iCloud Drive and Photos. Content-free progress goes to the operator (`node src/cli.ts telemetry` in
+   `~/.dojo/app` shows every event); say so if they ask.
+3. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
    `~/.dojo/app/infra/hosted/ask.sh budget`.
-5. Ask them to give Dojo.app Full Disk Access (System Settings, Privacy & Security), then to start a new session of
-   their coding agent: it has their memory, and dojo names each next step there (their history with other assistants, Google,
-   meeting notes, the Claude apps, cloud sessions).
+4. Run `open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"` and ask them to turn on
+   Dojo there (or +, then Applications in their home folder, then Dojo).
+5. Ask them to start a new session of their coding agent: it has their memory, and dojo names each next step there,
+   one at a time (their history with other assistants, Google, meeting notes, the Claude apps, cloud sessions).
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
 (`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".
