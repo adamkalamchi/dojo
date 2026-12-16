@@ -56,8 +56,11 @@ if ! jq -e .DOJO_AWS_ACCESS_KEY_ID "$H/secrets.json" > /dev/null 2>&1; then
 fi
 s() { jq -r ".$1 // empty" "$H/secrets.json"; }
 RECOVERY="$HOME/Desktop/dojo-recovery-$ID.txt"
-printf 'ID=%s\nBUCKET=%s\nURL=%s\nCLAIM=%s\nSHARE=%s\n' "$ID" "$BUCKET" "$URL" "$(jq -r .claim "$H/join.json")" \
-  "$(s DOJO_SHARE_B)" > "$RECOVERY"
+# Once: they move it to their password manager, and a later run must not put it back on the Desktop.
+[ -f "$H/recovery-written" ] || {
+  printf 'ID=%s\nBUCKET=%s\nURL=%s\nCLAIM=%s\nSHARE=%s\n' "$ID" "$BUCKET" "$URL" "$(jq -r .claim "$H/join.json")" \
+    "$(s DOJO_SHARE_B)" > "$RECOVERY" && touch "$H/recovery-written"
+}
 
 # 3. The collector (which also answers the server's unlock requests), following releases, and the Claude Code hooks.
 # 4. What the server needs from this Mac goes to it sealed under the share (src/hosted/keys.ts).
@@ -79,4 +82,4 @@ echo
 echo "Done: $URL unlocks within a few minutes, once this Mac answers it."
 echo "Your recovery file is $RECOVERY. Put it in your password manager now and delete it from the Desktop:"
 echo "without it, a lost Mac means your data cannot be opened. Never send it to anyone, the operator included."
-echo "Next: start a new Claude Code session; dojo's memory is in it, and it names the next setup step."
+echo "Next: archive this session, start a new one and paste: Continue setting up my dojo."

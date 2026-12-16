@@ -95,4 +95,3 @@ node src/cli.ts hooks --install "$S" # the memory hooks run from this clone, so 
 
 echo
 echo "Done. Last step: System Settings > Privacy & Security > Full Disk Access > + > ~/Applications/Dojo.app"
-echo "Then check: tail -f $H/serve.log  (updates: $H/follow.log)"

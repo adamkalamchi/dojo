@@ -37,7 +37,10 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 
 Guide them one step at a time: each message is the one thing they do now, in a line or two, and you wait for them to
 say it is done. A step with several actions (open this, then click that) goes as numbered micro steps, one per message,
-each confirmed before the next. Say nothing of what you read, plan, run or will not do, and no steps ahead. Run every command yourself, never in a Terminal of theirs. Ask only
+each confirmed before the next. When you run something, say in one plain line what it
+does for them (keeping their Claude Code history: so every past chat stays searchable; dojo's hooks: so each message
+carries their memory). Say nothing of what you read, plan or will not do, no steps ahead, and never word a change of
+course as if something went wrong. Run every command yourself, never in a Terminal of theirs. Ask only
 for what only they can give.
 
 1. Their code is in the line they pasted (`cs_` from the page after payment, or `dojo_`, the operator's invite code);
@@ -47,14 +50,16 @@ for what only they can give.
    `curl -fsSL https://github.com/adamkalamchi/dojo/raw/stable/infra/hosted/start.sh | bash -s <name> <code>`,
    and again while it exits 75 (their server is being made, about ten minutes). If it says the Mac lacks room, help
    them make it: the largest files in Downloads, the Trash, System Settings > General > Storage, and Optimize Mac
-   Storage for iCloud Drive and Photos. Content-free progress goes to the operator (`node src/cli.ts telemetry` in
-   `~/.dojo/app` shows every event); say so if they ask.
-3. Run `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
+   Storage for iCloud Drive and Photos.
+3. Offer, as optional: their own Anthropic API key with a monthly spending limit, so dojo writes summaries and
+   topics from their history; they may skip it and add it later. If they want it, run
+   `~/.dojo/app/infra/hosted/ask.sh "Anthropic API key" "Your Anthropic API key"`, then
    `~/.dojo/app/infra/hosted/ask.sh budget`.
 4. Run `open "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"` and ask them to turn on
    Dojo there (or +, then Applications in their home folder, then Dojo).
-5. Ask them to start a new session of their coding agent: it has their memory, and dojo names each next step there,
-   one at a time (their history with other assistants, Google, meeting notes, the Claude apps, cloud sessions).
+5. Ask them to archive this session, then start a new one and paste `Continue setting up my dojo.` A new session has
+   their memory, and dojo names each next step there, one at a time (their history with other assistants, Google,
+   meeting notes, the Claude apps, cloud sessions).
 
 When they want code of their own (an app), it goes in a private repo in their own GitHub account, never in dojo
 (`docs/apps.md`, "Your own apps repo"). When they want to leave, follow `docs/dojo.md`, "leaving".
