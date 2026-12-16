@@ -76,7 +76,7 @@ nobody can open your data, the operator included.
 
 Setup runs in chat. Your Mac installs dojo, names your server and unlocks it; then each new Claude Code session names
 the next open step: your model key, your history with other assistants (ChatGPT, Claude, Gemini, Grok), Google,
-meeting notes, the Claude apps, cloud sessions. Any step can be skipped and done later.
+meeting notes, the Claude apps, cloud sessions. Each step comes one at a time, split into micro steps you confirm one by one, and any step can be skipped and done later.
 
 ## new-account
 

@@ -35,8 +35,9 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 
 ### Hosted
 
-Guide them one step at a time: each message is the one thing they do now, in a line or two. Say nothing of what you
-read, plan, run or will not do, and no steps ahead. Run every command yourself, never in a Terminal of theirs. Ask only
+Guide them one step at a time: each message is the one thing they do now, in a line or two, and you wait for them to
+say it is done. A step with several actions (open this, then click that) goes as numbered micro steps, one per message,
+each confirmed before the next. Say nothing of what you read, plan, run or will not do, and no steps ahead. Run every command yourself, never in a Terminal of theirs. Ask only
 for what only they can give.
 
 1. Their code is in the line they pasted (`cs_` from the page after payment, or `dojo_`, the operator's invite code);
