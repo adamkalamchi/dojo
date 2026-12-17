@@ -113,6 +113,9 @@ export async function dispatch(inputs = { action: 'apply' }, tries = 1) {
   if (!r.ok) throw new Error(`dispatch-${r.status}`);
 }
 
+/** Text cut to n characters, never inside one (an emoji split in half is text Telegram refuses). */
+export const clip = (text, n) => [...String(text)].slice(0, n).join('');
+
 /** A message to the owner on Telegram (the bot the owner's own dojo uses); nothing when it is not set up. */
 export async function tellOwner(text) {
   const [token, chat] = [await param('Telegram bot token'), await param('Telegram chat ID')];
@@ -120,8 +123,8 @@ export async function tellOwner(text) {
   const r = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ chat_id: chat, text }),
+    body: JSON.stringify({ chat_id: chat, text: clip(text, 4000) }), // Telegram's limit is 4096
     signal: AbortSignal.timeout(10_000),
   });
-  if (!r.ok) throw new Error(`telegram-${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(`telegram-${r.status}`), { again: r.status === 429 || r.status >= 500 });
 }

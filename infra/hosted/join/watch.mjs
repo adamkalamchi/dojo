@@ -6,7 +6,7 @@
 // (billing.mjs), and each morning the day's customer count is kept (usage.mjs). Each customer's work is bounded in time, so one cannot stall the others. It runs as its own function
 // (join.tf), invoked by its schedule, which queues and retries an invocation a flood of public requests throttled.
 import { DescribeInstancesCommand, StartInstancesCommand } from '@aws-sdk/client-ec2';
-import { address, dispatch, ec2, editList, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
+import { address, clip, dispatch, ec2, editList, event, github, keysUnder, read, tellOwner, write } from './store.mjs';
 import { billing, monthly } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize, noticeKey } from './rules.mjs';
@@ -27,12 +27,19 @@ export async function watch(now = new Date()) {
   );
   const since = was.since ?? new Date(now - 10 * 60_000).toISOString(); // the last pass, so no failure is missed
   s.since = now.toISOString();
+  const told = { failed: [], done: [] }; // every customer's events since the last pass, told once at its end
+  // A customer whose events were not all read (a failure, out of time, a backlog) keeps its own start for next pass.
+  const held = {};
+  const from = (c) => was.held?.[c.id] ?? since;
   const servers = await instances();
   const hourly = now.getUTCMinutes() < 5;
   await Promise.all(
     list.map((c) =>
       bounded(c.id, s, now, async () => {
-        await failures(c, since);
+        held[c.id] = from(c);
+        const next = await activity(c, from(c), s.since, told);
+        if (next) held[c.id] = next;
+        else delete held[c.id];
         if (!c.suspended) await health(c, s);
         await restart(c, servers[c.id], s, now);
         if (!hourly) return;
@@ -42,6 +49,14 @@ export async function watch(now = new Date()) {
       }),
     ),
   );
+  // Told once a pass, after every customer's checks, so Telegram refusing it stops nothing else. What it did not take
+  // (a limit, an outage, more than a pass sends) is kept and told first next pass: the window moves on, nothing is told
+  // twice or lost. The state is kept at once, so nothing failing later in the pass tells it again.
+  s.held = { ...held }; // as it stands now: a read still running after its time keeps its window
+  const untold = await tellAll([...(was.untold ?? []), ...told.failed, ...told.done]);
+  s.untold = untold.slice(0, 500);
+  if (untold.length > 500) console.error(`told: ${untold.length - 500} lines dropped after a long refusal`);
+  await write('watch.json', s);
   await followJobs(now);
   if (hourly) await promote().catch((e) => console.error(`stable: ${e.message}`));
   if (hourly) await rollout(list, now).catch((e) => console.error(`rollout: ${e.message}`));
@@ -114,16 +129,53 @@ async function trouble(id, e, s, now) {
   );
 }
 
-/** Every step that failed for a customer since the last pass (setup on their Mac, their server, this service, a
- * leave whose cancel failed) reaches the owner, in one message per customer and pass; the error is only its kind. */
-async function failures(c, since) {
+/** Every step a customer's setup, server or this service took in (since, until] (their claim, keys, install, a resize,
+ * a leave), what failed apart: by key time, never later than the pass (a Mac's clock, or a key it writes, may run
+ * ahead), not a named note (active.json, rewritten in place) nor the hourly health sample, each field clipped. */
+async function activity(c, since, until, told) {
   if (TEST.test(c.id)) return; // a trial's failures fail its run
   const Prefix = `customers/${c.id}/telemetry/`;
   const { keys } = await keysUnder(Prefix, 1, Prefix + since);
-  const events = await Promise.all(keys.slice(-50).map((k) => read(k.key)));
-  const failed = events.map((o) => o?.body).filter((e) => /fail/.test(e?.status ?? ''));
-  const say = (e) => `${e.from} ${e.step} ${e.status}${e.error ? ` (${String(e.error).slice(0, 80)})` : ''}`;
-  if (failed.length) await tellOwner(`Hosted dojo ${c.id} failed: ${failed.map(say).join('; ')}.`);
+  const all = keys.filter((k) => /^\d/.test(k.key.slice(Prefix.length)) && k.key <= Prefix + until);
+  // Two hundred a pass at most, oldest first, so a backlog costs a pass little; the rest from the last one read, next
+  // pass (a page holds a thousand, so a longer window is reached the same way).
+  const timed = all.slice(0, 200);
+  const more = all.length > 200 || (keys.length >= 1000 && keys.at(-1).key <= Prefix + until);
+  const next = more ? (timed.at(-1) ?? keys.at(-1)).key.slice(Prefix.length) : null;
+  const events = (await Promise.all(timed.map((k) => read(k.key).catch(() => null)))).map((o) => o?.body);
+  const say = (e) =>
+    `${c.id}: ${[e.from, e.step, e.status, e.error]
+      .filter(Boolean)
+      .map((v) => clip(String(v).replace(/\s+/g, ' '), 60))
+      .join(' ')}`;
+  const kept = events.filter((e) => e?.step && e.step !== 'health');
+  const failed = kept.filter((e) => /fail/.test(String(e.status)));
+  for (const [list, these] of [
+    [told.failed, failed],
+    [told.done, kept.filter((e) => !failed.includes(e))],
+  ]) {
+    list.push(...these.slice(0, 10).map(say)); // ten a customer, so one busy Mac crowds out no one
+    if (these.length > 10) list.push(`${c.id}: and ${these.length - 10} more`);
+  }
+  return next;
+}
+
+/** Lines to the owner in messages of at most 4000 characters, a second apart (Telegram's pace for one chat), five a
+ * pass so it ends well within its time; the lines not sent are returned. A message refused for good (a 400: Telegram
+ * itself refuses, so the log is all) is passed over; one refused for now (a limit, an outage, no answer) ends the pass. */
+async function tellAll(lines) {
+  const parts = [];
+  for (const l of lines) parts.at(-1)?.join('\n').length + l.length < 4000 ? parts.at(-1).push(l) : parts.push([l]);
+  for (const [i, p] of parts.entries()) {
+    if (i === 5) return parts.slice(i).flat();
+    if (i) await new Promise((r) => setTimeout(r, 1100));
+    const refused = await tellOwner(p.join('\n')).then(
+      () => false,
+      (e) => (console.error(`told: ${e.message}`), e.again !== false),
+    );
+    if (refused) return parts.slice(i).flat();
+  }
+  return [];
 }
 
 /** Each customer's newest server by its tag: its instance, state, and when it last stopped. */

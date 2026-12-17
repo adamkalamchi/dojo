@@ -135,6 +135,14 @@ jobs:
           COMMIT=$(git rev-parse HEAD) SHA=$(git rev-parse --short=12 HEAD) && B=$($TF output -raw bucket) && D=${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}
           # The watch can ask again before stable holds the last build's release line (it asks stable.yml to move, not waits).
           git fetch -q origin main && git show FETCH_HEAD:infra/hosted/releases.json | jq -e --arg v "$SHA" 'any(.version == $v)' > /dev/null && { echo "$SHA is released already"; exit 0; }
+          # Only the newest two releases unlock (src/hosted/unlock.ts), so, as the watch does, no image while a server is still
+          # on an older one: it would be left unable to unlock. The watch moves it when its customer is away, then builds
+          # (one with no release yet, pinned while GitHub was down, too, and a test customer: rollout counts and moves them the
+          # same way, so this blocks exactly what the watch's own builds already wait for).
+          V=$(git show FETCH_HEAD:infra/hosted/releases.json | jq -r '.[-1].version')
+          N=$(aws s3 cp --only-show-errors "s3://$B/customers.json" - | jq --arg v "$V" '[.[] | select((.suspended | not) and .release != $v)] | length')
+          [ -n "$N" ] || { echo "::error::the customer list could not be read"; exit 1; }
+          [ "$N" = 0 ] || { echo "::warning::$N server(s) not yet on release $V: the image waits until the watch has moved them"; exit 0; }
           git archive --format=tar.gz HEAD | aws s3 cp --only-show-errors - "s3://$D/releases/$SHA.tgz"
           URL=$(aws s3 presign "s3://$D/releases/$SHA.tgz" --expires-in 7200)
           AMI=$(aws ec2 describe-images --owners amazon --filters "Name=name,Values=$(jq -r .builder_image infra/hosted/image/inputs.json)" --query 'Images[0].ImageId' --output text) # pinned by name: its Amazon Linux release fixes every package
