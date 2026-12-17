@@ -55,7 +55,7 @@ fi
 jq -e --arg s "$SIZE" 'index($s) != null' <<< "$LADDER" > /dev/null || { echo "$SIZE is not one of $LADDER" >&2; exit 1; }
 [ "$SIZE" != "$TYPE" ] || { echo "already $TYPE"; exit 0; }
 UP=$(jq --arg a "$TYPE" --arg b "$SIZE" 'index($b) > index($a)' <<< "$LADDER")
-# Their Mac must be answering now: wait (up to six minutes; it says so every five) for word newer than this moment.
+# Their Mac must be answering now: wait (up to six minutes; it says so every minute) for word newer than this moment.
 T0=$(date -u +%s)
 for _ in $(seq 1 36); do
   M=$(aws s3api head-object --bucket "$B" --key "$P/mac-answering.json" --query LastModified --output text 2> /dev/null || true)

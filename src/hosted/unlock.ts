@@ -60,7 +60,7 @@ export function answer(doc: Doc, share: string): Buffer {
 }
 
 /** On a hosted customer's Mac, each minute: answer every server asking from a published image, and take the TLS key it
- * reports (pin.ts); report the rest. Each tick (`beat`) also says this Mac is answering: a planned restart (a resize)
+ * reports (pin.ts); report the rest. Each minute (`beat`) also says this Mac is answering: a planned restart (a resize)
  * waits for a fresh one, so the server never sits locked. After a certificate alert it answers nothing. */
 export async function answerUnlocks(log: (m: string) => void, beat = false): Promise<void> {
   const cfg = userConfig().s3;
@@ -70,7 +70,8 @@ export async function answerUnlocks(log: (m: string) => void, beat = false): Pro
   if (alert) return log('unlock refused: a certificate alert is open (pin.ts)');
   const s3 = s3Client(cfg.region);
   const keys = await listKeys(s3, cfg.bucket, `${cfg.prefix}unlock/`);
-  if (beat) await tell('mac', { step: 'mac', status: 'answering' }, 'mac-answering');
+  // A heartbeat that could not be told must not stop the answers to a server waiting locked.
+  if (beat) await tell('mac', { step: 'mac', status: 'answering' }, 'mac-answering').catch((e) => log(String(e)));
   const get = (Key: string) => getBytes(s3, cfg.bucket, Key);
   for (const ask of keys.filter((k) => k.endsWith('.cbor'))) {
     const [answered, pin] = ['answer', 'pin'].map((x) => ask.replace(/cbor$/, x));

@@ -109,7 +109,6 @@ async function collectorJobs(p: P, apple: boolean, log: Log) {
   const w = await watchServer(p.home);
   if (w !== 'server ok') log(w);
   await watchFollow(p.home);
-  await answerUnlocks(log, true).catch((e) => log(`unlock failed: ${(e as Error).message}`));
   if (userConfig().s3?.prefix && once('hosting', stamp().slice(0, 13))) {
     log(await watchCerts(p.home, s3Offsite()!).catch((e) => `certificates: ${(e as Error).message}`));
     await keep(p.home, 'billing.json').catch((e) => log(`billing notice: ${(e as Error).message}`));
@@ -254,6 +253,11 @@ function jobsApart() {
 export async function work(p: P, open?: Sql) {
   const sql = open ?? (COLLECTOR ? null : await openSql(p.pg));
   if (sql) prepareSearch(sql, console.log);
+  // A hosted server that restarted (a release, a resize) waits locked for its Mac, so the Mac looks every minute from the
+  // start, and says it is answering then, not on a tick a large capture holds up past the watch's ten minutes
+  // (infra/hosted/join/watch.mjs). Looks never pile up: an S3 request idle two minutes fails (archive/s3.ts).
+  const unlock = () => answerUnlocks(console.log, true).catch((e) => console.log(`unlock failed: ${e}`));
+  if (COLLECTOR) void (unlock(), setInterval(unlock, 60_000)); // now, then each minute whether this look returns or not
   let running: Promise<void> | null = null; // a slow tick is never overlapped by the next
   const loop = () => (running ??= tick(sql, p).finally(() => (running = null)));
   await loop(); // its first step loads the keys the private-name list needs
@@ -264,6 +268,4 @@ export async function work(p: P, open?: Sql) {
       (n) => console.log(`private names: ${n}`),
       (e) => console.log(`private names failed: ${(e as Error).message}`),
     );
-  // A hosted server that restarted (a release, a resize) waits locked for its Mac, so the Mac looks every minute.
-  if (COLLECTOR) setInterval(() => answerUnlocks(console.log).catch((e) => console.log(`unlock failed: ${e}`)), 60_000);
 }

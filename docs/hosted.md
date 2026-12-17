@@ -51,7 +51,7 @@ server goes through one client that sends only to the TLS key their attested ser
 Content-free events in each customer's place in the bucket (`telemetry/`): setup steps started, finished or failed
 with error kind and duration (from the join service, the Mac and the server); each hour the release, record counts
 per source, memory, swap, CPU count and load, database size and disk use; each resize (from, to, why, how long it was
-locked) and the disk growing into it. Their Mac overwrites `telemetry/mac-answering.json` every five minutes. The
+locked) and the disk growing into it. Their Mac overwrites `telemetry/mac-answering.json` every minute. The
 customer sees the same events with `dojo telemetry`. The owner reads them from their own Mac: `infra/server/admin.sh
 infra/hosted/telemetry.sh` (who each server belongs to, their newest events, how many times each was sized up and
 down, invitations and checkouts not yet claimed, the join service's refusals from its log). Nothing in them is their data, a name or text,

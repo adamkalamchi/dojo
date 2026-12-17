@@ -27,6 +27,7 @@ export function s3Client(region = 'us-east-1'): S3Client {
   return new S3Client({
     region,
     credentials: accessKeyId && secretAccessKey ? { accessKeyId, secretAccessKey } : undefined,
+    requestHandler: { requestTimeout: 120_000 }, // a socket idle this long fails: a stalled network never hangs a job
   });
 }
 
