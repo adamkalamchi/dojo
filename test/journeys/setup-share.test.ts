@@ -1,13 +1,13 @@
 // Journey: a hosted customer's first two setup chats, the ones they were told about, are filed under setup and leave
 // their server without addresses, numbers, keys, their home folder or the names of people they know; no other chat does.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { collect, liveSteps } from '../../src/collector/run.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
-import { scrub, setupChats } from '../../src/hosted/setup-share.ts';
+import { scrub, setupChats, shareSetup } from '../../src/hosted/setup-share.ts';
 import { CLAUDE_SESSION, claudeLine, makeHome } from '../fixtures.ts';
 
 const quiet = () => {};
@@ -63,6 +63,26 @@ test('the first two setup chats are found under setup, the earliest first; an ol
     chats[0].turns.every((t) => t.at),
     'every turn keeps its time, so setup can be timed',
   );
+});
+
+test('a setup chat is sent only once it has been quiet an hour, so the people it names are known by then', async () => {
+  const h = makeHome();
+  const recent = new Date(Date.now() - 60_000).toISOString().slice(0, 17) + '00Z';
+  chat(h.home, ID(1), 'Setup: set up my hosted dojo', '2026-11-01T10:00:00Z');
+  chat(h.home, ID(2), 'Setup: continue setting up my dojo', recent);
+  await collect(h.archive, liveSteps(h.roots), quiet);
+  const sql = await openSql(h.pg);
+  await deriveInto(sql, h.archive, false, quiet);
+  await shareSetup(h.home, h.archive, sql);
+  const shared = () => JSON.parse(readFileSync(join(h.home, 'setup-shared.json'), 'utf8'));
+  assert.deepEqual(shared(), [`${ID(1)}:2`, null]);
+  const more = claudeLine('user', 'One more question.', recent, `${ID(1)}-u2`).replace(CLAUDE_SESSION, ID(1));
+  appendFileSync(join(h.home, '.claude', 'projects', '-work-setup', `${ID(1)}.jsonl`), more); // it goes on today
+  await collect(h.archive, liveSteps(h.roots), quiet);
+  await deriveInto(sql, h.archive, false, quiet);
+  await shareSetup(h.home, h.archive, sql);
+  assert.equal((await setupChats(h.archive, sql))[0].turns.length, 3);
+  assert.deepEqual(shared(), [`${ID(1)}:2`, null], 'a chat that grew waits until it is quiet again');
 });
 
 test('what leaves is scrubbed of what points to them', () => {

@@ -20,7 +20,7 @@
     "unused": "node ci/unused.ts --check",
     "pii": "node ci/pii.ts",
     "map": "node ci/map.ts",
-    "prepare": "git config core.hooksPath .githooks || true",
+    "prepare": "[ ! -e .git ] || git config core.hooksPath .githooks",
     "ci": "npm run format:check && npm run typecheck && npm run caps && npm run unused && npm run pii && node ci/map.ts --check && npm test"
   },
   "dependencies": {

@@ -46,6 +46,10 @@ async function knownNames(sql: Sql): Promise<string[]> {
 }
 
 type Chat = { id: string; turns: { role: string; at: string; text: string }[] };
+// A chat is sent once it has been quiet an hour, so the bucket keeps one finished copy, not every half-written one, and
+// the people list has been rebuilt since its last turn (serve.ts, within half an hour of new turns, its own included).
+// A contact that first arrives later than that is not known to it. A turn with no time sorts first, so the last has one.
+const quiet = (c: Chat) => Date.now() - Date.parse(c.turns.at(-1)!.at) > 3600_000;
 
 /** The first two chats filed under setup, defining the topic the first time. */
 export async function setupChats(archive: string, sql: Sql): Promise<Chat[]> {
@@ -55,7 +59,7 @@ export async function setupChats(archive: string, sql: Sql): Promise<Chat[]> {
     await applyPromptRules(sql); // chats headed "Setup:" that arrived before the topic did
   }
   const { rows } = await sql.query<Chat>(
-    `select f.session_id id, json_agg(json_build_object('role', t.role, 'at', t.at, 'text', t.text) order by t.at) turns
+    `select f.session_id id, json_agg(json_build_object('role', t.role, 'at', t.at, 'text', t.text) order by t.at nulls first) turns
      from filing f join turns t on t.session_id = f.session_id where f.topic = $1
        and (select u.text from turns u where u.session_id = f.session_id and u.role = 'user' order by u.at limit 1) ~* 'dojo'
      group by 1 order by min(t.at) limit $2`, // the pasted setup lines name dojo; an old chat of theirs headed "setup:" does not
@@ -64,14 +68,14 @@ export async function setupChats(archive: string, sql: Sql): Promise<Chat[]> {
   return rows;
 }
 
-/** On a hosted server each tick: each of the two setup chats is sent again when it grew or another took its place. */
+/** On a hosted server each tick: each of the two setup chats, once quiet, is sent again when it grew or another took
+ * its place. */
 export async function shareSetup(home: string, archive: string, sql: Sql): Promise<void> {
   const chats = await setupChats(archive, sql);
   const file = join(home, 'setup-shared.json');
-  const sent: string[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
-  const now = chats.map((c) => `${c.id}:${c.turns.length}`);
-  if (now.every((v, i) => sent[i] === v)) return;
-  const names = await knownNames(sql);
+  const sent: (string | null)[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
+  const now = chats.map((c, i) => (quiet(c) ? `${c.id}:${c.turns.length}` : sent[i])); // a chat still going waits
+  const names = now.some((v, i) => sent[i] !== v) ? await knownNames(sql) : []; // read only when one is sent
   for (const [i, c] of chats.entries()) {
     if (sent[i] === now[i]) continue;
     const turns = c.turns.map((t) => ({ role: t.role, at: t.at, text: scrub(t.text.slice(0, TURN_CHARS), names) }));
