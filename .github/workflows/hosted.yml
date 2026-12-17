@@ -133,6 +133,8 @@ jobs:
         if: inputs.action == 'image'
         run: |
           COMMIT=$(git rev-parse HEAD) SHA=$(git rev-parse --short=12 HEAD) && B=$($TF output -raw bucket) && D=${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}
+          # The watch can ask again before stable holds the last build's release line (it asks stable.yml to move, not waits).
+          git fetch -q origin main && git show FETCH_HEAD:infra/hosted/releases.json | jq -e --arg v "$SHA" 'any(.version == $v)' > /dev/null && { echo "$SHA is released already"; exit 0; }
           git archive --format=tar.gz HEAD | aws s3 cp --only-show-errors - "s3://$D/releases/$SHA.tgz"
           URL=$(aws s3 presign "s3://$D/releases/$SHA.tgz" --expires-in 7200)
           AMI=$(aws ec2 describe-images --owners amazon --filters "Name=name,Values=$(jq -r .builder_image infra/hosted/image/inputs.json)" --query 'Images[0].ImageId' --output text) # pinned by name: its Amazon Linux release fixes every package
@@ -156,6 +158,7 @@ jobs:
         id: release
         if: inputs.action == 'image'
         run: |
+          [ -n "$CID" ] || exit 0 # nothing was built: no line, so the release job (its if: release != '') does not run
           infra/hosted/run-long.sh wait "$BUILDER" "$CID" 50
           echo "line=$(aws s3 cp "s3://$BUCKET/images/$SHA.json" - | jq -c . | tee /dev/stderr)" >> "$GITHUB_OUTPUT"
       - name: fresh credentials (the role's sessions last an hour)
