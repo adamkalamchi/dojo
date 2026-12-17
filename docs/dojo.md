@@ -69,7 +69,8 @@ release of dojo, one held by your Mac, which hands it over only to that release.
 cannot log in, read the disk, or open the copy in the bucket, which is sealed under your share. Your keys reach your
 server sealed from your Mac. What the operator does see: that your server is running, its release, content-free setup
 progress and how many records each source holds, and your first two setup chats up to your topics, to improve setup,
-with names, email addresses, numbers and keys taken out on your server first (on your Mac, `dojo telemetry` shows everything sent). Your model
+with the names of people you know, email addresses, phone and other long numbers, keys and home folder taken out on your server first and
+anything long you paste left out (on your Mac, `dojo telemetry` shows everything sent). Your model
 provider sees what each model call carries, under your own key. Keep your recovery file: without it, a lost Mac means
 nobody can open your data, the operator included.
 

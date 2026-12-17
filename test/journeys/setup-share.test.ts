@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { collect, liveSteps } from '../../src/collector/run.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
-import { nameWords, scrub, setupChats, shareSetup } from '../../src/hosted/setup-share.ts';
+import { cut, nameWords, scrub, setupChats, shareSetup } from '../../src/hosted/setup-share.ts';
 import { CLAUDE_SESSION, claudeLine, makeHome } from '../fixtures.ts';
 
 const quiet = () => {};
@@ -47,6 +47,10 @@ test('only the two chats begun with a pasted setup line go, cut at part 4, once 
     ['user', 'thanks', ago(1.4)],
   ]);
   chat(h.home, 7, [['user', SECOND, ago(1)]]);
+  chat(h.home, 8, [
+    ['assistant', 'Dear landlord, about the rent', ago(4)],
+    ['user', SECOND, ago(2.2)],
+  ]); // its first prompt kept only in history: an earlier reply still shows it is not a pasted chat
   await collect(h.archive, liveSteps(h.roots), quiet);
   const sql = await openSql(h.pg);
   await deriveInto(sql, h.archive, false, quiet);
@@ -58,11 +62,30 @@ test('only the two chats begun with a pasted setup line go, cut at part 4, once 
   const state = () => JSON.parse(readFileSync(join(h.home, 'setup-shared.json'), 'utf8'));
   await shareSetup(h.home, h.archive, sql); // not hosted here: nothing is sent, but what would be is decided
   assert.equal(state().done, false, 'no people known yet: nothing leaves');
+  await sql.query(`insert into people (id, name, me) values ('me', 'Me', true)`);
+  await shareSetup(h.home, h.archive, sql);
+  assert.equal(state().done, false, 'their own placeholder is no person they know');
   await sql.query(`insert into people (id, name) values ('p1', 'Rowan Vale')`);
   writeFileSync(join(h.home, 'setup-shared.json'), '{"since":"'); // a torn write starts again
   await shareSetup(h.home, h.archive, sql);
   assert.equal(state().done, true);
   assert.equal((await sql.query(`select 1 from topics where slug = 'setup'`)).rows.length, 1);
+});
+
+test('the chats are cut at the earliest part 4, in either chat', () => {
+  const turn = (role: string, text: string, at: string) => ({ role, text, at });
+  const one = { id: '1', turns: [turn('user', FIRST, '01'), turn('assistant', 'Part 4 of 5, again', '09')] };
+  const two = {
+    id: '2',
+    turns: [turn('user', SECOND, '03'), turn('assistant', 'Part 4 of 5', '05'), turn('user', 'x', '06')],
+  };
+  const r = cut([one, two])!;
+  assert.equal(r.at, '05');
+  assert.deepEqual(
+    r.chats.map((c) => c.turns.length),
+    [1, 1],
+  );
+  assert.equal(cut([one]), null, 'one chat alone is not setup');
 });
 
 test('what leaves is scrubbed of what points to them', () => {
@@ -74,8 +97,11 @@ test('what leaves is scrubbed of what points to them', () => {
     'Secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY and whsec_abcdefgh12345678.',
     'A token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln here.',
     'my password is hunter2, pin: 4821 and token=abc',
-    'Ran /Users/Rowan Vale/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
+    'Ran /Users/me/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
     'renee LARK and juniper said hi; rowan too.',
+    'On 2026-12-17 212 555 0147 is my cell; my pw: hunter2 and password is: abc.',
+    'In /Users/me/x and -Users-me-Documents-dojo and -home-me-dojo',
+    'In -Users-me-Documents-dojo and /home/me/x and C:\\Users\\me\\x',
   ];
   const sent = [
     'Mail [email] or call [number].',
@@ -86,6 +112,9 @@ test('what leaves is scrubbed of what points to them', () => {
     'my password is [key], pin: [key] and token=[key]',
     'Ran /Users/~/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
     '[name] [name] and [name] said hi; [name] too.',
+    'On [number] is my cell; my pw: [key] and password is: [key].',
+    'In /Users/~/x and -Users-~ and -home-~',
+    'In -Users-~ and /home/~/x and C:\\Users\\~\\x',
   ];
   assert.equal(scrub(said.join('\n'), names), sent.join('\n'));
 });

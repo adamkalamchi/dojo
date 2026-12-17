@@ -56,8 +56,8 @@ customer sees the same events with `dojo telemetry`. The owner reads them from t
 infra/hosted/telemetry.sh` (who each server belongs to, their newest events, how many times each was sized up and
 down, invitations and checkouts not yet claimed, the join service's refusals from its log). Nothing in them is their data, a name or text,
 but one thing they are told of: their first two setup chats (`telemetry/setup-chat-1.json` and `-2.json`), up to their
-topics, each turn with its time, after their own server takes out addresses, numbers, keys, home paths and the names
-of the people they know (`src/hosted/setup-share.ts`); `telemetry.sh` prints them last.
+topics, each turn with its time, after their own server takes out email addresses, phone and other long numbers, keys, home paths and the
+names of the people they know, and replaces anything long they pasted with its length (`src/hosted/setup-share.ts`); `telemetry.sh` prints them last.
 
 ## Size (the customer chooses, on dojo's recommendation)
 

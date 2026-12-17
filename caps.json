@@ -1,9 +1,10 @@
 {
-  "core_lines": 12232,
+  "core_lines": 12251,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-17: core 12232 -> 12251 (+19) for setup-chat sharing's last review: a chat with any earlier turn never qualifies, the owner's placeholder is no known person, a long paste goes as its length, the cut is the earliest part 4, times compared in UTC, more key, password and home-path forms, approved by the owner.",
     "2026-12-17: core 12224 -> 12232 (+8) for setup-chat sharing that can send only the two chats begun with the pasted setup lines, cut before part 4, once the people they know can be taken out, approved by the owner.",
     "2026-12-17: core 12158 -> 12224 (+66) for a hosted customer's first two setup chats, which they are told of, filed under setup and sent to the operator with their times after their own server takes out addresses, numbers, keys, paths and the names of people they know, with its journey test, approved by the owner.",
     "2026-12-17: core 12126 -> 12158 (+32) for the launch review's fixes: the local search model unable to crash the server and kept to small batches, its failures reported, and a Gmail backfill that goes on from where it stopped with new mail first, approved by the owner.",
