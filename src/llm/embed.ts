@@ -12,8 +12,6 @@ import { secret } from '../secrets.ts';
 const DIMS = 512; // reduced dimensions: ~1/3 the storage at a small quality cost; both models allow it
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'er', 'embed.py');
 const IDLE_MS = 10 * 60_000; // the model's memory is given back when nothing has asked for a while
-// On one processor a text of this size takes about a second; past it, time grows with the square of its length.
-const LOCAL_CHARS = 2000;
 
 /** batch: the most texts one request carries, so a search never waits long behind a backfill. */
 export type Paid = Embedder & { usdPerM: number; lastTokens: number; batch: number };
@@ -95,7 +93,7 @@ function started() {
     const { value, done } = await lines.next();
     hold(false);
     idle = setTimeout(() => retire() && p.stdin.end(), IDLE_MS).unref();
-    if (done) throw new Error('embeddings: the local model stopped');
+    if (done) throw (retire(), new Error('embeddings: the local model stopped')); // the next batch starts it anew
     return JSON.parse(value) as number[][];
   };
   // Each batch waits for the one before, whether it failed or not; its own failure goes to its caller.
@@ -113,5 +111,5 @@ const local: Paid = {
   lastTokens: 0,
   batch: 32,
   embed: (texts, query) =>
-    started()(texts.map((t) => `${query ? 'search_query' : 'search_document'}: ${t.slice(0, LOCAL_CHARS) || ' '}`)),
+    started()(texts.map((t) => `${query ? 'search_query' : 'search_document'}: ${t.toWellFormed() || ' '}`)),
 };

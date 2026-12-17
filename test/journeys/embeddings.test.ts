@@ -85,4 +85,9 @@ test('with no OpenAI key, the open model on the server finds by meaning, free', 
   const cos = (a: number[], b: number[]) => a.reduce((s, x, i) => s + x * b[i], 0);
   assert.equal(q.length, 512);
   assert.ok(cos(q, hit) > cos(q, miss) + 0.2, 'the relevant text ranks well above the unrelated one');
+  // A long text is cut to the model's length; a cut through an emoji left half of it, which ended the model and with it
+  // every night's pass at the same text.
+  const cut = await e.embed(['The kiln log. '.padEnd(1999, '.') + '\u{1F525} fired', 'Lunch.']);
+  assert.equal(cut.length, 2);
+  assert.equal((await e.embed(['the glaze \uD83D cracked'], true)).length, 1, 'a query with half an emoji too');
 });
