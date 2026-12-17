@@ -33,7 +33,7 @@ test('only the two chats begun with a pasted setup line go, cut at part 4, once 
   chat(h.home, 2, [['user', 'Set up my hosted dojo with checkout code cs_test_abc', ago(19)]]);
   chat(h.home, 3, [['user', 'my dojo setup broke after the update', ago(3)]]);
   chat(h.home, 4, [
-    ['user', 'Rewrite my private letter', ago(90)],
+    ['user', 'Price the glaze order for the studio', ago(90)],
     ['user', SECOND, ago(2.5)],
   ]); // an old chat resumed: its first message is not the pasted line
   chat(h.home, 5, [
@@ -43,12 +43,12 @@ test('only the two chats begun with a pasted setup line go, cut at part 4, once 
   chat(h.home, 6, [
     ['user', SECOND, ago(2)],
     ['assistant', 'Part 2 of 5, your data.', ago(1.99)],
-    ['assistant', 'Part 4 of 5, your topics: you mostly write about Lantern House.', ago(1.5)],
+    ['assistant', 'Part 4 of 5, your topics: you mostly write about the kiln.', ago(1.5)],
     ['user', 'thanks', ago(1.4)],
   ]);
   chat(h.home, 7, [['user', SECOND, ago(1)]]);
   chat(h.home, 8, [
-    ['assistant', 'Dear landlord, about the rent', ago(4)],
+    ['assistant', 'The kiln quote is ready.', ago(4)],
     ['user', SECOND, ago(2.2)],
   ]); // its first prompt kept only in history: an earlier reply still shows it is not a pasted chat
   await collect(h.archive, liveSteps(h.roots), quiet);
