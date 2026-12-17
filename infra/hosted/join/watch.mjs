@@ -135,12 +135,12 @@ async function trouble(id, e, s, now) {
 async function activity(c, since, until, told) {
   if (TEST.test(c.id)) return; // a trial's failures fail its run
   const Prefix = `customers/${c.id}/telemetry/`;
-  const { keys } = await keysUnder(Prefix, 1, Prefix + since);
+  const { keys, whole } = await keysUnder(Prefix, 1, Prefix + since); // one page; past it, read on next pass
   const all = keys.filter((k) => /^\d/.test(k.key.slice(Prefix.length)) && k.key <= Prefix + until);
   // Two hundred a pass at most, oldest first, so a backlog costs a pass little; the rest from the last one read, next
-  // pass (a page holds a thousand, so a longer window is reached the same way).
+  // pass (and past a page of the listing, the same way).
   const timed = all.slice(0, 200);
-  const more = all.length > 200 || (keys.length >= 1000 && keys.at(-1).key <= Prefix + until);
+  const more = all.length > 200 || (!whole && keys.at(-1).key <= Prefix + until);
   const next = more ? (timed.at(-1) ?? keys.at(-1)).key.slice(Prefix.length) : null;
   const events = (await Promise.all(timed.map((k) => read(k.key).catch(() => null)))).map((o) => o?.body);
   const say = (e) =>
