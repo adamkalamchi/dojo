@@ -18,7 +18,7 @@ D=$PWD old=$(cat .commit 2> /dev/null || true) new=$(infra/mac/fetch.sh --head "
 # A refusal is kept in follow-stuck from its first day, so the collector can tell the owner (watchFollow); following again clears it.
 [ -z "$old" ] || infra/mac/fetch.sh --extends "$old" "$new" || {
   [ -f "$H/follow-stuck" ] || date -u +%FT%TZ > "$H/follow-stuck"
-  echo "$(date -u +%FT%TZ) refused ${new:0:12}: main's history was rewritten" >&2; exit 1
+  echo "$(date +'%F %R %Z') refused ${new:0:12}: main's history was rewritten" >&2; exit 1
 }
 rm -f "$H/follow-stuck"
 # The new code goes beside the running one, gets its packages there, and only then takes its place: a failure leaves
@@ -28,10 +28,10 @@ if [ "$old" != "$new" ]; then
   if cmp -s package-lock.json "$D.next/package-lock.json"; then
     [ ! -d node_modules ] || cp -Rc node_modules "$D.next/" 2> /dev/null || cp -R node_modules "$D.next/"
   elif ! (cd "$D.next" && $NPM_CI); then
-    rm -rf "$D.next"; echo "$(date -u +%FT%TZ) packages failed for ${new:0:12}; still on ${old:0:12}" >&2; exit 1
+    rm -rf "$D.next"; echo "$(date +'%F %R %Z') packages failed for ${new:0:12}; still on ${old:0:12}" >&2; exit 1
   fi
   mv "$D" "$D.old" && mv "$D.next" "$D" && rm -rf "$D.old" && cd "$D"
-  echo "$(date -u +%FT%TZ) updated to ${new:0:12}"
+  echo "$(date +'%F %R %Z') updated to ${new:0:12}"
   [ -f "$HOME/.claude/settings.json" ] && node src/cli.ts hooks --install "$HOME/.claude/settings.json" >/dev/null || true # hooks and guardrails follow main too
   moved=1
 fi
@@ -39,12 +39,12 @@ fi
 A="${DOJO_APPS:-$H/apps}" R="${DOJO_APPS_REPO:-$(jq -r '.apps_repo // empty' "$H/config.json" 2> /dev/null || true)}" # no configuration: no apps
 if [ ! -d "$A/.git" ] && [ -n "$R" ] && git ls-remote -q "$R" main >/dev/null 2>&1 && git clone -q --branch main "$R" "$A"; then
   ln -sfn "$PWD" "$A/core" && moved=1
-  echo "$(date -u +%FT%TZ) apps from $R"
+  echo "$(date +'%F %R %Z') apps from $R"
 elif [ -d "$A/.git" ] && git -C "$A" -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch -q origin main && [ "$(git -C "$A" rev-parse HEAD)" != "$(git -C "$A" rev-parse FETCH_HEAD)" ]; then
   git -C "$A" reset -q --hard FETCH_HEAD && moved=1
-  echo "$(date -u +%FT%TZ) apps updated to $(git -C "$A" rev-parse --short=12 HEAD)"
+  echo "$(date +'%F %R %Z') apps updated to $(git -C "$A" rev-parse --short=12 HEAD)"
 fi
 # Their packages beside core's, then what they need on this Mac beyond packages (a Python tool, say), they install themselves.
-[ -z "$moved" ] || [ ! -d "$A/.git" ] || infra/apps-deps.sh "$A" --omit=dev || echo "$(date -u +%FT%TZ) apps packages failed" >&2
-[ -z "$moved" ] || [ ! -x "$A/setup.sh" ] || "$A/setup.sh" || echo "$(date -u +%FT%TZ) apps setup failed" >&2
+[ -z "$moved" ] || [ ! -d "$A/.git" ] || infra/apps-deps.sh "$A" --omit=dev || echo "$(date +'%F %R %Z') apps packages failed" >&2
+[ -z "$moved" ] || [ ! -x "$A/setup.sh" ] || "$A/setup.sh" || echo "$(date +'%F %R %Z') apps setup failed" >&2
 [ -z "$moved" ] || [ -z "$SERVICE" ] || launchctl kickstart -k "gui/$(id -u)/$SERVICE"
