@@ -256,6 +256,7 @@ export async function work(p: P, open?: Sql) {
   // A hosted server that restarted (a release, a resize) waits locked for its Mac, so the Mac looks every minute from the
   // start, and says it is answering then, not on a tick a large capture holds up past the watch's ten minutes
   // (infra/hosted/join/watch.mjs). Looks never pile up: an S3 request idle two minutes fails (archive/s3.ts).
+  // A Mac's share and S3 keys are read where used (secrets.ts), not loaded by a tick, so the first look needs none.
   const unlock = () => answerUnlocks(console.log, true).catch((e) => console.log(`unlock failed: ${e}`));
   if (COLLECTOR) void (unlock(), setInterval(unlock, 60_000)); // now, then each minute whether this look returns or not
   let running: Promise<void> | null = null; // a slow tick is never overlapped by the next
