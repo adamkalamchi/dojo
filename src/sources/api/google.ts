@@ -57,63 +57,6 @@ export async function gcall<T>(account: string, url: string, c: { method?: strin
   return (type.includes('json') ? r.json() : /^text\/|csv/.test(type) ? r.text() : r.arrayBuffer()) as Promise<T>; // JSON, text (a Docs export, a CSV) or bytes (an Excel file)
 }
 
-const GMAIL = 'https://gmail.googleapis.com/gmail/v1/users/me';
-const OVERLAP_S = 24 * 3600;
-const PER_TICK = 400; // bounded work per tick; a backfill continues next tick
-
-/**
- * Gmail: every message (text parts and headers; attachments as metadata) since the cursor,
- * one day of overlap so nothing at a boundary is missed. Known ids are not fetched again.
- */
-export async function captureGmail(a: Archive, w: Writer, account: string, get = gget) {
-  const from = Date.parse(process.env.DOJO_GMAIL_SINCE ?? '1990-01-01') / 1000; // all of it, mail imported from before Gmail too
-  const ck = `gmail:${account}`;
-  type Cursor = { since: number; from?: number; started?: number; upto?: number };
-  const c = a.cursor<Cursor>(ck),
-    resume = c && (c.from ?? Infinity) <= from ? c : undefined; // a cursor that started later passes over the history before it
-  const since = resume?.since ?? from,
-    started = resume?.started ?? Math.floor(Date.now() / 1000);
-  const walk = (q: string, room: number) => walkMail(a, w, { account, q, room }, get);
-  // A pass too big for one tick goes on down from the oldest mail it reached; the mail since it began comes first.
-  const fresh = resume?.upto ? await walk(`after:${started - OVERLAP_S}`, PER_TICK) : { added: 0 };
-  const before = resume?.upto ? ` before:${resume.upto + OVERLAP_S}` : '';
-  const back = await walk(`after:${since - OVERLAP_S}${before}`, PER_TICK - fresh.added);
-  w.setCursor(ck, back.done ? { since: started, from } : { since, from, started, upto: back.oldest ?? resume?.upto });
-  return fresh.added + back.added;
-}
-
-/** Down one range of the mailbox, newest first, storing what is new, up to `room` messages: done when it reached the
- * range's end, else the oldest date (seconds) it stored. */
-async function walkMail(a: Archive, w: Writer, r: { account: string; q: string; room: number }, get: typeof gget) {
-  let page: string | undefined,
-    added = 0,
-    oldest: number | undefined;
-  do {
-    const q = new URLSearchParams({
-      q: r.q,
-      maxResults: '500',
-      includeSpamTrash: 'true',
-      ...(page ? { pageToken: page } : {}),
-    });
-    const list = await get<{ messages?: { id: string }[]; nextPageToken?: string }>(
-      r.account,
-      `${GMAIL}/messages?${q}`,
-    );
-    for (const { id } of list.messages ?? []) {
-      const key = `${r.account}:${id}`;
-      if (a.hasKey('gmail', key)) continue;
-      if (added >= r.room) return { added, oldest, done: false };
-      const m = await get<{ internalDate?: string }>(r.account, `${GMAIL}/messages/${id}?format=full`);
-      const t = Number(m.internalDate ?? 0);
-      oldest = Math.min(oldest ?? Infinity, Math.floor(t / 1000));
-      const at = m.internalDate ? new Date(t).toISOString() : null;
-      if (await w.put({ source: 'gmail', kind: 'message', key, at, body: JSON.stringify(m) })) added++;
-    }
-    page = list.nextPageToken;
-  } while (page);
-  return { added, oldest, done: true };
-}
-
 type Person = {
   resourceName: string;
   names?: { displayName?: string }[];

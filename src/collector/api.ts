@@ -1,7 +1,8 @@
 import { apps } from '../apps.ts';
 import type { Archive, Writer } from '../archive/store.ts';
 import { putSsmSecret, secret, secretList } from '../secrets.ts';
-import { captureCalendar, captureContacts, captureGmail, captureMeet } from '../sources/api/google.ts';
+import { captureGmail } from '../sources/api/gmail.ts';
+import { captureCalendar, captureContacts, captureMeet } from '../sources/api/google.ts';
 import { captureClaudeWeb, claudeWebHere } from '../sources/claude-web.ts';
 import type { Step } from './run.ts';
 

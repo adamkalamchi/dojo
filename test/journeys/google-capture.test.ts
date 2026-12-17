@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withArchive } from '../../src/archive/serial.ts';
 import { fromContactCards } from '../../src/index/normalize/docs.ts';
-import { captureContacts, captureGmail } from '../../src/sources/api/google.ts';
+import { captureGmail } from '../../src/sources/api/gmail.ts';
+import { captureContacts } from '../../src/sources/api/google.ts';
 import { makeHome } from '../fixtures.ts';
 
 const ACCT = 'ann@example.com';
@@ -45,10 +46,52 @@ test('Gmail: a history too big for one tick goes on down from where it stopped, 
   const mail: Record<string, string> = {};
   for (let i = 0; i < 450; i++) mail[`m${i}`] = new Date(Date.UTC(2010, 0, 1 + i * 3)).toISOString();
   const run = () => withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, gmail([], mail)));
-  assert.equal(await run(), 400, 'one tick: the newest 400');
-  mail.fresh = new Date().toISOString();
-  assert.equal(await run(), 51, 'the new message, then the 50 oldest');
+  process.env.DOJO_GMAIL_MS = '0'; // a tick whose time is up after its first reads
+  try {
+    assert.equal(await run(), 5, 'one tick: the newest 5, read at once');
+    mail.fresh = new Date().toISOString();
+    assert.equal(await run(), 7, 'the new message, then the next 6: one more at once after a tick Gmail never slowed');
+  } finally {
+    delete process.env.DOJO_GMAIL_MS;
+  }
+  assert.equal(await run(), 439, 'the rest, within the time');
   assert.equal(await run(), 0, 'all of it, once');
+});
+
+test('Gmail: told to slow down, it stops reading for the tick and reads half as many at once after', async () => {
+  const h = makeHome();
+  const mail: Record<string, string> = {};
+  for (let i = 0; i < 40; i++) mail[`m${i}`] = new Date(Date.UTC(2010, 0, 1 + i)).toISOString();
+  const fast = gmail([], mail);
+  let busy = true;
+  const slow = (async (acct: string, url: string) => {
+    if (busy && url.includes('/messages/m30')) throw Object.assign(new Error('google 429'), { status: 429 });
+    return fast(acct, url);
+  }) as typeof fast;
+  const at = () => withArchive(h.archive, async (a) => a.cursor<{ at_once: number }>(`gmail:${ACCT}`)?.at_once);
+  const run = () => withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, slow));
+  assert.equal(await run(), 9, 'up to the batch Gmail refused part of: m39 to m35, then m34 to m31');
+  assert.equal(await at(), 2, 'five at once, halved');
+  busy = false;
+  assert.equal(await run(), 31, 'the rest next tick');
+});
+
+test('Gmail: a refused read never lets the backfill pass it, wherever it is in its batch', async () => {
+  const h = makeHome();
+  const mail: Record<string, string> = {};
+  for (let i = 0; i < 40; i++) mail[`m${i}`] = new Date(Date.UTC(2010, 0, 1 + i * 10)).toISOString(); // ten days apart
+  const fast = gmail([], mail);
+  let tries = 0;
+  const once = (async (acct: string, url: string) => {
+    // Gmail says slow down once, to the newest message of the second batch
+    if (url.includes('/messages/m34') && !tries++) throw Object.assign(new Error('google 429'), { status: 429 });
+    return fast(acct, url);
+  }) as typeof fast;
+  const run = () => withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, once));
+  let n = 0;
+  for (let t = 0; t < 4; t++) n += await run();
+  assert.equal(n, 40, 'every message, the refused one too');
+  assert.ok(await withArchive(h.archive, async (a) => a.hasKey('gmail', `${ACCT}:m34`)));
 });
 
 test('contacts from Google: each one a card across pages, once, and an edit is a new version', async () => {

@@ -1,9 +1,10 @@
 {
-  "core_lines": 12261,
+  "core_lines": 12291,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-17: core 12261 -> 12291 (+30) for Gmail read as fast as Gmail allows each account: by time, not a count of 400 a tick, several at once, one more each tick it never said slow down and half after it did, learned per account, in its own module (gmail.ts); from the owner's approval of up to 100 lines for speed.",
     "2026-12-17: core 12242 -> 12261 (+19) for setup-chat sharing's last review: a chat with any earlier turn never qualifies, the owner's placeholder is no known person, a long paste goes as its length, the cut is the earliest part 4, times compared in UTC, more key, password and home-path forms, approved by the owner.",
     "2026-12-17: core 12234 -> 12242 (+8) for setup-chat sharing that can send only the two chats begun with the pasted setup lines, cut before part 4, once the people they know can be taken out, approved by the owner.",
     "2026-12-17: core 12224 -> 12234 (+10) for a hosted customer told at each session start, from 90% of the monthly limit they set for dojo's model work, what stops at it and how to raise it, approved by the owner.",
