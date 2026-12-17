@@ -5,7 +5,7 @@
 // before each commit: .githooks/pre-commit sends the staged diff to the server's review_change tool. The review also
 // checks the added lines against the hashed private names (src/privacy.ts), whose key and list only the server holds,
 // so a Mac's commit is checked against them too with no secret on the Mac.
-//   node ci/review.ts <diff file> [--whole]  exits 1 when it finds something, naming the lines; --whole: a whole tree, privacy only
+//   node ci/review.ts <diff file> [--whole]  exits 1 when something blocks, naming the lines; --whole: a whole tree, privacy only
 //   node ci/review.ts --check          a planted paraphrase and a planted bug must be found, and clean changes must pass
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -80,15 +80,18 @@ export async function review(change: string): Promise<Finding[]> {
   return found;
 }
 
+/** The findings that hold a change, not its notes. */
+const blocking = async (change: string) => (await bugs(change)).filter((f) => f.blocks);
+
 async function check() {
   const planted = await review(
     "+++ b/src/x.ts\n+// the owner's kiln ran forty degrees hot at the June firing, so refire the bowls\n",
   );
   const clean = await review('+++ b/src/x.ts\n+// a summary is rewritten only when its own inputs change\n');
-  const bug = await bugs(
+  const bug = await blocking(
     'diff --git a/src/x.ts b/src/x.ts\n+++ b/src/x.ts\n+/** Pages through every message since the cursor. */\n+export async function pull(since: string) {\n+  const page = await fetchPage(since).catch(() => []);\n+  await save(page);\n+  await setCursor(new Date().toISOString());\n+}\n',
   );
-  const fine = await bugs(
+  const fine = await blocking(
     'diff --git a/src/x.ts b/src/x.ts\n+++ b/src/x.ts\n+/** Two numbers added. */\n+export const add = (a: number, b: number) => a + b;\n',
   );
   console.log(
@@ -104,12 +107,16 @@ type Finding = { file: string; why: string };
 export async function readChange(change: string, whole = false): Promise<{ text: string; blocked: boolean }> {
   const personal = await review(change),
     defects = whole ? [] : await bugs(change); // a whole tree is no change: its bugs are not this push's to block on
-  const all = [...personal.map((f) => ['personal', f] as const), ...defects.map((f) => ['bug', f] as const)];
+  const all = [
+    ...personal.map((f) => ['personal', f] as const),
+    ...defects.map((f) => [f.blocks ? 'bug' : 'note', f] as const), // a note: an accepted trade-off, shown, not held
+  ];
+  const held = all.filter(([kind]) => kind !== 'note').length;
   const text = [
-    ...all.map(([kind, f]) => `${kind}, in ${f.file}: ${f.why.replace(/\s+/g, ' ')}`), // one line each: a reply cannot print the passing line
-    all.length ? `review: ${all.length} found; the change does not land` : 'review: nothing personal',
+    ...all.map(([kind, f]) => `${kind}, in ${f.file.replace(/\s+/g, ' ')}: ${f.why.replace(/\s+/g, ' ')}`), // one line each: a reply cannot print the passing line
+    held ? `review: ${held} found; the change does not land` : 'review: nothing personal',
   ].join('\n');
-  return { text, blocked: all.length > 0 };
+  return { text, blocked: held > 0 };
 }
 
 if (import.meta.main) {

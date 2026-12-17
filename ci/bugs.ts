@@ -1,11 +1,13 @@
 // A second, independent reader of each change, before it lands: the author's own tests share the author's blind spots,
 // and the bugs that reached customers were ones a reader given only the code would have asked about (a failure path, a
 // large input, a step taken out of order). It reads the change with its surrounding lines against the house rules
-// (CLAUDE.md) and blocks only on a defect it can name a concrete failure for; style is the other gates' job. It runs
-// with the privacy review (review.ts), on the same server, key and `review` budget. Text before the first file's diff is
-// read as the author's note; a finding the author holds is wrong is argued to the reviewer (there, or in a comment in the
-// code saying why), never around it. A reply that never came (a cut-off, a timeout) warns and does not block: the answer to
-// an identical input is never paid for twice (src/llm/models.ts), so blocking would hold that change for good.
+// (CLAUDE.md) and blocks only on a defect it can name a concrete failure for; style is the other gates' job, and a
+// trade-off the change already names and accepts, or one it judges fine itself, is shown as a note that does not
+// block. It runs with the privacy review (review.ts), on the same server, key and `review` budget. Text before the
+// first file's diff is read as the author's note; a finding the author holds is wrong is argued to the reviewer (there,
+// or in a comment in the code saying why), never around it. A reply that never came (a cut-off, a timeout) warns and
+// does not block: the answer to an identical input is never paid for twice (src/llm/models.ts), so blocking would hold
+// that change for good.
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { dojoHome } from '../src/config.ts';
@@ -15,7 +17,7 @@ import { ask } from '../src/llm/models.ts';
 const CHUNK = 150_000; // characters of change per call, cut between files
 const MODEL = 'claude-opus-5-5';
 const MAX_OUT = 16_000; // the longest reply a call allows (src/llm/models.ts): a long list is not cut off
-const Found = z.object({ found: z.array(z.object({ file: z.string(), why: z.string() })) });
+const Found = z.object({ found: z.array(z.object({ file: z.string(), why: z.string(), blocks: z.boolean() })) });
 
 const RULES = readFileSync(new URL('../CLAUDE.md', import.meta.url), 'utf8');
 const SYSTEM = `You are an independent reviewer of a change to dojo, a product whose customers' servers run this code
@@ -26,7 +28,10 @@ silent, an unbounded cost, or work that does not do what its own comments say. F
 state that triggers it (a large or empty input, a failure of a network call, a step out of order, a retry, two at once).
 A broken house rule above is a defect too. Never list style, naming, a missing test or a guess you cannot tie to a
 trigger, and never something the surrounding lines already handle. Name only a file from a "+++ b/" line. For each give
-its file and why: the trigger, then what goes wrong, in one or two sentences. Return {"found": []} when there is none.`;
+its file and why: the trigger, then what goes wrong, in one or two sentences, and blocks: true. Give blocks: false, a
+note that does not hold the change, only to what you yourself judge acceptable after all, or to a cost, speed or retry
+trade-off the author's note or a comment in the change already names and accepts, when nothing is lost, broken or
+charged past an approved budget. A defect you are unsure of still blocks. Return {"found": []} when there is none.`;
 
 /** The author's note, then the change in pieces that each fit one call, cut where a file's diff begins (a file too
  * large for one call goes in several, all of it read). */
@@ -45,7 +50,7 @@ function pieces(change: string): { note: string; parts: string[] } {
 
 /** The defects a change adds, each with its file and its trigger; its pieces are read at once, so a large change still
  * answers within the pre-commit hook's wait. */
-export async function bugs(change: string): Promise<{ file: string; why: string }[]> {
+export async function bugs(change: string): Promise<{ file: string; why: string; blocks: boolean }[]> {
   const home = dojoHome(),
     { note, parts } = pieces(change);
   const read = async (part: string) => {
