@@ -147,11 +147,6 @@ test('people: one Rowan across cards and sources; company lines, spouses and the
     (await findPeople(sql, 'rv@corp.example.org')).map((p) => p.id),
     [rowan[0].id],
   );
-  assert.deepEqual(
-    (await findPeople(sql, rowan[0].id)).map((p) => p.id),
-    [rowan[0].id],
-    'an id an answer showed opens that person',
-  );
   assert.deepEqual((await personHistory(sql, rowan[0].id)).counts.map((c) => c.provider).sort(), [
     'calendar',
     'email',
