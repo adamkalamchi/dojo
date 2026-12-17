@@ -43,7 +43,9 @@ const RESERVED = new Set(
   downloads console dashboard portal cloud server hosted ops internal root owner robot robotdojo miyagi git ci hooks
   webhooks community forum events`.split(/\s+/),
 );
-const named = (n) => NAME.test(String(n)) && !RESERVED.has(n);
+const named = (n) => typeof n === 'string' && NAME.test(n) && !RESERVED.has(n); // String(undefined) would pass
+const taken = (n) => `${n} is taken; choose another name`;
+const naming = (n) => (typeof n === 'string' && NAME.test(n) ? taken(n) : NAMING); // why named() refused it
 const CLAIM = /^[0-9a-f]{64}$/; // the claim secret join.sh makes: 32 random bytes, hex
 const CHECKOUT = /^cs_(live|test)_[A-Za-z0-9]{10,250}$/; // a Stripe Checkout session's id, as the after-payment page shows it
 const CODE = /^dojo_[0-9a-f]{32}$/; // an owner's invite code (invite)
@@ -51,11 +53,10 @@ const CODE = /^dojo_[0-9a-f]{32}$/; // an owner's invite code (invite)
 /** The name is free: well formed, not reserved, never used (the bucket keeps every old customer's shares), and no
  * address in the zone yet. */
 async function free(name, list) {
-  if (!named(name)) throw fail(400, NAMING);
+  if (!named(name)) throw fail(400, naming(name));
   const used = await s3.send(new ListObjectsV2Command({ Bucket: BUCKET, Prefix: `customers/${name}/`, MaxKeys: 1 }));
   const inDns = await lookup(address(name)).then(Boolean, () => false); // an address the operator already uses
-  if (list.some((c) => c.id === name) || used.KeyCount || inDns)
-    throw fail(409, `${name} is taken; choose another name`);
+  if (list.some((c) => c.id === name) || used.KeyCount || inDns) throw fail(409, taken(name));
 }
 
 const record = (id) => ({ id, bucket: BUCKET, url: `https://${address(id)}` });
@@ -228,7 +229,7 @@ function wellFormed(route, e) {
     throw malformed('the body is not JSON');
   }
   const name = route === '/claim' ? b?.name : b?.id;
-  if (!named(name)) throw malformed(NAMING);
+  if (!named(name)) throw malformed(naming(name));
   if (!CLAIM.test(String(b.claim))) throw malformed('a claim secret is 64 hex characters');
   if (route === '/claim' && !CHECKOUT.test(String(b.checkout)) && !CODE.test(String(b.checkout)))
     throw malformed('that is not a checkout id or an invite code; copy it again from the page after payment');
