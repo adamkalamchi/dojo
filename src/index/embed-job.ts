@@ -32,8 +32,9 @@ type Row = { text_hash: string; text: string };
 /** A request, or when it fails, each half of it in turn, down to one text: a text that fails alone is set aside
  * (dead-letter.ts), found in about twice log2(batch) requests; two in a row are the embedder or the store, and stop the
  * pass after about log2(batch) more. Each request is budget-checked before and recorded as spent once answered: a
- * request that failed was not billed, so a text is paid once by the request that stored it; only one whose store
- * failed after the embedder answered is paid again, on its retry. A half stored before an outage is kept. */
+ * request that failed was not billed, so a text is paid once by the request that stored it. A request whose store
+ * failed after the embedder answered is paid, and its texts again in each half it splits into (two failures in a row
+ * end that) and on a later retry. A half stored before an outage is kept. */
 async function embedChunk(sql: Sql, p: Pick<Paths, 'archive' | 'home'> & { run: Run }, e: Paid, c: Row[]) {
   const paid = { ...e, embed: (t: string[]) => e.embed(t).then((v) => (spend(p.home, e, t.length), v)) };
   const cost = (rows: Row[]) => (rows.reduce((s, r) => s + Math.ceil(r.text.length / 4), 0) * e.usdPerM) / 1e6;
