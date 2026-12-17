@@ -36,7 +36,7 @@ const RULES: [RegExp, string | ((m: string) => string)][] = [
   [/\/Users\/[^/\n]+/g, '/Users/~'],
 ];
 
-/** Every word of these names, folded (case, accents, apostrophes), so "Renee" and "RENÉE" both match "Renée". */
+/** Every word of these names, folded (case, accents, apostrophes), so a name matches however it is typed. */
 export const nameWords = (names: string[]) =>
   new Set(names.flatMap((n) => fold(n).split(/[\s'-]+/)).filter((w) => /^\p{L}{2,}$/u.test(w)));
 

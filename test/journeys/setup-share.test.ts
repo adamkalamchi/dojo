@@ -75,7 +75,7 @@ test('what leaves is scrubbed of what points to them', () => {
     'A token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln here.',
     'my password is hunter2, pin: 4821 and token=abc',
     'Ran /Users/Rowan Vale/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
-    'Renee LARK and juniper said hi; rowan too.',
+    'renee LARK and juniper said hi; rowan too.',
   ];
   const sent = [
     'Mail [email] or call [number].',
