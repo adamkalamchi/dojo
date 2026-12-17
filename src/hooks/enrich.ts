@@ -3,6 +3,7 @@
 // email, calendar, meetings, messages, notes, documents) for the message and the thread's goal.
 // Bounded in size, never in time (a cutoff would discard memory already waited for); evidence already
 // shown in this thread is not repeated.
+import { day } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { hybridSearch } from '../index/hybrid.ts';
 import { distinctive } from '../index/lexicon.ts';
@@ -36,7 +37,7 @@ export function words(text: string): string[] {
 
 /** A long record shows its card (what it was and why it matters); anything else, the passage that matched. */
 const line = (h: Hit, n: number, card?: string) =>
-  `[${n}] ${h.at ? h.at.toString().slice(0, 10) : 'undated'} ${h.provider}${h.title ? ` "${h.title.slice(0, 80)}"` : ''}: ` +
+  `[${n}] ${h.at ? day(h.at) : 'undated'} ${h.provider}${h.title ? ` "${h.title.slice(0, 80)}"` : ''}: ` +
   `${
     card
       ? `${uncited(card).replace(/\s+/g, ' ').slice(0, SHOWN)}`

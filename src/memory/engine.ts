@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { day } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import type { DojoEvent } from '../index/types.ts';
 import { BudgetError, costUsd, inputOf, paidInputs, requireBudget, recordCall } from '../llm/budget.ts';
@@ -28,7 +29,7 @@ export async function standing(sql: Sql, s: Subject, until: string | null = null
      order by at desc limit 200) x order by at`,
       [s.key, s.facet, until],
     )
-  ).rows.map((x) => `- ${new Date(x.at).toISOString().slice(0, 10)} ${x.text}`);
+  ).rows.map((x) => `- ${day(x.at)} ${x.text}`);
   return (
     [seed && `The owner's own baseline:\n${seed}`, lines.length ? lines.join('\n') : ''].filter(Boolean).join('\n\n') ||
     undefined

@@ -1,5 +1,6 @@
 import type { McpServer, ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ZodRawShapeCompat } from '@modelcontextprotocol/sdk/server/zod-compat.js';
+import { day, local } from '../config.ts';
 import type { Hit, SessionRow } from '../index/query.ts';
 
 // Tools that change nothing, marked read-only so a client can group them and run them without asking.
@@ -22,7 +23,7 @@ export const cut = (t: string, max: number, ask: string) =>
 // The current time as an ISO string, the timestamp every archive event carries.
 export const now = () => new Date().toISOString();
 
-export const day = (v: string | Date | null) => (v ? new Date(v).toISOString().slice(0, 10) : '????-??-??');
+export { day } from '../config.ts';
 const clean = (s: string) => s.replace(/\s+/g, ' ').trim();
 
 export const fmtHits = (hits: Hit[]) =>
@@ -53,7 +54,7 @@ export function fmtSession(
       (from ? '…' : '') +
       t.text.slice(from, from + MAX_TURN) +
       (t.text.length > from + MAX_TURN ? ` …[truncated; read on with at=${from + MAX_TURN}]` : '');
-    return `## ${t.role} ${t.at ? new Date(t.at).toISOString().slice(0, 16) : ''}\n${tx}`;
+    return `## ${t.role} ${t.at ? local(new Date(t.at)).slice(0, 17) : ''}\n${tx}`;
   });
   return [head, ...body].join('\n\n');
 }

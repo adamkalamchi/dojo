@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pinsOf, send } from '../hooks/dojo-hook.mjs';
@@ -48,6 +48,24 @@ export const persona = () => [PERSONA, ...((owner().persona as string[]) ?? []).
 export function owner(): Owner {
   return (parse(secret('DOJO_OWNER', 'Dojo owner settings') ?? '{}') ?? {}) as Owner;
 }
+
+/** The owner's time zone: the one their Mac last reported (x-dojo-zone on its hooks), so it follows them as they travel,
+ * else their `timezone` setting, else UTC. Every day and hour dojo names or schedules is one there. */
+let reported: string | undefined;
+export const zone = (home = dojoHome()) =>
+  (reported ??= existsSync(join(home, 'zone')) ? readFileSync(join(home, 'zone'), 'utf8').trim() : '') ||
+  ((owner().timezone as string) ?? 'UTC');
+export function reportZone(home: string, z: unknown) {
+  if (typeof z === 'string' && z !== reported && Intl.supportedValuesOf('timeZone').includes(z))
+    writeFileSync(join(home, 'zone'), (reported = z));
+}
+const at = (o: Intl.DateTimeFormatOptions, t: Date, l = 'en-CA') =>
+  new Intl.DateTimeFormat(l, { ...o, timeZone: zone() }).format(t);
+/** "2031-03-11, 21:40:00" where the owner is, and the day a time falls on there. */
+export const local = (t: Date) => at({ dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }, t);
+export const day = (v: string | Date | null) => (v ? local(new Date(v)).slice(0, 10) : '????-??-??');
+/** The owner's clock, on every turn: an agent's own is often in another zone. */
+export const now = () => `Now: ${at({ dateStyle: 'full', timeStyle: 'short' }, new Date(), 'en-US')} (${zone()}).`;
 
 /** s3.prefix: a hosted customer's place in the shared bucket, whose copy is sealed (archive/seal.ts). */
 export type UserConfig = { s3?: { bucket: string; region?: string; prefix?: string }; url?: string };

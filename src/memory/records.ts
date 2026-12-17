@@ -1,6 +1,7 @@
 // A meeting or long document gets a card, written from its cleaning (clean.ts) and the record with names put right, never
 // other memories. Each step (cleaning, then the card) goes as one batch at half price; a later tick files it.
 import { z } from 'zod';
+import { day } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { MEETINGS } from '../index/providers.ts';
 import { costUsd, inputOf, paidInputs, recordSpend, room, type PRICES } from '../llm/budget.ts';
@@ -61,7 +62,7 @@ export const SHOWN = 700;
 const size = (text: string) => Math.max(1000, Math.round(text.length * 0.06));
 const cardPrompt = (r: Rec, c: Clean, text: string) =>
   [
-    `Write the card for one record in the owner's memory: a ${r.provider} record${r.title ? ` titled "${r.title}"` : ''} from ${new Date(r.at).toISOString().slice(0, 10)}${c.meeting ? `, the meeting "${c.meeting}"` : ''}.`,
+    `Write the card for one record in the owner's memory: a ${r.provider} record${r.title ? ` titled "${r.title}"` : ''} from ${day(r.at)}${c.meeting ? `, the meeting "${c.meeting}"` : ''}.`,
     `An assistant reads this card in chat instead of the transcript, to answer what the owner will ask about this meeting: who was there and what they want, what was decided, who owes what by when, the numbers, the main argument or advice, what is open, and what changed. Make it the most useful text per character: about ${size(text)} characters, ending on a whole sentence; never pad, and say nothing the record doesn't. Keep every person, company and idea named, as a full list. The first ${SHOWN} are all most answers see, so put the meeting's point, the other side (name, role, company, what they want and their limits) and the decisions and commitments there, then the detail.`,
     "Dense plain sentences, no headings, no filler, nothing restated. Build on the facts below, which were checked against the record's words; use the corrected record only for detail it confirms. Use the names as the facts and corrections write them, never as notes an AI wrote at the top of the record, which mishear names too. Cover both sides as the conversation went: what the owner said, advised, argued and decided counts as much as what the others did. Nothing outside this record.",
     c.speakers.length ? `\nSpeakers: ${c.speakers.map((s) => `${s.label} = ${s.name}`).join('; ')}` : '',

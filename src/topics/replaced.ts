@@ -3,6 +3,7 @@
 // ("supersedes", "replaces", "instead of", "no longer", "removed", "dropped") replaces the older decisions in its topic
 // that share the most words with it, counting a date it names as strong evidence ("the 03-11 rule"), and only when
 // it echoes enough of what is distinctive in the old one.
+import { day } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import type { Hit } from '../index/query.ts';
 
@@ -56,7 +57,7 @@ export async function current(sql: Sql, hits: Hit[]): Promise<Hit[]> {
         ...h,
         session_id: id,
         at: n.by_at,
-        snippet: `${n.by_text} (replaces the ${h.at ? new Date(h.at).toISOString().slice(0, 10) : 'older'} decision: ${h.snippet.replace(/<\/?b>/g, '').slice(0, 160)})`,
+        snippet: `${n.by_text} (replaces the ${h.at ? day(h.at) : 'older'} decision: ${h.snippet.replace(/<\/?b>/g, '').slice(0, 160)})`,
       });
   }
   return out;

@@ -1,3 +1,4 @@
+import { day } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { cite } from './cite.ts';
 import { evidenceSql, facetOf, rels, type Facet, type Subject } from './facets.ts';
@@ -119,12 +120,7 @@ export const fmtMaterial = (items: Material[]) =>
     .join('\n\n---\n\n');
 
 export const fmtEvidence = (items: Item[]) =>
-  items
-    .map(
-      (i) =>
-        `[${i.n}] ${i.at ? new Date(i.at).toISOString().slice(0, 10) : '????'} ${i.provider} — ${i.title ?? '(untitled)'}: ${i.text}`,
-    )
-    .join('\n');
+  items.map((i) => `[${i.n}] ${day(i.at)} ${i.provider} — ${i.title ?? '(untitled)'}: ${i.text}`).join('\n');
 
 /** A summary's baseline in SQL (see engine.ts baseline): its base tag, an older summary's upto tag, or its write time. */
 const BASELINE = `coalesce((select substr(x, 6)::timestamptz from unnest(m.sources) x where x like 'base:%' limit 1),

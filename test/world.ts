@@ -102,6 +102,7 @@ export const WORDS = [
   'Graphiti',
   'Haiku',
   'Homebrew',
+  'Intl',
   'Linux',
   'Metaphone',
   'Miyagi',

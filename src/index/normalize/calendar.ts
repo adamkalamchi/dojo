@@ -1,7 +1,7 @@
 /** Calendar events from Google's API and the old database: one document per event, every copy one meeting. */
 import type { Stored } from '../../archive/types.ts';
 import { createHash } from 'node:crypto';
-import { owner } from '../../config.ts';
+import { local } from '../../config.ts';
 import { EMPTY, iso, parse, type Derived, type Ident } from '../types.ts';
 import { attendees, doc } from './docs.ts';
 
@@ -22,11 +22,6 @@ export function eventKey(title: unknown, start: string | null, day?: string | nu
   return when ? `event:${createHash('sha256').update(`${t}\u0000${when}`).digest('hex').slice(0, 24)}` : null;
 }
 
-// "2031-03-11, 00:00:00" in the owner's calendar time zone: their setting `timezone` (UTC when unset), read once.
-const ZONED = { dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' } as const;
-let zone: Intl.DateTimeFormat | undefined;
-export const local = (t: Date) =>
-  (zone ??= new Intl.DateTimeFormat('en-CA', { ...ZONED, timeZone: (owner().timezone as string) ?? 'UTC' })).format(t);
 /** The date of a start that falls exactly on midnight, UTC or the owner's; null for any other time. */
 function midnightDay(start: string): string | null {
   const t = new Date(start);

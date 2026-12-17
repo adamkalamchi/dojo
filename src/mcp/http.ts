@@ -7,7 +7,7 @@ import { ingestLines, onPrompt, onSessionStart, onStop, onSubagentStart, type Ct
 import { buildServer } from './server.ts';
 import { oauth, sameSecret } from './oauth.ts';
 import { connectLink, finishConnect } from '../connect/google.ts';
-import { publicUrl, type paths as Paths } from '../config.ts';
+import { type paths as Paths, publicUrl, reportZone } from '../config.ts';
 import { appRoute } from '../apps.ts';
 import { keepBytes } from '../act/keep.ts';
 import { active } from '../hosted/telemetry.ts';
@@ -93,6 +93,7 @@ async function dispatch(sql: Sql, p: P, req: IncomingMessage, res: ServerRespons
     return json(res, (e as Error).message === 'too_large' ? 413 : 400, { error: 'invalid_json' });
   }
   active();
+  reportZone(p.home, req.headers['x-dojo-zone']);
   if (url === '/mcp') return mcp(buildServer(sql, p, req.headers.host), req, res, body);
   const h = HOOKS[url];
   if (!h) return json(res, 404, { error: 'not_found' });

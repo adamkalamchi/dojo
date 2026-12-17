@@ -10,8 +10,7 @@ import { withArchive } from './archive/serial.ts';
 import { drainSpool } from './archive/spool.ts';
 import { apiSteps, claudeWebSteps } from './collector/api.ts';
 import { appleSteps, collect, liveSteps } from './collector/run.ts';
-import { owner, type paths as Paths, userConfig } from './config.ts';
-import { local } from './index/normalize/calendar.ts';
+import { local, owner, type paths as Paths, userConfig } from './config.ts';
 import { rebuildPeople } from './graph/people.ts';
 import { kv, openSql, setKv, type Sql } from './index/db.ts';
 import { deriveInto } from './index/derive.ts';
@@ -46,7 +45,7 @@ const DERIVE_MS = 3 * 60 * 1000; // index at most ~3 min per tick; capture never
 const PEOPLE_MIN_MS = 30 * 60 * 1000; // people rebuild at most every 30 min, when new data arrived
 const PEOPLE_MS = 24 * 60 * 60 * 1000; // and at least daily
 const DREAM = process.env.DOJO_DREAM === '1'; // the cloud server rewrites topic memories nightly
-const DREAM_HOUR = 3; // the owner's night, in their time zone (the `timezone` setting)
+const DREAM_HOUR = 3; // the owner's night, in their time zone (config.ts, zone)
 const DIGEST_HOUR = 8; // and their morning
 const ranOn = new Map<string, string>(); // job -> the period (UTC day or hour) it last ran in
 

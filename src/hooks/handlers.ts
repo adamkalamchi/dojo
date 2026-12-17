@@ -2,7 +2,7 @@ import { enrich, topicDoc } from './enrich.ts';
 import { currentGoal } from '../threads/thread.ts';
 import { deriveInto } from '../index/derive.ts';
 import { parse, textOf, type DojoEvent } from '../index/types.ts';
-import { owner, persona } from '../config.ts';
+import { now, owner, persona } from '../config.ts';
 import { apps } from '../apps.ts';
 import { activePrefs } from '../mcp/topic-tools.ts';
 import { styleViolations } from '../persona/persona.ts';
@@ -94,6 +94,7 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
     [
       persona(),
       `Topic: ${topic ?? 'none yet'}. session_id=${session}${tags && '\n' + tags}`,
+      now(),
       note,
       slip,
       thread,

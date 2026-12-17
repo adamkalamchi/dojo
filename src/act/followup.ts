@@ -1,6 +1,7 @@
 // After a call: everything the owner needs to write it up, gathered by code, not by a model. The latest
 // meeting with the person or company in full, the recent email both ways, how often they message, and
 // what is already known about them. The chat writes the note; Gmail or an app takes it from there.
+import { day, local } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { TEXTS_SQL } from '../index/providers.ts';
 import type { Subject } from '../memory/facets.ts';
@@ -28,7 +29,6 @@ function touching(subj: Subject): Who | null {
 
 type Row = { id: string; provider: string; title: string | null; at: string | null; sent: boolean };
 type Text = { at: string | null; title: string | null; text: string };
-const day = (v: string | null) => (v ? new Date(v).toISOString().slice(0, 10) : '????-??-??');
 
 /** The subject's newest sessions from these providers. */
 async function latest(sql: Sql, [cond, id]: Who, providers: string[], limit: number): Promise<Row[]> {
@@ -102,10 +102,7 @@ const emailPart = (emails: Row[], mail: Map<string, string>) => [
 const textPart = (msgs: Text[]) => [
   `\n## Last ${msgs.length} texts, every number and shared group, oldest first`,
   ...(msgs.length
-    ? msgs.map(
-        (m) =>
-          `- ${m.at ? new Date(m.at).toISOString().slice(0, 16).replace('T', ' ') : '?'} [${m.title ?? 'text'}] ${m.text}`,
-      )
+    ? msgs.map((m) => `- ${m.at ? local(new Date(m.at)).slice(0, 17) : '?'} [${m.title ?? 'text'}] ${m.text}`)
     : ['None.']),
 ];
 

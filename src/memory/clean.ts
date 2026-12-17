@@ -1,6 +1,7 @@
 // Cleaning (Graphiti's episode pattern): a long record is read against the graph before anything reasons over it. Names are corrected,
 // speakers named, and what was said becomes facts carrying the record's own words; a fact whose words are not there is dropped.
 import { z } from 'zod';
+import { day } from '../config.ts';
 import type { Sql } from '../index/db.ts';
 import { commit } from '../topics/apply.ts';
 import { webNames } from './web-names.ts';
@@ -57,7 +58,7 @@ async function roster(sql: Sql, r: Rec, near: string[]): Promise<string> {
 
 const prompt = (r: Rec, owner: string, work: string, w: Who, names: string, text: string) =>
   [
-    `Clean one record from the owner's memory before anything reasons over it: a ${r.provider} record${r.title ? ` titled "${r.title}"` : ''} from ${new Date(r.at).toISOString().slice(0, 10)}. Machine transcription misspells and mishears names and often labels speakers only "Speaker 1", "Me" or "Them".`,
+    `Clean one record from the owner's memory before anything reasons over it: a ${r.provider} record${r.title ? ` titled "${r.title}"` : ''} from ${day(r.at)}. Machine transcription misspells and mishears names and often labels speakers only "Speaker 1", "Me" or "Them".`,
     `The owner, ${owner}, made this recording.${w.event ? ` It is of the calendar event "${w.event.title ?? '(untitled)'}"${w.event.invitees.length ? `, invitees: ${w.event.invitees.join(', ')}` : ''}.` : ' No calendar event matches it.'}${w.heard.length ? ` Another recording of the same call names its speakers: ${w.heard.join(', ')}.` : ''}`,
     w.glossary.length
       ? `Names the owner settled as misheard: ${w.glossary.map((g) => `"${g.heard}" is ${g.name}`).join('; ')}.`

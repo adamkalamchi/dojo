@@ -73,7 +73,7 @@ in a commit message has it read the whole tree once. Gates, all in `npm run ci`:
 - Reach it only over SSM, never SSH: `infra/server/admin.sh infra/server/ssm.sh '<command>'` from a Mac.
   `admin.sh` reads the admin keys from the 1Password vault (service-account token in `~/.dojo/op-token`).
 - Terraform: `infra/server/tf.sh plan|apply`. Rotate a key everywhere: `infra/server/rotate-key.sh`.
-- Nightly pipeline at 3am in the owner's time zone (the `timezone` setting; "dream" in the log); filing and summaries also run every few minutes.
+- Nightly pipeline at 3am in the owner's time zone (their Mac's clock, else the `timezone` setting; "dream" in the log); filing and summaries also run every few minutes.
 
 ## Keys and money
 
