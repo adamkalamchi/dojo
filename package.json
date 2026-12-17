@@ -25,13 +25,13 @@
   },
   "dependencies": {
     "@ai-sdk/anthropic": "4.0.106",
-    "@ai-sdk/google": "4.0.122",
+    "@ai-sdk/google": "4.0.139",
     "@ai-sdk/openai": "4.0.121",
     "@ai-sdk/xai": "5.0.47",
     "@anthropic-ai/sdk": "1.3.0",
     "@aws-sdk/client-cost-explorer": "3.1160.0",
-    "@aws-sdk/client-s3": "3.1185.0",
-    "@aws-sdk/client-ssm": "3.1160.0",
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/client-ssm": "3.1189.0",
     "@electric-sql/pglite": "0.6.1",
     "@modelcontextprotocol/sdk": "1.32.2",
     "ai": "7.0.177",
@@ -49,7 +49,7 @@
   },
   "devDependencies": {
     "@types/express": "5.0.6",
-    "@types/node": "24.10.1",
+    "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "prettier": "3.6.2",
     "typescript": "6.0.3"
