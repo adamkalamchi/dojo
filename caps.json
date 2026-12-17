@@ -1,9 +1,10 @@
 {
-  "core_lines": 12291,
+  "core_lines": 12359,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-17: core 12291 -> 12359 (+68) for a dead-letter queue (dead-letter.ts): a Gmail message or a text to embed that fails on its own is set aside with its error (Gmail in its archive cursor, embedding in a file) and the pass goes on, tried again daily until it goes through; two failures with no clean batch between are the service and fail the step, set aside first; find_person by id. From the owner's approval of up to 100 lines (12261 -> 12359 of it used).",
     "2026-12-17: core 12261 -> 12291 (+30) for Gmail read as fast as Gmail allows each account: by time, not a count of 400 a tick, several at once, one more each tick it never said slow down and half after it did, learned per account, in its own module (gmail.ts); from the owner's approval of up to 100 lines for speed.",
     "2026-12-17: core 12242 -> 12261 (+19) for setup-chat sharing's last review: a chat with any earlier turn never qualifies, the owner's placeholder is no known person, a long paste goes as its length, the cut is the earliest part 4, times compared in UTC, more key, password and home-path forms, approved by the owner.",
     "2026-12-17: core 12234 -> 12242 (+8) for setup-chat sharing that can send only the two chats begun with the pasted setup lines, cut before part 4, once the people they know can be taken out, approved by the owner.",

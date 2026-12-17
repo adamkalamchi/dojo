@@ -1,3 +1,4 @@
+import { aside, fileList, settle, type Run } from '../dead-letter.ts';
 import { recordSpend, requireBudget } from '../llm/budget.ts';
 import { embedder, type Paid } from '../llm/embed.ts';
 import type { paths } from '../config.ts';
@@ -26,20 +27,41 @@ export function chunks<T extends { text: string }>(rows: T[], items: number): T[
   return out;
 }
 
-/** Embed rows request by request: each budget-checked first, its spend recorded after. */
-async function embedPaid(
-  sql: Sql,
-  { archive, home }: Pick<Paths, 'archive' | 'home'>,
-  e: Paid,
-  rows: { text_hash: string; text: string }[],
-) {
+type Row = { text_hash: string; text: string };
+
+/** A request, or when it fails, each half of it in turn, down to one text: a text that fails alone is set aside
+ * (dead-letter.ts), found in about twice log2(batch) requests; two in a row are the embedder or the store, and stop the
+ * pass after about log2(batch) more. Each request is budget-checked before and recorded as spent once answered: a
+ * request that failed was not billed, so each text is paid for once, by the request that went through, and a half
+ * that went through before an outage stopped the pass is work kept, not paid again. */
+async function embedChunk(sql: Sql, p: Pick<Paths, 'archive' | 'home'> & { run: Run }, e: Paid, c: Row[]) {
+  const paid = { ...e, embed: (t: string[]) => e.embed(t).then((v) => (spend(p.home, e, t.length), v)) };
+  const cost = (rows: Row[]) => (rows.reduce((s, r) => s + Math.ceil(r.text.length / 4), 0) * e.usdPerM) / 1e6;
+  const failure = (rows: Row[]) =>
+    // a budget refused throws here, before the request: the pass stops, no text is set aside
+    (requireBudget(p.home, 'embeddings', cost(rows)), embedRows(sql, p.archive, paid, rows))
+      .then(() => null)
+      .catch((x: unknown) => x ?? 'failed');
+  const some = async (rows: Row[]): Promise<number> => {
+    const err = await failure(rows);
+    if (!err || rows.length === 1)
+      return settle(p.run, err ? [] : rows.map((r) => r.text_hash), err ? [[rows[0].text_hash, err]] : []);
+    return (await some(rows.slice(0, rows.length >> 1))) + (await some(rows.slice(rows.length >> 1)));
+  };
+  return some(c);
+}
+
+const spend = (home: string, e: Paid, n: number) =>
+  e.usdPerM && recordSpend(home, 'embeddings', (e.lastTokens * e.usdPerM) / 1e6, { tokens: e.lastTokens, n });
+
+/** Embed rows request by request, each budget-checked first (embedChunk). The list of texts set aside is saved after
+ * each chunk, even a failed one; two passes at once may drop each other's, which only brings those texts back sooner. */
+export async function embedPaid(sql: Sql, p: Pick<Paths, 'archive' | 'home'>, e: Paid, rows: Row[]) {
+  const run = fileList(p.home, 'embed'),
+    { held } = aside(run.letters),
+    todo = rows.filter((r) => !held.has(r.text_hash));
   let done = 0;
-  for (const c of chunks(rows, e.batch)) {
-    requireBudget(home, 'embeddings', (c.reduce((s, r) => s + Math.ceil(r.text.length / 4), 0) * e.usdPerM) / 1e6);
-    done += await embedRows(sql, archive, e, c);
-    if (e.usdPerM)
-      recordSpend(home, 'embeddings', (e.lastTokens * e.usdPerM) / 1e6, { tokens: e.lastTokens, n: c.length });
-  }
+  for (const c of chunks(todo, e.batch)) done += await embedChunk(sql, { ...p, run }, e, c).finally(run.save);
   return done;
 }
 
