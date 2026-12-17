@@ -35,11 +35,11 @@ export async function captureGmail(a: Archive, w: Writer, account: string, get =
     throw e;
   };
   const walk = (q: string) => walkMail(a, w, { account, q, pace }, get).catch(kept);
-  // Set aside a day ago: as many at once as the pace allows. One Gmail refused (slow down) was not tried, so it stays
-  // due for the next tick, as slow down asks; a tick that ends so halves at_once below, one that fails keeps it.
+  // Set aside a day ago: one at a time, each its own verdict (the walk's reads, not these, tell an outage), and one
+  // Gmail refused (slow down) was not tried, so it stays due for the next tick, as slow down asks.
   let retried = 0;
-  for (let i = 0; i < run.due.length && !pace.slowed && Date.now() < pace.until; i += pace.at_once)
-    retried += (await readMail(w, account, run.due.slice(i, i + pace.at_once), { pace, get }).catch(kept)).added;
+  for (let i = 0; i < run.due.length && !pace.slowed && Date.now() < pace.until; i++, run.failing = 0)
+    retried += (await readMail(w, account, [run.due[i]], { pace, get }).catch(kept)).added;
   // A pass too big for one tick goes on down from the oldest mail it reached; the mail since it began comes first.
   const fresh = resume?.upto ? await walk(`after:${started - OVERLAP_S}`) : { added: 0 };
   const before = resume?.upto ? ` before:${resume.upto + OVERLAP_S}` : '';

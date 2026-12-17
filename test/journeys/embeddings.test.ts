@@ -79,6 +79,15 @@ test('a text the embedder refuses is set aside and the pass goes on; the embedde
   assert.equal(await embedPaid(sql, p, fake, left), 1, 'a day later: one goes through, the refused one alone stays');
   assert.deepEqual(keys(), [rows[1].text_hash]);
   assert.equal(spendLog(h.home).length, paid, 'every request answered is recorded as spent, text by text too');
+  writeFileSync(
+    join(h.home, 'budgets.json'),
+    JSON.stringify({ embeddings: { max_usd: 0, approved_at: '2026-01-01' } }),
+  );
+  await embedPaid(sql, p, fake, left).then(
+    () => assert.fail('a budget refused stops the pass'),
+    (e: Error) => assert.match(e.message, /exceed/),
+  );
+  assert.deepEqual(keys(), [rows[1].text_hash], 'and sets nothing aside');
   await sql.close();
 });
 
