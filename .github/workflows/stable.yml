@@ -38,8 +38,11 @@ jobs:
           [ -n "$C" ] && ! git merge-base --is-ancestor "$C" origin/stable || { echo "stable is current"; exit 0; }
           git merge-base --is-ancestor origin/stable "$C" || { echo "::error::main does not extend stable"; exit 1; }
           SINCE=$(git log -1 --format=%cI "$C")
-          R=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=completed&per_page=1" --jq '.workflow_runs[0].id')
-          deploy=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$R/jobs" --jq '.jobs[] | select(.name == "deploy") | .conclusion')
+          # The newest deploy that ran: a branch whose gates failed (a dependency bump, say) skips it, a newer one cancels it.
+          for R in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?status=completed&event=push&per_page=30" --jq '.workflow_runs[].id'); do
+            deploy=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$R/jobs" --jq '.jobs[] | select(.name == "deploy") | .conclusion')
+            [[ $deploy =~ ^(skipped|cancelled)?$ ]] || break
+          done
           [ "$deploy" = success ] || { echo "the latest deploy did not succeed ($deploy): waiting"; exit 0; }
           infra/server/ssm.sh 'systemctl is-active dojo' > /dev/null || { echo "the server is not active: waiting"; exit 0; }
           for a in dojo-recover-on-host-failure dojo-reboot-on-hang; do
