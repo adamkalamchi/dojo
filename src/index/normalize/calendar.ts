@@ -1,7 +1,7 @@
 /** Calendar events from Google's API and the old database: one document per event, every copy one meeting. */
 import type { Stored } from '../../archive/types.ts';
 import { createHash } from 'node:crypto';
-import { local } from '../../config.ts';
+import { local as where, owner } from '../../config.ts';
 import { EMPTY, iso, parse, type Derived, type Ident } from '../types.ts';
 import { attendees, doc } from './docs.ts';
 
@@ -22,6 +22,8 @@ export function eventKey(title: unknown, start: string | null, day?: string | nu
   return when ? `event:${createHash('sha256').update(`${t}\u0000${when}`).digest('hex').slice(0, 24)}` : null;
 }
 
+// The calendar's zone is a setting, never where the Mac last was: a derived record depends on the archive and code alone.
+const local = (t: Date) => where(t, (owner().timezone as string) ?? 'UTC');
 /** The date of a start that falls exactly on midnight, UTC or the owner's; null for any other time. */
 function midnightDay(start: string): string | null {
   const t = new Date(start);

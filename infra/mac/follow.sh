@@ -16,7 +16,9 @@ B="${DOJO_BRANCH:-$(jq -r '.branch // "main"' "$H/config.json" 2> /dev/null || e
 D=$PWD old=$(cat .commit 2> /dev/null || true) new=$(infra/mac/fetch.sh --head "$B") moved=
 # Only history that extends what runs here: a rewritten main (a force-push) is refused, and this Mac keeps its own.
 # A refusal is kept in follow-stuck from its first day, so the collector can tell the owner (watchFollow); following again clears it.
-[ -z "$old" ] || infra/mac/fetch.sh --extends "$old" "$new" || {
+# GitHub not answering is no refusal: the next run asks again.
+[ -z "$old" ] || [ "$old" = "$new" ] || infra/mac/fetch.sh --extends "$old" "$new" || {
+  [ $? = 1 ] || exit 1
   [ -f "$H/follow-stuck" ] || date -u +%FT%TZ > "$H/follow-stuck"
   echo "$(date +'%F %R %Z') refused ${new:0:12}: main's history was rewritten" >&2; exit 1
 }
@@ -30,7 +32,7 @@ if [ "$old" != "$new" ]; then
   elif ! (cd "$D.next" && $NPM_CI); then
     rm -rf "$D.next"; echo "$(date +'%F %R %Z') packages failed for ${new:0:12}; still on ${old:0:12}" >&2; exit 1
   fi
-  mv "$D" "$D.old" && mv "$D.next" "$D" && rm -rf "$D.old" && cd "$D"
+  rm -rf "$D.old" && mv "$D" "$D.old" && mv "$D.next" "$D" && cd "$D"
   echo "$(date +'%F %R %Z') updated to ${new:0:12}"
   [ -f "$HOME/.claude/settings.json" ] && node src/cli.ts hooks --install "$HOME/.claude/settings.json" >/dev/null || true # hooks and guardrails follow main too
   moved=1
@@ -48,3 +50,4 @@ fi
 [ -z "$moved" ] || [ ! -d "$A/.git" ] || infra/apps-deps.sh "$A" --omit=dev || echo "$(date +'%F %R %Z') apps packages failed" >&2
 [ -z "$moved" ] || [ ! -x "$A/setup.sh" ] || "$A/setup.sh" || echo "$(date +'%F %R %Z') apps setup failed" >&2
 [ -z "$moved" ] || [ -z "$SERVICE" ] || launchctl kickstart -k "gui/$(id -u)/$SERVICE"
+rm -rf "$PWD.old" # only now: the service ran from it until its restart

@@ -65,22 +65,27 @@ async function promote() {
 const SERVER_CODE = /^(src|er|infra\/hosted\/image)\/|^package(-lock)?\.json$/; // what a customer image holds
 const json = async (path) => (await github(path, 'GET')).json();
 
-/** Servers follow the newest release on stable, each moved while its customer is away (no use in half an hour and their
- * Mac answering, so it unlocks at once) or once the release is a day old. A new image waits until every server runs the
- * newest, so at most two releases are in use: the two the unlock approves (src/hosted/unlock.ts). */
-async function rollout(list, now) {
+/** The newest release on stable, and when it got there. */
+export async function newestRelease() {
   const [{ sha, commit }] = await json('/commits?sha=stable&path=infra/hosted/releases.json&per_page=1');
   const file = await json(`/contents/infra/hosted/releases.json?ref=${sha}`);
-  const newest = JSON.parse(Buffer.from(file.content, 'base64').toString()).at(-1);
-  const old = ago(now, commit.committer.date) > 24 * HOUR;
+  return { newest: JSON.parse(Buffer.from(file.content, 'base64').toString()).at(-1), at: commit.committer.date };
+}
+
+/** Servers follow the newest release on stable, each moved while its Mac answers, so it unlocks at once: when its
+ * customer is away (no use in half an hour), or whenever once the release is a day old. A new image waits until every
+ * server runs the newest, so at most two releases are in use: the two the unlock approves (src/hosted/unlock.ts). */
+async function rollout(list, now) {
+  const { newest, at } = await newestRelease();
+  const old = ago(now, at) > 24 * HOUR;
   const behind = list.filter((c) => !c.suspended && c.release !== newest.version);
-  const away = async (c) => {
+  const ready = async (c) => {
     const [use, mac] = await Promise.all(
       ['active', 'mac-answering'].map((n) => read(`customers/${c.id}/telemetry/${n}.json`)),
     );
-    return ago(now, use?.at) > HOUR / 2 && ago(now, mac?.at) < 10 * 60_000;
+    return ago(now, mac?.at) < 10 * 60_000 && (old || ago(now, use?.at) > HOUR / 2);
   };
-  const due = (await Promise.all(behind.map(async (c) => (old || (await away(c)) ? c.id : null)))).filter(Boolean);
+  const due = (await Promise.all(behind.map(async (c) => ((await ready(c)) ? c.id : null)))).filter(Boolean);
   if (due.length) {
     await editList((l) => l.map((c) => (due.includes(c.id) ? { ...c, release: newest.version } : c)));
     return dispatch();

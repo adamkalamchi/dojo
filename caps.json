@@ -1,9 +1,10 @@
 {
-  "core_lines": 12126,
+  "core_lines": 12158,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-17: core 12126 -> 12158 (+32) for the launch review's fixes: the local search model unable to crash the server and kept to small batches, its failures reported, and a Gmail backfill that goes on from where it stopped with new mail first, approved by the owner.",
     "2026-12-17: core 12117 -> 12126 (+9) for one time zone, the one the owner's Mac reports, in every day, hour and schedule dojo names, and their local time on every turn, approved by the owner.",
     "2026-12-16: core 12021 -> 12117 (+96 of +100 approved) for capturing all of every granted source (Gmail's whole history and Google Contacts), only an Anthropic key in hosted setup with search by meaning on the open model on the customer's own server, a failing job on a customer server reaching the owner, and each server moved onto a new release while its customer is away, approved by the owner.",
     "2026-12-14: core 11971 -> 12055 (+84) for WhatsApp as a source captured on the Mac like iMessage: its chats, groups and members, private ids linked to phones through the app's own contacts, and the text helpers both sources share moved out of iMessage into one module, approved by the owner.",

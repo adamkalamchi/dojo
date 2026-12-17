@@ -93,10 +93,14 @@ async function learnNew(sql: Sql, p: P): Promise<string> {
 }
 
 /** New chats, decisions and mail are found by meaning within minutes, not overnight (every 10 minutes at most). */
-async function embedNew(sql: Sql, p: P) {
-  if (Date.now() - embeddedAt <= 10 * 60_000) return;
+async function embedNew(sql: Sql, p: P): Promise<string> {
+  if (Date.now() - embeddedAt <= 10 * 60_000) return '';
   embeddedAt = Date.now();
-  await embedRecent(sql, p.archive, p.home).catch(() => 0); // not now (budget, provider): the next tick and the nightly pass embed it
+  // The next tick and the nightly pass embed what this one missed; the failure is said, so a hosted one reaches the owner.
+  return embedRecent(sql, p.archive, p.home).then(
+    () => '',
+    (e) => `embeddings failed: ${(e as Error).message}`,
+  );
 }
 
 /**
@@ -109,10 +113,12 @@ export async function understand(sql: Sql, p: P, limit = FILE_PER_TICK): Promise
   understanding = true;
   try {
     const learned = await learnNew(sql, p);
-    await embedNew(sql, p);
+    const embedded = await embedNew(sql, p);
     const n = await inferTopics({ sql, ...p }, haikuClassifier(), limit, () => {});
     const co = await checkLinks(sql, p.archive, p.home).catch((e) => `links not now (${(e as Error).message})`);
-    return [learned, n ? `filed ${n}` : '', co ? `companies from links ${co}` : ''].filter(Boolean).join('; ');
+    return [learned, embedded, n ? `filed ${n}` : '', co ? `companies from links ${co}` : '']
+      .filter(Boolean)
+      .join('; ');
   } finally {
     understanding = false;
   }

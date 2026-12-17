@@ -10,19 +10,21 @@ import { makeHome } from '../fixtures.ts';
 
 const ACCT = 'ann@example.com';
 const sec = (iso: string) => Date.parse(iso) / 1000;
-const mail = { old: '2009-03-01T10:00:00Z', recent: '2026-12-10T10:00:00Z' } as Record<string, string>;
+const MAIL: Record<string, string> = { old: '2009-03-01T10:00:00Z', recent: '2026-12-10T10:00:00Z' };
 
-/** Gmail's list honours `after:`; a message is its id and date. */
-function gmail(asked: number[]) {
+/** Gmail's list honours `after:` and `before:`, newest first; a message is its id and date. */
+function gmail(asked: number[], mail: Record<string, string> = MAIL) {
   return (async (_acct: string, url: string) => {
     const u = new URL(url);
     const id = /messages\/([^/?]+)$/.exec(u.pathname)?.[1];
     if (id) return { id, internalDate: String(Date.parse(mail[id])) };
-    const after = Number(/after:(-?\d+)/.exec(u.searchParams.get('q') ?? '')![1]);
+    const q = u.searchParams.get('q') ?? '';
+    const [after, before] = [/after:(-?\d+)/, /before:(\d+)/].map((re) => Number(re.exec(q)?.[1] ?? NaN));
     asked.push(after);
     return {
       messages: Object.keys(mail)
-        .filter((k) => sec(mail[k]) > after)
+        .filter((k) => sec(mail[k]) > after && !(sec(mail[k]) >= before))
+        .sort((x, y) => sec(mail[y]) - sec(mail[x]))
         .map((id) => ({ id })),
     };
   }) as <T>(a: string, u: string) => Promise<T>;
@@ -30,12 +32,23 @@ function gmail(asked: number[]) {
 
 test('Gmail: a cursor that began 90 days back passes once over the older mail, then reads only what is new', async () => {
   const h = makeHome();
-  await withArchive(h.archive, async (_a, w) => w.setCursor(`gmail:${ACCT}`, { since: sec(mail.recent) - 86400 }));
+  await withArchive(h.archive, async (_a, w) => w.setCursor(`gmail:${ACCT}`, { since: sec(MAIL.recent) - 86400 }));
   const asked: number[] = [];
   assert.equal(await withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, gmail(asked))), 2, 'old and recent');
   assert.equal(await withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, gmail(asked))), 0);
   assert.ok(asked[0] < sec('1995-01-01'), 'the first pass starts before Gmail began');
-  assert.ok(asked[1] >= sec(mail.recent) - 86400 * 2, 'the next starts at the newest mail, less a day of overlap');
+  assert.ok(asked[1] >= sec(MAIL.recent) - 86400 * 2, 'the next starts at the newest mail, less a day of overlap');
+});
+
+test('Gmail: a history too big for one tick goes on down from where it stopped, and new mail never waits for it', async () => {
+  const h = makeHome();
+  const mail: Record<string, string> = {};
+  for (let i = 0; i < 450; i++) mail[`m${i}`] = new Date(Date.UTC(2010, 0, 1 + i * 3)).toISOString();
+  const run = () => withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, gmail([], mail)));
+  assert.equal(await run(), 400, 'one tick: the newest 400');
+  mail.fresh = new Date().toISOString();
+  assert.equal(await run(), 51, 'the new message, then the 50 oldest');
+  assert.equal(await run(), 0, 'all of it, once');
 });
 
 test('contacts from Google: each one a card across pages, once, and an edit is a new version', async () => {

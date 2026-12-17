@@ -7,15 +7,14 @@ import { EMBED_CHARS, embedRows, ensureVectorIndex, missing } from './embeddings
 type Paths = ReturnType<typeof paths>;
 const FETCH = 2048;
 const REQUEST_CHARS = 600_000; // ~150k tokens: well under the API's per-request limit
-const REQUEST_ITEMS = 2048; // the API rejects more inputs than this in one request
 
-/** Split rows into requests within both API limits: total size and number of inputs. */
-export function chunks<T extends { text: string }>(rows: T[]): T[][] {
+/** Split rows into requests within the API's size limit and the embedder's batch. */
+export function chunks<T extends { text: string }>(rows: T[], items: number): T[][] {
   const out: T[][] = [];
   let cur: T[] = [];
   let size = 0;
   for (const r of rows) {
-    if (cur.length && (size + r.text.length > REQUEST_CHARS || cur.length >= REQUEST_ITEMS)) {
+    if (cur.length && (size + r.text.length > REQUEST_CHARS || cur.length >= items)) {
       out.push(cur);
       cur = [];
       size = 0;
@@ -35,7 +34,7 @@ async function embedPaid(
   rows: { text_hash: string; text: string }[],
 ) {
   let done = 0;
-  for (const c of chunks(rows)) {
+  for (const c of chunks(rows, e.batch)) {
     requireBudget(home, 'embeddings', (c.reduce((s, r) => s + Math.ceil(r.text.length / 4), 0) * e.usdPerM) / 1e6);
     done += await embedRows(sql, archive, e, c);
     if (e.usdPerM)

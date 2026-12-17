@@ -59,13 +59,18 @@ export function reportZone(home: string, z: unknown) {
   if (typeof z === 'string' && z !== reported && Intl.supportedValuesOf('timeZone').includes(z))
     writeFileSync(join(home, 'zone'), (reported = z));
 }
-const at = (o: Intl.DateTimeFormatOptions, t: Date, l = 'en-CA') =>
-  new Intl.DateTimeFormat(l, { ...o, timeZone: zone() }).format(t);
-/** "2031-03-11, 21:40:00" where the owner is, and the day a time falls on there. */
-export const local = (t: Date) => at({ dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }, t);
+const zoned = new Map<string, Intl.DateTimeFormat>(); // one each: days are formatted in bulk
+/** "2031-03-11, 21:40:00" where the owner is (or in the zone given), and the day a time falls on there. */
+export function local(t: Date, z = zone()) {
+  const f =
+    zoned.get(z) ??
+    new Intl.DateTimeFormat('en-CA', { dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23', timeZone: z });
+  return zoned.set(z, f).get(z)!.format(t);
+}
 export const day = (v: string | Date | null) => (v ? local(new Date(v)).slice(0, 10) : '????-??-??');
 /** The owner's clock, on every turn: an agent's own is often in another zone. */
-export const now = () => `Now: ${at({ dateStyle: 'full', timeStyle: 'short' }, new Date(), 'en-US')} (${zone()}).`;
+export const now = () =>
+  `Now: ${new Intl.DateTimeFormat('en-US', { dateStyle: 'full', timeStyle: 'short', timeZone: zone() }).format(new Date())} (${zone()}).`;
 
 /** s3.prefix: a hosted customer's place in the shared bucket, whose copy is sealed (archive/seal.ts). */
 export type UserConfig = { s3?: { bucket: string; region?: string; prefix?: string }; url?: string };

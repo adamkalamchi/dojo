@@ -35,15 +35,15 @@ test('embeddings are paid for once and survive a full rebuild', async () => {
   await sql.close();
 });
 
-test('no embedding request carries more inputs or text than the API accepts', () => {
+test("no embedding request carries more inputs than its embedder's batch, or more text than the API accepts", () => {
   const short = Array.from({ length: 5000 }, (_, i) => ({ text: `t${i}` }));
-  const reqs = chunks(short);
-  assert.ok(reqs.every((r) => r.length <= 2048));
+  const reqs = chunks(short, 32);
+  assert.ok(reqs.every((r) => r.length <= 32));
   assert.equal(
     reqs.reduce((n, r) => n + r.length, 0),
     5000,
   );
-  const big = chunks([{ text: 'x'.repeat(400_000) }, { text: 'y'.repeat(400_000) }]);
+  const big = chunks([{ text: 'x'.repeat(400_000) }, { text: 'y'.repeat(400_000) }], 2048);
   assert.equal(big.length, 2);
 });
 

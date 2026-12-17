@@ -19,8 +19,8 @@ const git = (dir: string, ...a: string[]) =>
   }).trim();
 const run = promisify(execFile);
 
-/** GitHub's three answers fetch.sh asks for, read from a bare repository. */
-async function github(origin: string) {
+/** GitHub's three answers fetch.sh asks for, read from a bare repository; `down` names one it fails, as in an outage. */
+async function github(origin: string, down: { what?: string }) {
   const ok = (ref: string) => {
     try {
       return git(origin, 'rev-parse', '--verify', `${ref}^{commit}`);
@@ -30,6 +30,7 @@ async function github(origin: string) {
   };
   const server = createServer((req, res) => {
     const [what, ref] = (req.url ?? '').split('/').slice(4).map(decodeURIComponent);
+    if (what === down.what) return res.writeHead(503).end();
     const [a, b] = ref.split('...').map(ok);
     if (!a || (what === 'compare' && !b)) return res.writeHead(404).end();
     if (what === 'commits') return res.end(a);
@@ -66,7 +67,8 @@ async function repos() {
   copyFileSync(FETCH, join(dev, 'infra/mac/fetch.sh'));
   writeFileSync(join(dev, 'package-lock.json'), '{}');
   push('a.ts', 'v1');
-  const api = await github(origin);
+  const down: { what?: string } = {};
+  const api = await github(origin, down);
   const env = { ...process.env, DOJO_GITHUB_API: api, DOJO_REPO: 'github.com/o/dojo' };
   await run('bash', [FETCH, app, 'main'], { env });
   // npm stands in as a logger; "fail" fails it, as offline would
@@ -100,7 +102,7 @@ async function repos() {
     }
   };
   const at = () => readFileSync(join(app, '.commit'), 'utf8').trim();
-  return { t, app, apps, home, dev, push, follow, npmRuns, at };
+  return { t, app, apps, home, dev, down, push, follow, npmRuns, at };
 }
 
 test('follow: the copy tracks main; packages reinstall only when the lock moved', async () => {
@@ -194,4 +196,16 @@ test('follow: a main whose history was rewritten is refused and stays marked unt
   push('a.ts', 'v3');
   assert.match(await follow(), /updated to/);
   assert.equal(existsSync(stuck), false, 'following again clears the mark');
+});
+
+test('follow: GitHub not answering is no refusal: nothing is marked stuck, and the next run moves', async () => {
+  const { home, down, push, follow, at } = await repos();
+  const before = at();
+  push('a.ts', 'v2');
+  down.what = 'compare';
+  assert.equal(await follow(), 'failed');
+  assert.equal(at(), before);
+  assert.equal(existsSync(join(home, 'follow-stuck')), false);
+  down.what = undefined;
+  assert.match(await follow(), /updated to/);
 });

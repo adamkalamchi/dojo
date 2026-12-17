@@ -12,8 +12,11 @@ import { secret } from '../secrets.ts';
 const DIMS = 512; // reduced dimensions: ~1/3 the storage at a small quality cost; both models allow it
 const SCRIPT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', 'er', 'embed.py');
 const IDLE_MS = 10 * 60_000; // the model's memory is given back when nothing has asked for a while
+// On one processor a text of this size takes about a second; past it, time grows with the square of its length.
+const LOCAL_CHARS = 2000;
 
-export type Paid = Embedder & { usdPerM: number; lastTokens: number };
+/** batch: the most texts one request carries, so a search never waits long behind a backfill. */
+export type Paid = Embedder & { usdPerM: number; lastTokens: number; batch: number };
 
 /** The embedder for this install; its model id keeps vectors of different models apart. */
 export function embedder(): Paid {
@@ -27,6 +30,7 @@ function openai(key: string): Paid {
     model: `text-embedding-3-small@${DIMS}`,
     usdPerM: 0.02,
     lastTokens: 0,
+    batch: 2048, // the API's own limit
     async embed(texts: string[]): Promise<number[][]> {
       for (let attempt = 0; ; attempt++) {
         const r = await fetch('https://api.openai.com/v1/embeddings', {
@@ -67,7 +71,8 @@ export function python(): string {
 
 let model: ((texts: string[]) => Promise<number[][]>) | null = null;
 
-/** The model's process, started on first use: one line of texts in, one line of vectors out, one batch at a time. */
+/** The model's process, started on first use: one line of texts in, one line of vectors out, one batch at a time. A
+ * process that dies or fails to start ends its output, so the batch waiting on it fails alone and the next starts anew. */
 function started() {
   if (model) return model;
   const py = python();
@@ -75,31 +80,38 @@ function started() {
   const lines = createInterface({ input: p.stdout })[Symbol.asyncIterator]();
   let last: Promise<number[][]> = Promise.resolve([]),
     idle: NodeJS.Timeout | undefined;
-  p.on('exit', () => (model = null));
+  const retire = () => model === run && (model = null);
+  p.on('exit', retire);
+  p.on('error', retire); // it could not start: its output is already closed, so the waiting batch fails
+  p.stdin.on('error', retire); // writing to a process that died: the same
   // The process keeps Node running only while a batch is out, so a one-shot command still exits when done.
   const hold = (on: boolean) =>
     ([p, p.stdin, p.stdout] as unknown as { ref(): void; unref(): void }[]).forEach((h) => (on ? h.ref() : h.unref()));
-  const ask = async (texts: string[]) => {
+  const ask = async (texts: string[]): Promise<number[][]> => {
+    if (model !== run) return started()(texts); // retired while this one waited: a fresh process takes it
     clearTimeout(idle);
     hold(true);
     p.stdin.write(`${JSON.stringify(texts)}\n`);
     const { value, done } = await lines.next();
     hold(false);
-    idle = setTimeout(() => p.stdin.end(), IDLE_MS).unref();
+    idle = setTimeout(() => retire() && p.stdin.end(), IDLE_MS).unref();
     if (done) throw new Error('embeddings: the local model stopped');
     return JSON.parse(value) as number[][];
   };
   // Each batch waits for the one before, whether it failed or not; its own failure goes to its caller.
-  return (model = (texts) =>
+  const run = (texts: string[]) =>
     (last = last.then(
       () => ask(texts),
       () => ask(texts),
-    )));
+    ));
+  return (model = run);
 }
 
 const local: Paid = {
   model: `nomic-embed-text-v1.5@${DIMS}`,
   usdPerM: 0,
   lastTokens: 0,
-  embed: (texts, query) => started()(texts.map((t) => `${query ? 'search_query' : 'search_document'}: ${t || ' '}`)),
+  batch: 32,
+  embed: (texts, query) =>
+    started()(texts.map((t) => `${query ? 'search_query' : 'search_document'}: ${t.slice(0, LOCAL_CHARS) || ' '}`)),
 };

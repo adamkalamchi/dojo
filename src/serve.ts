@@ -170,7 +170,7 @@ async function serverJobs(sql: Sql, p: P, turns: number, log: Log) {
   // Each dream: what is new is learned, embedded and filed (nightly.ts).
   if (DREAM)
     void understand(sql, p).then(
-      (r) => r && log(`${stamp()} ${r}`),
+      (r) => r.split('; ').forEach((m) => m && (/ failed/.test(m) ? quietOnce(log, m) : log(`${stamp()} ${m}`))),
       (e) => quietOnce(log, `understand skipped: ${(e as Error).message}`),
     );
   // Kept originals read once by a model, in the background, one run at a time.

@@ -82,7 +82,7 @@ export function send(url, { method = 'POST', headers = {}, body, ms = 30000, pin
 }
 
 async function post(path, body, ms) {
-  const headers = { ...(TOKEN && { authorization: `Bearer ${TOKEN}` }), 'content-type': 'application/json', accept: 'application/json, text/event-stream', 'x-dojo-zone': Intl.DateTimeFormat().resolvedOptions().timeZone };
+  const headers = { ...(TOKEN && { authorization: `Bearer ${TOKEN}` }), 'content-type': 'application/json', accept: 'application/json, text/event-stream', ...(process.platform === 'darwin' && { 'x-dojo-zone': Intl.DateTimeFormat().resolvedOptions().timeZone }) }; // the owner's own Mac: a cloud session's clock is in no one's zone
   const r = await send(BASE + path, { headers, body: JSON.stringify(body), ms });
   if (!r.ok) throw new Error(`HTTP ${r.status}`);
   return r.json();

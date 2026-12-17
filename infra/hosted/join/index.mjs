@@ -30,7 +30,7 @@ import {
   writeIf,
 } from './store.mjs';
 import { bought, cancel, reprice } from './billing.mjs';
-import { watch } from './watch.mjs';
+import { newestRelease, watch } from './watch.mjs';
 
 // A name is a DNS label directly under the operator's zone: lowercase, 3 to 24 characters, not one the operator keeps
 // for itself (the service's, and the common names a company's own site and mail use).
@@ -73,9 +73,12 @@ export async function claim(pass, name, secret) {
   const spent = { ...held.body, id: name, claim: sha(secret), at: new Date().toISOString() };
   if (!(await writeIf(key, spent, held))) throw fail(409, 'busy; run join.sh again');
   const { subscription } = held.body; // a paid checkout's, which the watch follows (billing.mjs); none for an invite code
+  // Pinned to the release it starts on, so a later apply moves it only when the watch finds it away. GitHub not answering:
+  // unpinned, which starts on the newest too, and the watch pins it on its next pass.
+  const release = (await newestRelease().catch(() => null))?.newest.version;
   const joined = async (list) => {
     await free(name, list); // checked again on the list as written: another may have taken the name meanwhile
-    return [...list, { id: name, ...(subscription && { subscription }) }];
+    return [...list, { id: name, ...(release && { release }), ...(subscription && { subscription }) }];
   };
   await editList(joined).catch(async (e) => {
     await write(key, held.body); // the name was not theirs after all: the pass is unspent
