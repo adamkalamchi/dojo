@@ -10,6 +10,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { sha256 } from '../archive/hash.ts';
 import { publicUrl } from '../config.ts';
+import { budgets, spent } from '../llm/budget.ts';
 import { grants } from '../mcp/oauth.ts';
 import { secret } from '../secrets.ts';
 
@@ -86,4 +87,16 @@ export function offerNews(home: string): string {
       ? 'is nearing its limit of memory or processing, before answers slow down'
       : 'has used far less than it has for three days';
   return `Tell the user once in this session, in a few sentences: their dojo server ${why}. Recommend moving it to ${size}, $${to} a month instead of $${from}; Stripe charges or credits the difference for the rest of this month, and the move restarts it once, about two minutes, while their Mac is on. If they agree: ${onMac('infra/hosted/resize-mac.sh')}.`;
+}
+
+/** Their monthly limit for dojo's model work (ask.sh budget) nearly used or used: what stops, and how to raise it. Told
+ * at each session start from 90% of it until the month turns (UTC, as the budget counts) or they raise it; from 98% a
+ * paid call's estimate no longer fits, so work has stopped. */
+export function budgetNews(home: string): string {
+  const all = process.env.DOJO_S3_PREFIX ? budgets(home) : {}, // hosted only: nothing read on the owner's install
+    cap = all._monthly?.max_usd;
+  if (!cap) return '';
+  const used = spent(home, (j) => all[j]?.period === 'month', new Date().toISOString().slice(0, 7));
+  if (used < 0.9 * cap) return '';
+  return `Tell the user once in this session, in a sentence or two: dojo's background work has used $${used.toFixed(2)} of the $${cap} a month they set for it on their Anthropic key, so ${used >= 0.98 * cap ? 'it has stopped' : 'it soon stops'} writing summaries and sorting new chats, mail and meetings into topics until next month. Everything is still captured and searchable by words. To raise the limit: ${onMac('infra/hosted/ask.sh budget')}.`;
 }
