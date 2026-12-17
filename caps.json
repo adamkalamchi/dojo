@@ -1,9 +1,10 @@
 {
-  "core_lines": 12224,
+  "core_lines": 12234,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
+    "2026-12-17: core 12224 -> 12234 (+10) for a hosted customer told at each session start, from 90% of the monthly limit they set for dojo's model work, what stops at it and how to raise it, approved by the owner.",
     "2026-12-17: core 12158 -> 12224 (+66) for a hosted customer's first two setup chats, which they are told of, filed under setup and sent to the operator with their times after their own server takes out addresses, numbers, keys, paths and the names of people they know, with its journey test, approved by the owner.",
     "2026-12-17: core 12126 -> 12158 (+32) for the launch review's fixes: the local search model unable to crash the server and kept to small batches, its failures reported, and a Gmail backfill that goes on from where it stopped with new mail first, approved by the owner.",
     "2026-12-17: core 12117 -> 12126 (+9) for one time zone, the one the owner's Mac reports, in every day, hour and schedule dojo names, and their local time on every turn, approved by the owner.",

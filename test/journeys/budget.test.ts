@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { tempDir } from '../fixtures.ts';
 import { BudgetError, recordSpend, requireBudget, workSplit } from '../../src/llm/budget.ts';
+import { budgetNews } from '../../src/hosted/setup.ts';
 
 test('no budget, no call; spend counts against the cap', () => {
   const home = tempDir('dojo-budget-');
@@ -127,4 +128,23 @@ test('an ongoing cap with a start counts only spend from then on', () => {
     }),
   );
   requireBudget(home, 'dream', 9.5); // nothing spent since the start
+});
+
+test('a hosted customer hears from 90% of their monthly limit what stops and how to raise it; the owner never', () => {
+  const home = tempDir('dojo-budget-');
+  const month = { max_usd: 10, approved_at: '2026-01-01', period: 'month' };
+  writeFileSync(join(home, 'budgets.json'), JSON.stringify({ _monthly: month, dream: month, topics: month }));
+  recordSpend(home, 'dream', 5);
+  recordSpend(home, 'topics', 3.5);
+  assert.equal(budgetNews(home), '', 'no hosted prefix: the owner has his own morning list');
+  process.env.DOJO_S3_PREFIX = 'customers/c-test/';
+  try {
+    assert.equal(budgetNews(home), '', 'at 85% nothing yet');
+    recordSpend(home, 'dream', 0.6);
+    assert.match(budgetNews(home), /\$9\.10 of the \$10 a month.*it soon stops.*ask\.sh budget/);
+    recordSpend(home, 'topics', 1);
+    assert.match(budgetNews(home), /it has stopped/);
+  } finally {
+    delete process.env.DOJO_S3_PREFIX;
+  }
 });
