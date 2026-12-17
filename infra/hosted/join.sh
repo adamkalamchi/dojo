@@ -14,7 +14,7 @@ set -euo pipefail
 H=${DOJO_HOME:-$HOME/.dojo} REPO=$(cd "$(dirname "$0")/../.." && pwd)
 die() { echo "$1" >&2; exit 1; }
 [ "$(uname)" = Darwin ] || die "dojo needs a Mac: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools."
-command -v jq > /dev/null || die "jq is missing: macOS 15 and later have it; on an older Mac, brew install jq"
+command -v jq > /dev/null || die "jq is missing: dojo needs macOS 15 or later (System Settings, General, Software Update)"
 JOIN=$("$REPO/infra/hosted/operator.sh" join_url) || die "the operator's settings did not load; run this again"
 mkdir -p "$H" && chmod 700 "$H" && umask 077
 post() { curl -sS -m 60 -X POST "$JOIN$1" -H 'content-type: application/json' -d @-; }

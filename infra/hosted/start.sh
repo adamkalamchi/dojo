@@ -5,6 +5,9 @@
 # join.sh, which exits 75 while it waits: run this again.
 set -euo pipefail
 [ "$(uname)" = Darwin ] || { echo "dojo needs a Mac." >&2; exit 1; }
+# macOS 15 brings jq, which dojo's scripts read JSON with; an older Mac would need developer tools to add it.
+V=$(SYSTEM_VERSION_COMPAT=0 sw_vers -productVersion) # the compatibility setting would report 10.16
+[ "${V%%.*}" -ge 15 ] 2> /dev/null || { echo "dojo needs macOS 15 or later and this Mac has $V: update in System Settings, General, Software Update, then run this again (a Mac that cannot update to 15 cannot run dojo)." >&2; exit 1; }
 H=${DOJO_HOME:-$HOME/.dojo} NEED=2
 FREE=$(df -g "$HOME" | awk 'NR == 2 { print $4 }')
 [ "$FREE" -ge "$NEED" ] || { echo "dojo needs $NEED GB free on this Mac and it has $FREE GB." >&2; exit 1; }

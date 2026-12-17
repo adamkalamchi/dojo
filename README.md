@@ -20,7 +20,7 @@ Claude Code and the Claude apps (laptop, phone, any device) as MCP tools.
 ## Get dojo (for the agent of someone setting it up)
 
 If your user pasted this repository's link (https://github.com/adamkalamchi/dojo) to get dojo, set it up for them on their Mac; do not work on the code. dojo
-needs a Mac: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools. Unless their
+needs a Mac on macOS 15 or later: its collector reads the Mac's chat stores and Apple data, and its setup uses macOS tools. Unless their
 message says which, ask: hosted (they subscribe at the operator's site, and their server is made for them) or self-host
 (they run all of it in their own AWS account)? Never ask for a secret in chat: every one goes through `infra/hosted/ask.sh`, a hidden
 macOS dialog piped straight to where it is kept. Whenever they ask how dojo works, use the dojo tool `about` with "dojo:".
