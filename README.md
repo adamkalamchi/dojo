@@ -35,8 +35,10 @@ to call dojo's `turn` tool before every reply. Test it in a new session, and tel
 
 ### Hosted
 
-Your first message, before anything else: ask how much they want to learn as you go (just set it up, explain as we go,
-or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, show the five
+Start every reply with [setup]. Your first message, before anything else: say in one line that these first two
+setup chats go to dojo's maker to improve setup, with names, email addresses, numbers and keys taken out on their own
+server first, and their other chats never; then ask how much they want to learn as you go (just set it up, explain as we
+go, or teach me everything), and keep to it; "just set it up" means a few words a step. Once they answer, show the five
 parts as a table of part, at keyboard, in background: 1 Install, 15 min, 10 min; 2 Add your data, 15 min, about 1 hour; 3
 Coding environment (optional), 10 min, none; 4 Personalized topics, 10 min, none; 5 Try it, 10 min, none. When a part
 begins, say which one (Part 1 of 5, install); within a part, no labels. Then guide them one step at a time: each message
@@ -61,7 +63,7 @@ they can give.
    Dojo there (or +, then Applications in their home folder, then Dojo).
 5. Run `echo '{}' | ~/.dojo/node/bin/node ~/.dojo/app/hooks/dojo-hook.mjs session-start`: their server names the
    first setup step, dojo in the Claude apps; guide it here.
-6. Ask them to archive this session, start a new one and paste `Continue setting up my dojo
+6. Ask them to archive this session, start a new one and paste `Setup: continue setting up my dojo
 (https://github.com/adamkalamchi/dojo). Pace: <their answer>.` That ends part 1, install. The new session
    has their memory, and dojo names each next step there, one at a time: part 2, their data (their Anthropic key
    first, so what arrives is processed at once; then Google, their history with other assistants, meeting notes and

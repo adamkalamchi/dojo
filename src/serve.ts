@@ -15,6 +15,7 @@ import { rebuildPeople } from './graph/people.ts';
 import { kv, openSql, setKv, type Sql } from './index/db.ts';
 import { deriveInto } from './index/derive.ts';
 import { takeKeys } from './hosted/keys.ts';
+import { shareSetup } from './hosted/setup-share.ts';
 import { keep, tell, tellProgress } from './hosted/telemetry.ts';
 import { watchCerts } from './hosted/pin.ts';
 import { answerUnlocks } from './hosted/unlock.ts';
@@ -199,8 +200,10 @@ export async function tick(sql: Sql | null, p: P, log = console.log) {
     const turns = sql ? await deriveInto(sql, p.archive, false, () => {}, DERIVE_MS) : 0;
     if (COLLECTOR) await collectorJobs(p, apple, log);
     if (sql) await serverJobs(sql, p, turns, log);
-    if (sql && process.env.DOJO_S3_PREFIX)
+    if (sql && process.env.DOJO_S3_PREFIX) {
       await tellProgress(p.home, sql).catch((e) => log(`telemetry not sent: ${(e as Error).message}`));
+      await shareSetup(p.home, p.archive, sql).catch((e) => log(`setup chats not shared: ${(e as Error).message}`));
+    }
     log(`${stamp()} tick: +${added} records, ${offsite}, ${turns} turns indexed (${Date.now() - t}ms)`);
   } catch (e) {
     log(`${stamp()} tick failed: ${(e as Error).message}`);

@@ -68,7 +68,8 @@ Your server is yours alone. Its disk opens only with two shares: one released by
 release of dojo, one held by your Mac, which hands it over only to that release. The operator runs the machines but
 cannot log in, read the disk, or open the copy in the bucket, which is sealed under your share. Your keys reach your
 server sealed from your Mac. What the operator does see: that your server is running, its release, content-free setup
-progress and how many records each source holds (on your Mac, `dojo telemetry` shows every event sent). Your model
+progress and how many records each source holds, and your first two setup chats, to improve setup, with names, email
+addresses, numbers and keys taken out on your server first (on your Mac, `dojo telemetry` shows everything sent). Your model
 provider sees what each model call carries, under your own key. Keep your recovery file: without it, a lost Mac means
 nobody can open your data, the operator included.
 
@@ -78,7 +79,8 @@ Setup runs in chat, in five parts, named at the start with how long each takes a
 step goes one at a time, split into micro steps you confirm one by one; any step can be skipped and done later.
 1 Install: your Mac installs dojo, names your server, unlocks it, and adds dojo to the Claude apps. 2 Add your data:
 your own Anthropic key first, which dojo needs to summarize and file what arrives (search by meaning runs on your
-server, no key), then Google, your history with other assistants (ChatGPT, Claude, Gemini, Grok), meeting notes and
+server, no key, so none of your data leaves it: searching by words works at once, and search by meaning fills in over
+the first day or two while your server reads everything), then Google, your history with other assistants (ChatGPT, Claude, Gemini, Grok), meeting notes and
 anything else you want in. 3 Coding environment, optional: how you will work, and Claude Code in the cloud. 4
 Personalized topics, once your data has loaded (about an hour). 5 Try it, where your questions get answered.
 

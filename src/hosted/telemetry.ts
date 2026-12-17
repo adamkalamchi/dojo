@@ -1,7 +1,7 @@
 // What a hosted install tells the operator, content-free: a setup step started, finished or failed, the kind of error
 // and how long it took; and each hour the release, how many records each source holds, and the machine's load (memory,
-// swap, CPU, database and disk size), the evidence a server is resized on. Never
-// a name, an address, a title or any text of theirs. Events land as plain JSON in the customer's own place in the
+// swap, CPU, database and disk size), the evidence a server is resized on. Never a name, an address, a title or any
+// text of theirs, but for the two setup chats they are told of, scrubbed first (setup-share.ts). Events land as plain JSON in the customer's own place in the
 // bucket, which their Mac reads too: `dojo telemetry` shows them exactly what the operator sees.
 import { PutObjectCommand } from '@aws-sdk/client-s3';
 import { existsSync, readFileSync, rmSync, statfsSync, writeFileSync } from 'node:fs';
