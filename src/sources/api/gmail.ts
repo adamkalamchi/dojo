@@ -35,8 +35,10 @@ export async function captureGmail(a: Archive, w: Writer, account: string, get =
     throw e;
   };
   const walk = (q: string) => walkMail(a, w, { account, q, pace }, get).catch(kept);
-  // Set aside a day ago: one at a time, each its own verdict (the walk's reads, not these, tell an outage), and one
-  // Gmail refused (slow down) was not tried, so it stays due for the next tick, as slow down asks.
+  // Set aside a day ago: one at a time, each its own verdict. An outage is told by the walk's reads, which follow: a
+  // retry that fails waits its next day (20 hours), so an outage costs each due message one read and one day, never a
+  // pile-up. One Gmail refused (slow down) was not tried and stays due; slow down ends the tick's reading, retries
+  // and walk alike, as Gmail asks.
   let retried = 0;
   for (let i = 0; i < run.due.length && !pace.slowed && Date.now() < pace.until; i++, run.failing = 0)
     retried += (await readMail(w, account, [run.due[i]], { pace, get }).catch(kept)).added;
