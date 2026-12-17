@@ -163,5 +163,23 @@
       "releasever": "2023.12.20261127",
       "packages_sha256": "649f09e21e55aa17c1a0d04f7ba3cdaf683f4970a1ade3aa85010fe45889c6c6"
     }
+  },
+  {
+    "version": "cfb813cc2fc5",
+    "commit": "cfb813cc2fc57d4c90dbeb177a4853c2de9a8ac2",
+    "tree": "046f34d26a30cb597a1127d00eea8f0fca8846cb",
+    "pcr4": "2029aedaf6c1823df4c0555efac5579fc77c2d8daaaa645a86ff1a32024ce6e00888f422db06b99fe74251d994cc2b46",
+    "pcr12": "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    "inputs": {
+      "builder_image": "al2023-ami-2023.12.20261127.0-kernel-6.18-arm64",
+      "node": "v25.8.2",
+      "node_sha256": "b7e8e0c9d48b6d9a43cf6e8d3960127473db001d60e964cb5e955e95603666eb",
+      "caddy": "2.10.2",
+      "caddy_sha512": "6ce061a690312ab38367df3c5d5f89a2e4a263e7300d300d87356211bb81e79b15933e6d6203e03fbf26f15cc0311f264805f336147dbdd24938d84b57a4421c",
+      "pgvector": "778dacf20c07caf904557a88705142631818d8cb",
+      "coldsnap": "0.12.0",
+      "releasever": "2023.12.20261127",
+      "packages_sha256": "649f09e21e55aa17c1a0d04f7ba3cdaf683f4970a1ade3aa85010fe45889c6c6"
+    }
   }
 ]
