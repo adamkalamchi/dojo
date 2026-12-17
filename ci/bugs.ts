@@ -3,8 +3,8 @@
 // large input, a step taken out of order). It reads the change with its surrounding lines against the house rules
 // (CLAUDE.md) and blocks only on a defect it can name a concrete failure for; style is the other gates' job. It runs
 // with the privacy review (review.ts), on the same server, key and `review` budget. Text before the first file's diff is
-// the author's note (CI puts the commit message there): it is how a finding the author holds is wrong gets argued, to
-// the reviewer, never around it. A reply that never came (a cut-off, a timeout) warns and does not block: the answer to
+// read as the author's note; a finding the author holds is wrong is argued to the reviewer (there, or in a comment in the
+// code saying why), never around it. A reply that never came (a cut-off, a timeout) warns and does not block: the answer to
 // an identical input is never paid for twice (src/llm/models.ts), so blocking would hold that change for good.
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';

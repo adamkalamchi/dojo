@@ -1,81 +1,94 @@
-// A hosted customer's first two chats, the ones that set dojo up, filed under the setup topic, go to the operator so
-// setup gets better: what they asked, where they stuck and how long each part took. They are told when setup starts
-// (README, "Get dojo"). This server takes out, before anything leaves it, every address, number, key and path, and the
-// names of the people they know; the rest of their chats never leave. The text lands next to the content-free events
-// (telemetry.ts), where `dojo telemetry` shows them what was sent.
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+// A hosted customer's first two chats, the ones that set dojo up, go to the operator once, so setup gets better: what
+// they asked, where they stuck and, from each turn's own time, how long each part took. They are told on the page they
+// paste from and in the agent's first message, so only a chat whose very first message is one of those pasted lines is
+// ever sent: a customer who set up before they were told never pasted them. Both are cut where the agent opens part 4,
+// before it reads their memory back to them, a cut found in the chat's own text, so it holds whenever this runs. They
+// are sent hours later, when the last turns have landed and the people they know are in their index: this server takes
+// out every address, number, key and home path and every word of those people's names, and sends nothing while it
+// knows no names. The text lands next to the content-free events (telemetry.ts), where `dojo telemetry` shows them.
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Sql } from '../index/db.ts';
-import { applyEvents, applyPromptRules } from '../topics/apply.ts';
+import { applyEvents } from '../topics/apply.ts';
 import { recordEvents } from '../topics/events.ts';
-import { findTopic } from '../topics/route.ts';
+import { openStep } from './setup.ts';
 import { tell } from './telemetry.ts';
 
-const SHARED = 2;
 const TURN_CHARS = 4000;
-// A fixed time, so every server records the same event once and a rename by the customer stays theirs. No aliases:
-// a chat that only mentions setting something up anywhere in its first words is not dojo's setup.
+const PASTED = '^\\s*setup:\\s*(set up my hosted dojo|continue setting up my dojo)'; // README "Get dojo", the setup page
+const PART4 = /part 4 of 5/i; // the agent names each part as it begins (README "Get dojo")
+const SETTLE_MS = 6 * 3_600_000;
+const GIVE_UP_MS = 30 * 86_400_000; // a customer who never reaches part 4 is not looked for after a month
+// The topic their setup chats are shown under, [setup]. A fixed time, so every server records the same event once and a
+// rename by the customer stays theirs.
 const SETUP = { type: 'topic.define', slug: 'setup', name: 'Setup', at: '2026-01-01T00:00:00Z' } as const;
 
-const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const RULES: [RegExp, string][] = [
+const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/’/g, "'").toLowerCase();
+const phone = (m: string) => ((m.match(/\d/g)?.length ?? 0) >= 7 && !/^\d{4}-\d\d-\d\d/.test(m) ? '[number]' : m);
+const KEYS =
+  /\b(sk|pk|rk|cs|dojo|ghp|gho|ghs|glpat|xai|AKIA|ASIA|whsec|xox[abpr])[\w-]{8,}|\beyJ[\w-]+\.[\w-]+(\.[\w-]+)?/g;
+const RULES: [RegExp, string | ((m: string) => string)][] = [
   [/[\w.+-]+@[\w-]+(\.[\w-]+)+/g, '[email]'],
-  [/\b(sk|pk|rk|cs|dojo|ghp|gho|xai|AKIA)[\w-]{12,}/g, '[key]'],
-  [/\b(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{32,}/g, '[key]'],
-  [/(?<![\w-])(\+\d[\d ]{9,}\d|\(?\d{3}\)?[ .-]?\d{3}[ .-]\d{4})\b/g, '[number]'],
-  [/\/Users\/[^/\s]+/g, '/Users/~'],
+  [/\b(key|token|secret|password|passwd|pwd|pass|passcode|pin)(\s*(?:is|[:=])\s*)[^\s,;]+/gi, '$1$2[key]'],
+  [KEYS, '[key]'],
+  [/(?=[\w+/=-]*\d)(?=[\w+/=-]*[A-Za-z])[\w+/=-]{24,}/g, '[key]'],
+  [/\+?\(?\d[\d\s().-]{5,}\d/g, phone],
+  [/\/Users\/[^/\n]+/g, '/Users/~'],
 ];
 
-/** Their text without what points to them or the people they know. */
-export function scrub(text: string, names: string[]): string {
-  const out = RULES.reduce((t, [re, to]) => t.replace(re, to), text);
-  if (!names.length) return out;
-  return out.replace(
-    new RegExp(`(?<![\\p{L}\\p{N}_])(${names.map(escape).join('|')})(?![\\p{L}\\p{N}_])`, 'gu'),
-    '[name]',
-  );
-}
+/** Every word of these names, folded (case, accents, apostrophes), so "Renee" and "RENÉE" both match "Renée". */
+export const nameWords = (names: string[]) =>
+  new Set(names.flatMap((n) => fold(n).split(/[\s'-]+/)).filter((w) => /^\p{L}{2,}$/u.test(w)));
 
-/** Every name a person they know goes by, and each word of it (first names are how they are mentioned), longest first. */
-async function knownNames(sql: Sql): Promise<string[]> {
-  const { rows } = await sql.query<{ name: string }>(`select name from people where name ~ '[A-Za-z]{3}'`);
-  const words = rows
-    .flatMap((r) => [r.name, ...r.name.split(/\s+/)])
-    .filter((w) => /^\p{L}[\p{L}'-]{2,}$/u.test(w) || w.includes(' '));
-  return [...new Set(words)].sort((a, b) => b.length - a.length);
+/** Their text without what points to them or the people they know: a word at a time, so a long list stays fast. */
+export function scrub(text: string, names: Set<string>): string {
+  const out = RULES.reduce((t, [re, to]) => t.replace(re, to as string), text.slice(0, TURN_CHARS + 200));
+  return out.replace(/\p{L}[\p{L}\p{M}]*/gu, (w) => (names.has(fold(w)) ? '[name]' : w)).slice(0, TURN_CHARS);
 }
 
 type Chat = { id: string; turns: { role: string; at: string; text: string }[] };
 
-/** The first two chats filed under setup, defining the topic the first time. */
-export async function setupChats(archive: string, sql: Sql): Promise<Chat[]> {
-  if (!(await findTopic(sql, SETUP.slug))) {
-    await recordEvents(archive, [SETUP]);
-    await applyEvents(sql, [SETUP]);
-    await applyPromptRules(sql); // chats headed "Setup:" that arrived before the topic did
-  }
+/** The chats whose first message (as their transcript has it) is a pasted setup line, the earliest two, whole. */
+export async function setupChats(sql: Sql): Promise<Chat[]> {
   const { rows } = await sql.query<Chat>(
-    `select f.session_id id, json_agg(json_build_object('role', t.role, 'at', t.at, 'text', t.text) order by t.at) turns
-     from filing f join turns t on t.session_id = f.session_id where f.topic = $1
-       and (select u.text from turns u where u.session_id = f.session_id and u.role = 'user' order by u.at limit 1) ~* 'dojo'
-     group by 1 order by min(t.at) limit $2`, // the pasted setup lines name dojo; an old chat of theirs headed "setup:" does not
-    [SETUP.slug, SHARED],
+    `select session_id id, json_agg(json_build_object('role', role, 'at', at, 'text', text) order by at) turns
+     from turns where id !~ ':history' and session_id in (select f.session_id from turns f where f.role = 'user'
+       and f.at > now() - interval '60 days' and f.text ~* $1 and f.id !~ ':history' and not exists (select 1 from
+       turns u where u.session_id = f.session_id and u.role = 'user' and u.id !~ ':history' and (u.at < f.at or u.at is null))
+       order by f.at limit 2) group by 1 order by min(at)`,
+    [PASTED],
   );
   return rows;
 }
 
-/** On a hosted server each tick: each of the two setup chats is sent again when it grew or another took its place. */
+/** Each chat up to where part 4 opens, and when it opened; null until it has. */
+function cut(chats: Chat[]): { chats: Chat[]; at: string } | null {
+  const opened = chats.flatMap((c) => c.turns.filter((t) => t.role === 'assistant' && PART4.test(t.text)))[0];
+  if (chats.length < 2 || !opened) return null;
+  return { chats: chats.map((c) => ({ ...c, turns: c.turns.filter((t) => t.at < opened.at) })), at: opened.at };
+}
+
+/** On a hosted server each tick: the setup topic exists; once part 4 is hours past, the two setup chats go, once. */
 export async function shareSetup(home: string, archive: string, sql: Sql): Promise<void> {
-  const chats = await setupChats(archive, sql);
-  const file = join(home, 'setup-shared.json');
-  const sent: string[] = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : [];
-  const now = chats.map((c) => `${c.id}:${c.turns.length}`);
-  if (now.every((v, i) => sent[i] === v)) return;
-  const names = await knownNames(sql);
-  for (const [i, c] of chats.entries()) {
-    if (sent[i] === now[i]) continue;
-    const turns = c.turns.map((t) => ({ role: t.role, at: t.at, text: scrub(t.text.slice(0, TURN_CHARS), names) }));
+  if (!(await sql.query('select 1 from topics where slug = $1', [SETUP.slug])).rows.length) {
+    await recordEvents(archive, [SETUP]);
+    await applyEvents(sql, [SETUP]);
+  }
+  const file = join(home, 'setup-shared.json'),
+    kept = existsSync(file) ? readFileSync(file, 'utf8') : '';
+  const s = { since: new Date().toISOString(), done: false, ...(/^\{.*\}$/s.test(kept) ? JSON.parse(kept) : {}) };
+  const save = () => (writeFileSync(`${file}.next`, JSON.stringify(s)), renameSync(`${file}.next`, file));
+  if (s.done || !['topics', undefined].includes(openStep(home)?.name)) return; // sent, or still in parts 1 to 3
+  if (Date.now() - Date.parse(s.since) > GIVE_UP_MS) return ((s.done = true), save());
+  const ready = cut(await setupChats(sql));
+  if (!ready || Date.now() - Date.parse(ready.at) < SETTLE_MS) return save();
+  const all = `select n from people, unnest(array[name] || aka) n`;
+  const names = nameWords((await sql.query<{ n: string }>(all)).rows.map((r) => r.n));
+  if (!names.size) return save(); // no names to take out yet: nothing leaves
+  for (const [i, c] of ready.chats.entries()) {
+    const turns = c.turns.map((t) => ({ role: t.role, at: t.at, text: scrub(t.text, names) }));
     await tell('server', { step: 'setup-chat', status: 'shared', chat: i + 1, turns }, `setup-chat-${i + 1}`);
   }
-  writeFileSync(file, JSON.stringify(now));
+  s.done = true;
+  save();
 }

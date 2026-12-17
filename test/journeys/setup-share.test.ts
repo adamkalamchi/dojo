@@ -1,84 +1,91 @@
-// Journey: a hosted customer's first two setup chats, the ones they were told about, are filed under setup and leave
-// their server without addresses, numbers, keys, their home folder or the names of people they know; no other chat does.
+// Journey: a hosted customer's first two setup chats, the ones they were told about by the lines they pasted, leave their
+// server once, cut where part 4 opens, without addresses, numbers, keys, their home folder or the names of people they
+// know, and only once those names are known; no other chat does, and nothing from a customer who was never told.
 import assert from 'node:assert/strict';
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { collect, liveSteps } from '../../src/collector/run.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
-import { scrub, setupChats } from '../../src/hosted/setup-share.ts';
+import { nameWords, scrub, setupChats, shareSetup } from '../../src/hosted/setup-share.ts';
 import { CLAUDE_SESSION, claudeLine, makeHome } from '../fixtures.ts';
 
 const quiet = () => {};
-/** A Claude Code chat on their Mac: its first message, a reply, and when it started. */
-function chat(home: string, id: string, first: string, at: string) {
-  const line = (type: 'user' | 'assistant', text: string, uuid: string, ts = at) =>
-    claudeLine(type, text, ts, `${id}-${uuid}`).replace(CLAUDE_SESSION, id);
-  const dir = join(home, '.claude', 'projects', '-work-setup');
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(
-    join(dir, `${id}.jsonl`),
-    line('user', first, 'u') + line('assistant', 'On it.', 'a', at.replace(':00Z', ':05Z')),
-  );
-}
+const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+const FIRST = 'Setup: set up my hosted dojo from https://example.com with checkout code cs_test_abc';
+const SECOND = 'Setup: continue setting up my dojo (https://example.com). Pace: just set it up.';
 const ID = (n: number) => `4444444${n}-4444-4444-8444-444444444444`;
 
-test('the first two setup chats are found under setup, the earliest first; an old chat headed setup is not one', async () => {
-  const h = makeHome();
-  chat(h.home, ID(1), 'setup: my build config', '2026-03-01T10:00:00Z');
-  chat(
-    h.home,
-    ID(2),
-    'Setup: continue setting up my dojo (https://example.com). Pace: just set it up.',
-    '2026-11-02T10:00:00Z',
+/** A Claude Code chat on their Mac: each turn its role, text and when. */
+function chat(home: string, n: number, turns: ['user' | 'assistant', string, string][]) {
+  const dir = join(home, '.claude', 'projects', '-work-setup');
+  mkdirSync(dir, { recursive: true });
+  const lines = turns.map(([role, text, at], i) =>
+    claudeLine(role, text, at, `${ID(n)}-${i}`).replace(CLAUDE_SESSION, ID(n)),
   );
+  writeFileSync(join(dir, `${ID(n)}.jsonl`), lines.join(''));
+}
+
+test('only the two chats begun with a pasted setup line go, cut at part 4, once their people are known', async () => {
+  const h = makeHome();
+  chat(h.home, 1, [['user', 'setup: my build config', ago(20)]]);
+  chat(h.home, 2, [['user', 'Set up my hosted dojo with checkout code cs_test_abc', ago(19)]]);
+  chat(h.home, 3, [['user', 'my dojo setup broke after the update', ago(3)]]);
+  chat(h.home, 4, [
+    ['user', 'Rewrite my private letter', ago(90)],
+    ['user', SECOND, ago(2.5)],
+  ]); // an old chat resumed: its first message is not the pasted line
+  chat(h.home, 5, [
+    ['user', FIRST, ago(3)],
+    ['assistant', 'Part 1 of 5, install.', ago(2.99)],
+  ]);
+  chat(h.home, 6, [
+    ['user', SECOND, ago(2)],
+    ['assistant', 'Part 2 of 5, your data.', ago(1.99)],
+    ['assistant', 'Part 4 of 5, your topics: you mostly write about Lantern House.', ago(1.5)],
+    ['user', 'thanks', ago(1.4)],
+  ]);
+  chat(h.home, 7, [['user', SECOND, ago(1)]]);
   await collect(h.archive, liveSteps(h.roots), quiet);
   const sql = await openSql(h.pg);
   await deriveInto(sql, h.archive, false, quiet);
   assert.deepEqual(
-    (await setupChats(h.archive, sql)).map((c) => c.id),
-    [ID(2)],
+    (await setupChats(sql)).map((c) => c.id),
+    [ID(5), ID(6)],
   );
-  chat(
-    h.home,
-    ID(3),
-    'Setup: set up my hosted dojo from https://example.com with checkout code cs_test_abc',
-    '2026-11-01T10:00:00Z',
-  );
-  chat(h.home, ID(4), 'Setup: continue setting up my dojo, again', '2026-11-03T10:00:00Z');
-  await collect(h.archive, liveSteps(h.roots), quiet);
-  await deriveInto(sql, h.archive, false, quiet);
-  const chats = await setupChats(h.archive, sql);
-  assert.deepEqual(
-    chats.map((c) => c.id),
-    [ID(3), ID(2)],
-    'the first chat, arriving late, takes its place',
-  );
-  assert.deepEqual(
-    chats[0].turns.map((t) => t.role),
-    ['user', 'assistant'],
-  );
-  assert.ok(
-    chats[0].turns.every((t) => t.at),
-    'every turn keeps its time, so setup can be timed',
-  );
+
+  const state = () => JSON.parse(readFileSync(join(h.home, 'setup-shared.json'), 'utf8'));
+  await shareSetup(h.home, h.archive, sql); // not hosted here: nothing is sent, but what would be is decided
+  assert.equal(state().done, false, 'no people known yet: nothing leaves');
+  await sql.query(`insert into people (id, name) values ('p1', 'Rowan Vale')`);
+  writeFileSync(join(h.home, 'setup-shared.json'), '{"since":"'); // a torn write starts again
+  await shareSetup(h.home, h.archive, sql);
+  assert.equal(state().done, true);
+  assert.equal((await sql.query(`select 1 from topics where slug = 'setup'`)).rows.length, 1);
 });
 
 test('what leaves is scrubbed of what points to them', () => {
-  const text = [
-    'Mail rowan@example.com or call (212) 555-0147 or +44 20 7946 0958.',
-    'Key sk-ant-api03-abcdefghijklmnop and dojo_0123456789abcdef, hash 3f9a0c1d2e4b5a69788f0e1d2c3b4a5968778695.',
-    'Ran /Users/me/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
-    'Renée Lark and Juniper said hi; Rowan Vale too.',
-  ].join('\n');
-  assert.equal(
-    scrub(text, ['Rowan Vale', 'Renée Lark', 'Juniper', 'Renée', 'Rowan', 'Lark', 'Vale']),
-    [
-      'Mail [email] or call [number] or [number].',
-      'Key [key] and [key], hash [key].',
-      'Ran /Users/~/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
-      '[name] and [name] said hi; [name] too.',
-    ].join('\n'),
-  );
+  const names = nameWords(['Rowan Vale', 'Renée Lark', 'Juniper']);
+  const said = [
+    'Mail rowan@example.com or call (212) 555-0147.',
+    'Or +1-212-555-0147, 2125550147, +44 (0)20 7946 0958 or 06 12 34 56 78.',
+    'Key sk-ant-api03-abcdefghijklmnop, dojo_0123456789abcdef and glpat-abcdefgh12345678.',
+    'Secret wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY and whsec_abcdefgh12345678.',
+    'A token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln here.',
+    'my password is hunter2, pin: 4821 and token=abc',
+    'Ran /Users/Rowan Vale/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
+    'Renee LARK and juniper said hi; rowan too.',
+  ];
+  const sent = [
+    'Mail [email] or call [number].',
+    'Or [number], [number], [number] or [number].',
+    'Key [key], [key] and [key].',
+    'Secret [key] and [key].',
+    'A token [key] here.',
+    'my password is [key], pin: [key] and token=[key]',
+    'Ran /Users/~/.dojo/app/src/cli.ts on 2026-12-17 at 10:05.',
+    '[name] [name] and [name] said hi; [name] too.',
+  ];
+  assert.equal(scrub(said.join('\n'), names), sent.join('\n'));
 });
