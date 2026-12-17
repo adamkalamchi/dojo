@@ -3,8 +3,16 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withArchive } from '../../src/archive/serial.ts';
-import { capturePlaud } from '../../src/collector/api.ts';
+import { apiSteps, capturePlaud } from '../../src/collector/api.ts';
 import { makeHome } from '../fixtures.ts';
+
+test('a source the customer never connected is not run, so it never fails or calls its API without a key', () => {
+  process.env.DOJO_HOME = process.env.HOME = makeHome().home; // no real secrets file or vault token
+  delete process.env.GRANOLA_API_KEY;
+  delete process.env.OP_SERVICE_ACCOUNT_TOKEN;
+  const names = apiSteps().map((s) => s.name);
+  assert.ok(!names.includes('granola') && !names.includes('plaud'), names.join(', '));
+});
 
 test('Plaud: transcribed recordings once, untranscribed ones wait, the rotated refresh token is kept', async () => {
   const h = makeHome();

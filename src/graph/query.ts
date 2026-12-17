@@ -16,6 +16,8 @@ export type Person = { id: string; name: string | null; sessions: number; last_a
 
 /** Match by exact email/phone, else by name (most active first). */
 export async function findPeople(sql: Sql, q: string, limit = 5): Promise<Person[]> {
+  if (/^p_[0-9a-f]{16}$/.test(q.trim()))
+    return (await sql.query<Person>('select id, name, sessions, last_at from people where id = $1', [q.trim()])).rows;
   const email = q.includes('@') ? normEmail(q) : null;
   const phone = !email && /\d{7,}/.test(q.replace(/\D/g, '')) ? normPhone(q) : null;
   if (email || phone) {

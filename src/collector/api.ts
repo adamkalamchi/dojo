@@ -31,8 +31,13 @@ export function apiSteps(): Step[] {
       { name: `meet ${acct}`, run: (a: Archive, w: Writer) => captureMeet(a, w, acct) },
       { name: `contacts ${acct}`, run: (a: Archive, w: Writer) => captureContacts(a, w, acct) },
     ]),
-    { name: 'granola', run: (a: Archive, w: Writer) => captureGranola(a, w) },
-    { name: 'plaud', run: (a: Archive, w: Writer) => capturePlaud(a, w) },
+    // A source the customer never connected is not run, so it neither fails each tick nor calls its API keyless. Asking
+    // costs nothing and never throws, as for the accounts above: secret() reads memory and files (SSM is loaded once a
+    // tick, before this), and `live` and `SSM` are this module's Plaud token, below.
+    ...(secret('GRANOLA_API_KEY', 'Granola API key')
+      ? [{ name: 'granola', run: (a: Archive, w: Writer) => captureGranola(a, w) }]
+      : []),
+    ...((live ?? SSM.load()) ? [{ name: 'plaud', run: (a: Archive, w: Writer) => capturePlaud(a, w) }] : []),
     ...apps.flatMap((a) => a.steps?.() ?? []),
   ].map(throttled);
 }

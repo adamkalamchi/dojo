@@ -94,6 +94,99 @@ test('Gmail: a refused read never lets the backfill pass it, wherever it is in i
   assert.ok(await withArchive(h.archive, async (a) => a.hasKey('gmail', `${ACCT}:m34`)));
 });
 
+test('Gmail: a message that fails on its own is set aside and the pass goes on; tried daily until read', async () => {
+  const mail: Record<string, string> = {};
+  for (let i = 0; i < 12; i++) mail[`m${i}`] = new Date(Date.UTC(2010, 0, 1 + i)).toISOString();
+  const fast = gmail([], mail),
+    fail = new Set(['m7', 'n1']),
+    deleted = new Set(['m3']);
+  let down = false;
+  const get = (async (acct: string, url: string) => {
+    const id = /messages\/(\w+)\?/.exec(url)?.[1] ?? '';
+    if (id === 'm9' && fail.has('m9')) throw new Error('google 403 userRateLimitExceeded');
+    if (deleted.has(id))
+      throw Object.assign(new Error(`google 404 ${url} ${'{ not found } '.repeat(30)}`), { status: 404 }); // deleted since listed; Google's text is long
+    if (id && (down || fail.has(id))) throw Object.assign(new Error('google 500'), { status: 500 });
+    return fast(acct, url);
+  }) as typeof fast;
+  const h = makeHome(),
+    run = () => withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, get));
+  type Letters = Record<string, { tries: number; last: string }>;
+  const cursor = () => withArchive(h.archive, async (a) => a.cursor<{ letters: Letters }>(`gmail:${ACCT}`)!);
+  const list = async () => (await cursor()).letters;
+  const aDayLater = async () => {
+    const c = await cursor();
+    for (const l of Object.values(c.letters)) l.last = new Date(Date.now() - 864e5).toISOString();
+    await withArchive(h.archive, async (_a, w) => w.setCursor(`gmail:${ACCT}`, c));
+  };
+  fail.add('m9');
+  assert.equal(
+    await run(),
+    3,
+    'the first five at once: m7 fails on its own, Gmail says slow down at m9 and the tick ends',
+  );
+  fail.delete('m9');
+  assert.equal(await run(), 7, 'm9 was never set aside: read now, with the rest but m3');
+  assert.deepEqual(Object.keys(await list()), ['m7', 'm3'], 'a 404 is set aside too: deleted, or Gmail failing');
+  const since = async (id: string) => Date.now() - Date.parse((await list())[id].last);
+  assert.equal(await run(), 0, 'held');
+  assert.ok((await since('m7')) > 18 * 3600e3, 'first set aside: tried again within the hour, a one-off may be gone');
+  await aDayLater();
+  assert.equal(await run(), 0, 'tried again, failed again');
+  assert.ok((await since('m7')) < 60e3, 'failed again: now held for a day');
+  await aDayLater();
+  await run();
+  await aDayLater();
+  fail.delete('m7');
+  assert.equal((await list()).m7.tries, 3);
+  assert.ok(!(await list()).m3, 'm3 said 404 three times, the last a day on: deleted, done');
+  assert.equal(await run(), 1, 'tried each day until it is read: none is lost');
+  mail.n1 = mail.n2 = mail.n3 = new Date().toISOString();
+  assert.equal(await run(), 2, 'n1 fails alone beside two that read: set aside, the tick goes on');
+  mail.p1 = mail.p2 = new Date().toISOString();
+  down = true;
+  const failed = await withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, get).catch((e: Error) => e.message)); // as collect runs a step
+  assert.match(String(failed), /500/, 'Gmail down: two failed reads with none clean between fail the step');
+  assert.ok((await list()).p1 && (await list()).p2, 'that batch set aside first');
+  down = false;
+  assert.equal(await run(), 0, 'so the next tick gets past them');
+  fail.add('p1').add('p2');
+  await aDayLater();
+  mail.q1 = new Date().toISOString();
+  assert.equal(await run(), 1, 'two set aside that fail again are no outage: the tick goes on to new mail');
+  fail.delete('p1');
+  fail.delete('p2');
+  await aDayLater();
+  fail.delete('n1');
+  assert.equal(await run(), 3, 'a day later p1, p2 and n1 are read, and leave the list');
+  assert.deepEqual(await list(), {});
+  mail.g1 = mail.g2 = new Date().toISOString();
+  deleted.add('g1').add('g2');
+  const all404 = await withArchive(h.archive, (a, w) => captureGmail(a, w, ACCT, get).catch((e: Error) => e.message));
+  assert.match(String(all404), /404/, '404 for everything: Gmail failing, the step fails');
+  assert.ok((await list()).g1 && (await list()).g2, 'set aside, not lost');
+  await aDayLater();
+  assert.equal(await run(), 0, 'still 404 an hour on: kept, a day longer');
+  assert.ok((await list()).g1 && (await list()).g2);
+  await aDayLater();
+  await run();
+  assert.deepEqual(await list(), {}, '404 a day later still: deleted, done');
+  (delete mail.g1, delete mail.g2); // and no longer listed
+  mail.h1 = new Date().toISOString();
+  fail.add('h1');
+  await run();
+  await aDayLater();
+  fail.delete('h1');
+  deleted.add('h1');
+  await run();
+  await aDayLater();
+  await run();
+  assert.equal((await list()).h1?.tries, 2, 'failures of another kind before count for nothing: two 404s, still kept');
+  await aDayLater();
+  await run();
+  assert.deepEqual(await list(), {}, 'the third 404 in a row: deleted');
+});
+
 test('contacts from Google: each one a card across pages, once, and an edit is a new version', async () => {
   const h = makeHome();
   const people = [
