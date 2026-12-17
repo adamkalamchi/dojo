@@ -27,9 +27,9 @@ export async function captureGmail(a: Archive, w: Writer, account: string, get =
   const run = { letters: c?.letters ?? {}, failing: 0, ...aside(c?.letters ?? {}) };
   for (const id of run.due) run.held.add(id); // tried again first, below, never by the walk
   const pace: Pace = { until: Date.now() + ms, at_once: Math.min(MAX_AT_ONCE, c?.at_once ?? 5), slowed: false, run };
-  // A tick that fails keeps its place, and what it set aside (the archive keeps a failed step's cursor). A first tick
-  // keeps only its letters: a cursor with no `from` resumes nothing, so the next starts afresh. Mail a failed tick
-  // read is stored already; its walk finds it known and goes on, reading nothing twice.
+  // A tick that fails keeps the place it started from, and what it set aside (the archive keeps a failed step's
+  // cursor); a first tick keeps only its letters (no `from`: the next starts afresh). Mail it read is stored, so the
+  // next tick lists that stretch again but reads none of it twice: the price of a failure is a re-listing, not mail.
   const kept = (e: unknown): never => {
     w.setCursor(ck, { ...c, letters: run.letters });
     throw e;
