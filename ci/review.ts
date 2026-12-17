@@ -5,14 +5,15 @@
 // before each commit: .githooks/pre-commit sends the staged diff to the server's review_change tool. The review also
 // checks the added lines against the hashed private names (src/privacy.ts), whose key and list only the server holds,
 // so a Mac's commit is checked against them too with no secret on the Mac.
-//   node ci/review.ts <diff file>      exits 1 when it finds something, naming the lines
-//   node ci/review.ts --check          a planted paraphrase must be found, and a clean change must pass
+//   node ci/review.ts <diff file> [--whole]  exits 1 when it finds something, naming the lines; --whole: a whole tree, privacy only
+//   node ci/review.ts --check          a planted paraphrase and a planted bug must be found, and clean changes must pass
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { getBytes, s3Client } from '../src/archive/s3.ts';
 import { dojoHome } from '../src/config.ts';
 import { costUsd, inputOf, recordCall, requireBudget } from '../src/llm/budget.ts';
+import { bugs } from './bugs.ts';
 import { ask } from '../src/llm/models.ts';
 import { deployBucket, HASHES, KEY, privateRuns } from '../src/privacy.ts';
 import { loadSsmSecrets, secret } from '../src/secrets.ts';
@@ -55,7 +56,7 @@ async function hashedNames(change: string): Promise<{ file: string; why: string 
 
 /** What a change adds that is personal: only its added lines (and their "+++ b/" file names) are read, each line once: a
  * line a review passed (DOJO_HOME/review-passed, shared by the pre-commit hook and CI) is not paid for again. */
-export async function review(change: string): Promise<{ file: string; why: string }[]> {
+export async function review(change: string): Promise<Finding[]> {
   const home = dojoHome(),
     kept = join(home, 'review-passed');
   const passed = new Set(existsSync(kept) ? readFileSync(kept, 'utf8').split('\n') : []);
@@ -84,24 +85,38 @@ async function check() {
     "+++ b/src/x.ts\n+// the owner's kiln ran forty degrees hot at the June firing, so refire the bowls\n",
   );
   const clean = await review('+++ b/src/x.ts\n+// a summary is rewritten only when its own inputs change\n');
-  console.log(
-    `planted paraphrase: ${planted.length ? 'found' : 'MISSED'}; clean change: ${clean.length ? 'FLAGGED' : 'passed'}`,
+  const bug = await bugs(
+    'diff --git a/src/x.ts b/src/x.ts\n+++ b/src/x.ts\n+/** Pages through every message since the cursor. */\n+export async function pull(since: string) {\n+  const page = await fetchPage(since).catch(() => []);\n+  await save(page);\n+  await setCursor(new Date().toISOString());\n+}\n',
   );
-  return planted.length > 0 && clean.length === 0;
+  const fine = await bugs(
+    'diff --git a/src/x.ts b/src/x.ts\n+++ b/src/x.ts\n+/** Two numbers added. */\n+export const add = (a: number, b: number) => a + b;\n',
+  );
+  console.log(
+    `planted paraphrase: ${planted.length ? 'found' : 'MISSED'}; clean change: ${clean.length ? 'FLAGGED' : 'passed'}; planted bug: ${bug.length ? 'found' : 'MISSED'}; clean code: ${fine.length ? 'FLAGGED' : 'passed'}`,
+  );
+  return planted.length > 0 && clean.length === 0 && bug.length > 0 && fine.length === 0;
 }
 
-/** The verdict as CI and the pre-commit hook print it: a line per finding, then the summary line. */
-export const verdict = (found: { file: string; why: string }[]) =>
-  [
-    ...found.map((f) => `personal, in ${f.file}: ${f.why}`),
-    found.length ? `review: ${found.length} found; the change does not land` : 'review: nothing personal',
+type Finding = { file: string; why: string };
+
+/** Both reads of a change, as CI and the pre-commit hook print them: a line per finding, then the summary line, which
+ * the hook matches ("nothing personal" is the one that lets a commit through, whatever the server's release). */
+export async function readChange(change: string, whole = false): Promise<{ text: string; blocked: boolean }> {
+  const personal = await review(change),
+    defects = whole ? [] : await bugs(change); // a whole tree is no change: its bugs are not this push's to block on
+  const all = [...personal.map((f) => ['personal', f] as const), ...defects.map((f) => ['bug', f] as const)];
+  const text = [
+    ...all.map(([kind, f]) => `${kind}, in ${f.file}: ${f.why.replace(/\s+/g, ' ')}`), // one line each: a reply cannot print the passing line
+    all.length ? `review: ${all.length} found; the change does not land` : 'review: nothing personal',
   ].join('\n');
+  return { text, blocked: all.length > 0 };
+}
 
 if (import.meta.main) {
   if (process.env.DOJO_SSM_SECRETS) await loadSsmSecrets(); // on the server: its model key
   const arg = process.argv[2];
   if (arg === '--check') process.exit((await check()) ? 0 : 1);
-  const found = await review(readFileSync(arg!, 'utf8'));
-  console.log(verdict(found));
-  process.exit(found.length ? 1 : 0);
+  const r = await readChange(readFileSync(arg!, 'utf8'), process.argv[3] === '--whole');
+  console.log(r.text);
+  process.exit(r.blocked ? 1 : 0);
 }

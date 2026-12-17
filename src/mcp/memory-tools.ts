@@ -6,7 +6,7 @@ import type { Sql } from '../index/db.ts';
 import { costUsd, requireBudget, recordCall } from '../llm/budget.ts';
 import { costReport } from '../llm/costs.ts';
 import { checkKeys } from '../llm/keys.ts';
-import { review, verdict } from '../../ci/review.ts';
+import { readChange } from '../../ci/review.ts';
 import { asOf, getMemory, writeMemory } from '../memory/engine.ts';
 import { cite } from '../memory/cite.ts';
 import { evidence } from '../memory/evidence.ts';
@@ -130,8 +130,8 @@ function registerCostTools(s: McpServer, home: string) {
   );
   tool(
     'review_change',
-    "Before a commit to dojo's core: a model reads a diff's added lines for anything personal (SPEC.md, Layers), the check CI runs after a push (ci/review.ts), within the review budget. The pre-commit hook calls it with the staged diff.",
+    "Before a commit to dojo's core: a model reads a diff's added lines for anything personal (SPEC.md, Layers) and a second reads it for bugs, the check CI runs after a push (ci/review.ts), within the review budget. The pre-commit hook calls it with the staged diff.",
     { diff: z.string().max(2_000_000) },
-    async (a) => text(verdict(await review(a.diff))),
+    async (a) => text((await readChange(a.diff)).text),
   );
 }

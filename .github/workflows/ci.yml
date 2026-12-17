@@ -66,7 +66,7 @@ jobs:
           terms=$(p Dojo_private_terms 2> /dev/null) || echo "::warning::no private term list in Parameter Store"
           while IFS= read -r t; do [ -z "$t" ] || echo "::add-mask::$t"; done <<< "$terms"
           PII_TERMS="$terms" PII_KEY="$key" PII_HASHES_FILE="$RUNNER_TEMP/pii-hashes.txt" node ci/pii.ts
-      - name: a model reads the change for anything personal (ci/review.ts, on the server with its budget)
+      - name: models read the change for anything personal and for bugs (ci/review.ts, ci/bugs.ts, on the server with its budget)
         if: github.event_name == 'schedule' || github.ref != 'refs/heads/main'
         env:
           DOJO_INSTANCE_ID: ${{ secrets.DOJO_INSTANCE_ID || vars.DOJO_INSTANCE_ID }}
@@ -75,14 +75,17 @@ jobs:
           # A whole-tree read is an audit to triage, so its findings warn; a change's own findings block it.
           B=origin/main FULL= && git log -1 --format=%B | grep -qF '[full review]' && B=$(git hash-object -t tree /dev/null) FULL=1
           [ "${{ github.event_name }}" != schedule ] || B=$(git hash-object -t tree /dev/null) FULL= # the weekly read blocks
-          git diff "$B" HEAD -- . ':!package-lock.json' ':!MAP.md' > "$RUNNER_TEMP/change.diff" # the review reads its added lines
+          # A whole tree is read for anything personal only (its bugs are not one push's); a change for bugs too, after the
+          # commit message, which is where the author answers a finding they hold is wrong.
+          W= && [ "$B" = origin/main ] || W=--whole
+          { [ -n "$W" ] || git log -1 --format=%B; git diff -U25 "$B" HEAD -- . ':!package-lock.json' ':!MAP.md'; } > "$RUNNER_TEMP/change.diff"
           [ -s "$RUNNER_TEMP/change.diff" ] || { echo "nothing changed"; exit 0; }
           K="ci/review/$GITHUB_SHA.diff" && aws s3 cp --quiet "$RUNNER_TEMP/change.diff" "s3://${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}/$K"
           # The server has no AWS CLI: its own Node and SDK fetch the diff, with its role, as the service user.
           infra/server/ssm.sh "cd /opt/dojo/current && infra/server/as-dojo.sh /opt/node/bin/node --input-type=module -e \"
             import { S3Client, GetObjectCommand } from '@aws-sdk/client-s3'; import { writeFileSync } from 'node:fs';
             const r = await new S3Client({ region: 'us-east-1' }).send(new GetObjectCommand({ Bucket: '${{ secrets.DOJO_DEPLOY_BUCKET || vars.DOJO_DEPLOY_BUCKET }}', Key: '$K' }));
-            writeFileSync('/tmp/review-$GITHUB_SHA.diff', await r.Body.transformToString());\" && infra/server/as-dojo.sh DOJO_SSM_SECRETS=1 /opt/node/bin/node ci/review.ts /tmp/review-$GITHUB_SHA.diff" \
+            writeFileSync('/tmp/review-$GITHUB_SHA.diff', await r.Body.transformToString());\" && infra/server/as-dojo.sh DOJO_SSM_SECRETS=1 /opt/node/bin/node ci/review.ts /tmp/review-$GITHUB_SHA.diff $W" \
             || { [ -n "$FULL" ] && echo "::warning::the whole-tree read found items to triage (above)"; }
       - name: does this push change the infrastructure?
         id: changes
