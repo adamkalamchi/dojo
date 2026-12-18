@@ -10,6 +10,7 @@ import { address, clip, dispatch, ec2, editList, event, github, keysUnder, read,
 import { billing, monthly } from './billing.mjs';
 import { followJobs } from './jobs.mjs';
 import { nextSize, noticeKey } from './rules.mjs';
+import { errorsToday, queueErrors } from './errors.mjs';
 import { usage, USAGE_HOUR } from './usage.mjs';
 
 const TEST = /^(c-test|t[0-9])/; // the hosted workflow's fictional customers: watched, but the owner is not paged
@@ -27,9 +28,10 @@ export async function watch(now = new Date()) {
   );
   const since = was.since ?? new Date(now - 10 * 60_000).toISOString(); // the last pass, so no failure is missed
   s.since = now.toISOString();
-  const told = { failed: [], done: [] }; // every customer's events since the last pass, told once at its end
+  const told = { failed: [], done: [], errors: [] }; // every customer's events since the last pass, told at its end
   // A customer whose events were not all read (a failure, out of time, a backlog) keeps its own start for next pass.
   const held = {};
+  const readAll = new Set(); // customers whose read finished this pass: only their failures are queued
   const from = (c) => was.held?.[c.id] ?? since;
   const servers = await instances();
   const hourly = now.getUTCMinutes() < 5;
@@ -40,6 +42,7 @@ export async function watch(now = new Date()) {
         const next = await activity(c, from(c), s.since, told);
         if (next) held[c.id] = next;
         else delete held[c.id];
+        readAll.add(c.id);
         if (!c.suspended) await health(c, s);
         await restart(c, servers[c.id], s, now);
         if (!hourly) return;
@@ -53,9 +56,16 @@ export async function watch(now = new Date()) {
   // (a limit, an outage, more than a pass sends) is kept and told first next pass: the window moves on, nothing is told
   // twice or lost. The state is kept at once, so nothing failing later in the pass tells it again.
   s.held = { ...held }; // as it stands now: a read still running after its time keeps its window
+  // Taken with the window, before any wait: a read that threw or ran out of time is read again, and queued then, once.
+  const queued = told.errors.filter((f) => readAll.has(f.id));
   const untold = await tellAll([...(was.untold ?? []), ...told.failed, ...told.done]);
   s.untold = untold.slice(0, 500);
   if (untold.length > 500) console.error(`told: ${untold.length - 500} lines dropped after a long refusal`);
+  await queueErrors(
+    queued,
+    now,
+    list.map((c) => c.id),
+  ).catch((e) => console.error(`errors: ${e.message}`)); // errors.mjs
   await write('watch.json', s);
   await followJobs(now);
   if (hourly) await promote().catch((e) => console.error(`stable: ${e.message}`));
@@ -66,6 +76,7 @@ export async function watch(now = new Date()) {
       list.filter((c) => !TEST.test(c.id)),
       recent,
       now,
+      await errorsToday(now).catch(() => 'errors unknown (telemetry/errors.json unread)'),
     ).catch((e) => console.error(`usage: ${e.message}`));
   await write('watch.json', s);
   return { checked: list.length };
@@ -150,6 +161,7 @@ async function activity(c, since, until, told) {
       .join(' ')}`;
   const kept = events.filter((e) => e?.step && e.step !== 'health');
   const failed = kept.filter((e) => /fail/.test(String(e.status)));
+  told.errors.push(...failed.map((e) => ({ id: c.id, e })));
   for (const [list, these] of [
     [told.failed, failed],
     [told.done, kept.filter((e) => !failed.includes(e))],

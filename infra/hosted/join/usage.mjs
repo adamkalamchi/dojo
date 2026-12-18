@@ -7,9 +7,9 @@ import { github, read, tellOwner, write } from './store.mjs';
 
 export const USAGE_HOUR = 13; // UTC hour: morning for an operator in the western hemisphere
 
-/** Once a day: count and keep, then tell. The count is kept first, so a Telegram refusing it never loses the day; the
+/** Once a day: count and keep, then tell, with the error queue's last day (errors.mjs). The count is kept first, so a Telegram refusing it never loses the day; the
  * message is tried again each hour until it goes (or is refused for good), and the day is counted once. */
-export async function usage(list, recent, at) {
+export async function usage(list, recent, at, errors) {
   const day = at.toISOString().slice(0, 10),
     key = (d) => `telemetry/usage/${d}.json`;
   let u = (await read(key(day)))?.body;
@@ -25,7 +25,7 @@ export async function usage(list, recent, at) {
     await write(key(day), { ...u, told: false });
   }
   await tellOwner(
-    `Hosted dojo, ${day}: ${u.installs} servers (${u.new} new), ${u.paying} paying, ${u.active} active, ${u.cloners ?? 'unknown'} cloners of the repo in 14 days.`,
+    `Hosted dojo, ${day}: ${u.installs} servers (${u.new} new), ${u.paying} paying, ${u.active} active, ${u.cloners ?? 'unknown'} cloners of the repo in 14 days; ${errors}.`,
   ).catch((e) => {
     if (e.again !== false) throw e; // refused for now: told again next hour
     console.error(`usage: ${e.message}`); // refused for good: never told

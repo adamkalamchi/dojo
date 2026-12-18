@@ -23,6 +23,8 @@ name: hosted
 #   names   the Parameter Store names under /dojo/ (never a value), to see which keys are there
 #   list    what hosted holds in AWS, read-only: customers and invitations by kind, every server and loose disk, so a
 #           stopped trial or build leaves nothing running unseen (ids classed, never printed)
+#   errors  the error queue (join/errors.mjs): each kind of failure customers reported in the last week, how often, on
+#           how many servers and when, never which, for the daily check that fixes each in the code
 # Customers can read this repo's run logs, so no customer id, email or code may appear in them: the inputs are read
 # from the event inside the first step that needs them and masked there, never put in a step's env or script text,
 # which the log prints before any mask exists. A run the join service starts carries its job (join/jobs.mjs), marked
@@ -34,7 +36,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [dispatch, image, apply, resize, leave, trial, mac, reboot, rebuild, drop, console, proof, names, list]
+        options: [dispatch, image, apply, resize, leave, trial, mac, reboot, rebuild, drop, console, proof, names, list, errors]
       customer:
         default: c-test1
       size:
@@ -426,6 +428,19 @@ jobs:
           echo "jobs of the join service, by result: $(aws s3 ls "s3://$B/jobs/" | awk '{print $4}' | while read -r k; do aws s3 cp --quiet "s3://$B/jobs/$k" - | jq -r '.result // (if .started then "running" else "waiting" end)'; done | sort | uniq -c | xargs)"
           K=$(aws resourcegroupstaggingapi get-resources --tag-filters Key=dojo-customer --resource-type-filters kms:key --query 'ResourceTagMappingList[].ResourceARN' --output text)
           echo "customer keys by state: $(for k in $K; do aws kms describe-key --key-id "$k" --query KeyMetadata.KeyState --output text; done | sort | uniq -c | xargs)"
+      - name: the error queue the daily check works through (infra/hosted/join/errors.mjs) - kinds and counts, never who
+        if: inputs.action == 'errors'
+        run: |
+          set -o pipefail
+          # Not there yet (no failure since the queue began) is the one empty answer; any other failure to read it fails
+          # the run, never an all-clear.
+          if ! aws s3 cp --only-show-errors "s3://$B/telemetry/errors.json" "$RUNNER_TEMP/q.json" 2> "$RUNNER_TEMP/err"; then
+            grep -q '(404)' "$RUNNER_TEMP/err" && { echo "the queue is empty: no failure reported yet"; exit 0; }
+            cat "$RUNNER_TEMP/err" && exit 1
+          fi
+          # A Mac writes its own events, so each kind is cut to plain characters: nothing in it can act on this log.
+          jq -er 'to_entries | if length == 0 then "the queue is empty" else
+            sort_by(-.value.count)[] | "\(.value.count)x on \(.value.servers | length) server(s), first \(.value.first[0:13]), last \(.value.last[0:13]): \(.key | gsub("[^A-Za-z0-9 _.:/-]"; "") | .[0:160])" end' "$RUNNER_TEMP/q.json"
       - name: fresh credentials for the job's record
         if: always() && env.JOB
         uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
