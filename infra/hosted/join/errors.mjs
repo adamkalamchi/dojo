@@ -12,6 +12,8 @@ const KINDS = 200; // past this many, a new kind counts as "more kinds", so no w
  * "error"); free text, which a Mac's own events may hold, becomes "other", so the queue never holds what a customer
  * wrote and its log (hosted.yml errors, public) shows nothing of anyone. */
 const word = (v) => (v == null || v === '' ? '' : /^[\w.:-]{1,40}$/.test(String(v)) ? String(v) : 'other');
+/** What of an event its kind is made of: all a failure kept for the queue holds. */
+export const kindOnly = ({ from, step, error }) => ({ from: word(from), step: word(step), error: word(error) });
 export const kindOf = (e) => [e.from, e.step, e.error].map(word).filter(Boolean).join(' ');
 
 /** The pass's failures (customer id and event each) into the queue, timed by this pass (never by what an event says
