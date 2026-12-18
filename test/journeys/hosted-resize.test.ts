@@ -131,13 +131,13 @@ test('every telemetry event a script sends puts an error kind third, never its s
     assert.doesNotMatch(c, /^\S+ \S+ \d/, `telemetry ${c}: the seconds go fourth, after the error`);
 });
 
-test("each morning's customer count: servers, new, paying, and active when their chats grew since yesterday", async () => {
-  const { chats, count } = await import('../../infra/hosted/join/rules.mjs');
+test("each morning's customer funnel: visitors, cloners, checkouts and paid leave out the owner's own; servers active when their chats grew", async () => {
+  const { checkouts, chats, count } = await import('../../infra/hosted/join/rules.mjs');
   const said = (counts: object) => [{ from: 'server', step: 'health', counts }];
   assert.equal(chats(said({ 'claude-code': 40, gmail: 900, claude: 2 })), 42, 'mail grows on its own: not use');
   assert.equal(chats([]), null);
   const list = [{ id: 'a', subscription: 's1' }, { id: 'b', subscription: 's2', suspended: 'x' }, { id: 'c' }];
-  const u = count('2026-11-02', list, { a: 42, b: 10, c: null }, { chats: { a: 40, b: 10 } }, 7);
+  const u = count('2026-11-02', list, { a: 42, b: 10, c: null }, { chats: { a: 40, b: 10 } }, { cloners: 7 });
   assert.deepEqual(
     { ...u, chats: undefined },
     { day: '2026-11-02', installs: 3, new: 1, paying: 1, active: 1, cloners: 7, chats: undefined },

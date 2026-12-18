@@ -74,16 +74,32 @@ export function chats(events) {
   return h ? Object.entries(h.counts).reduce((n, [s, c]) => n + (CHATS.has(s) ? c : 0), 0) : null;
 }
 
-/** The day's count from the customer list, each one's chat records now, and yesterday's count. */
-export function count(day, list, now, before, cloners) {
+/** Stripe's checkouts of the funnel's window: how many people started one and how many paid, leaving out the owner's
+ * own (`mine`: their servers' subscriptions, and every checkout by an email that paid for one). */
+export function checkouts(sessions, mine) {
+  const email = (s) => s.customer_details?.email;
+  const own = new Set(
+    sessions
+      .filter((s) => s.subscription && mine.has(s.subscription))
+      .map(email)
+      .filter(Boolean),
+  );
+  const theirs = sessions.filter((s) => !(s.subscription && mine.has(s.subscription)) && !own.has(email(s)));
+  const people = (list) => new Set(list.map((s) => email(s) ?? s.id)).size; // no email yet: the session
+  return { started: people(theirs), paid: people(theirs.filter((s) => s.payment_status === 'paid')) };
+}
+
+/** The day's count from the customer list, each one's chat records now, yesterday's count, and the funnel's outside
+ * stages over GitHub's 14-day window: repo visitors, cloners, checkouts started and paid. */
+export function count(day, list, now, before, funnel) {
   const was = before?.chats ?? {};
   return {
     day,
+    ...funnel,
     installs: list.length,
     new: list.filter((c) => !(c.id in was)).length,
     paying: list.filter((c) => c.subscription && !c.suspended).length,
     active: list.filter((c) => now[c.id] != null && now[c.id] > (was[c.id] ?? Infinity)).length,
-    cloners,
     chats: Object.fromEntries(list.map((c) => [c.id, now[c.id] ?? was[c.id] ?? 0])),
   };
 }

@@ -54,7 +54,7 @@ per source, memory, swap, CPU count and load, database size and disk use; each r
 locked) and the disk growing into it. Their Mac overwrites `telemetry/mac-answering.json` every minute. The
 customer sees the same events with `dojo telemetry`. The owner reads them from their own Mac: `infra/server/admin.sh
 infra/hosted/telemetry.sh` (who each server belongs to, their newest events, how many times each was sized up and
-down, invitations and checkouts not yet claimed, the join service's refusals from its log). Nothing in them is their data, a name or text,
+down, invitations and checkouts not yet claimed, the join service's refusals from its log). Each morning the join service counts the customer funnel (`join/usage.mjs`: repo visitors, cloners, Stripe checkouts started and paid, servers paying and active), leaving out the servers named in the "Hosted owner servers" setting (a JSON list of server names) and their checkouts. Nothing in them is their data, a name or text,
 but one thing they are told of: their first two setup chats (`telemetry/setup-chat-1.json` and `-2.json`), up to their
 topics, each turn with its time, after their own server takes out email addresses, phone and other long numbers, keys, home paths and the
 names of the people they know, and replaces anything long they pasted with its length (`src/hosted/setup-share.ts`); `telemetry.sh` prints them last.

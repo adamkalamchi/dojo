@@ -74,6 +74,20 @@ export async function bought(id) {
   );
 }
 
+/** Checkout sessions created since a time, newest first, at most 500; null with no Stripe key. */
+export async function checkoutsSince(since) {
+  const api = await stripe();
+  if (!api) return null;
+  const all = [];
+  for (let after = ''; all.length < 500; ) {
+    const page = await api(`checkout/sessions?limit=100&created[gte]=${Math.floor(since / 1000)}${after}`);
+    all.push(...page.data);
+    if (!page.has_more) break;
+    after = `&starting_after=${page.data.at(-1).id}`;
+  }
+  return all;
+}
+
 /** Each hour, for a paying customer: payment stopped (cancelled, or unpaid after Stripe's retries) stops their server,
  * their sealed data kept; paying again starts it; after KEEP_DAYS stopped, everything of theirs is deleted (leave).
  * The stop is a state, `suspended` in their customers.json entry, which every apply (customer/main.tf), resize and the
