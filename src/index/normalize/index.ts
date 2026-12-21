@@ -61,6 +61,7 @@ const VERSIONS: Record<string, number> = {
   'grok-cli': 1,
   imessage: 1,
   'claude-web': 1,
+  gmail: 1, // from 0: thread keys and draft marks
 };
 
 /** Every reader's version, an app's added to core's for the sources it reads (src/apps.ts). */

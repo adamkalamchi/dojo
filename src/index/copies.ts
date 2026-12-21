@@ -7,6 +7,7 @@
 // session marked DROP (canonical '': a run that was not the owner's) goes entirely.
 import type { Sql } from './db.ts';
 import { owner } from '../config.ts';
+import { DRAFT } from './normalize/email.ts';
 
 export const COPIES_SCHEMA = `
 create table if not exists session_alias (alias text primary key, canonical text not null);
@@ -67,9 +68,27 @@ async function sameEmails(t: Sql) {
       join (select snd, ti, at from em where snd is not null and at is not null group by 1, 2, 3
         having count(*) > 1 and count(distinct mid) <= 1) g using (snd, ti, at)) x
     where id <> keep on conflict (alias) do nothing`);
-  // A copy that was itself a survivor passes its own copies on, so every alias names a live session.
-  await t.query(`update session_alias a set canonical = b.canonical from session_alias b
+  await passOnEmailCopies(t);
+}
+
+/** A copy that was itself a survivor passes its own copies on, so every alias names a live session. */
+const passOnEmailCopies = (t: Sql) =>
+  t.query(`update session_alias a set canonical = b.canonical from session_alias b
     where a.canonical = b.alias and b.canonical <> '' and a.canonical like 'email:%'`);
+
+/**
+ * One conversation, one record: every message of a Gmail thread folds into the session that already holds the
+ * thread (else its first message), so a reader sees each reply and draft in order and an id once cited still opens it.
+ * Bulk mail stays apart: a newsletter's thread must never take in a person's reply.
+ */
+async function sameThreads(t: Sql) {
+  await t.query(`create temp table et on commit drop as select distinct i.value tkey, s.id, s.started_at
+    from session_ids i left join session_alias a on a.alias = i.session_id and a.canonical <> ''
+    join sessions s on s.id = coalesce(a.canonical, i.session_id) where i.kind = 'thread' and s.provider = 'email'`);
+  await t.query(`insert into session_alias select id, keep from (select e.id, first_value(e.id) over (partition by e.tkey
+      order by exists (select 1 from session_alias a where a.canonical = e.id) desc, e.started_at nulls last, e.id) keep from et e) x
+    where id <> keep on conflict (alias) do nothing`);
+  await passOnEmailCopies(t);
 }
 
 /**
@@ -177,6 +196,7 @@ async function nameCopies(t: Sql): Promise<number> {
   await markNotOwner(t);
   const dropped = await dropMarked(t);
   await sameEmails(t);
+  await sameThreads(t);
   await sameEvents(t);
   await sameClaudeChats(t);
   await claudeWebIsRecord(t);
@@ -203,10 +223,27 @@ async function mergeFolded(t: Sql) {
   for (const table of LINKED) await t.query(`delete from ${table} x using fold f where x.session_id = f.alias`);
   await t.query('delete from sessions s using fold f where s.id = f.alias');
   await granolaText(t); // then a merged document (an event seen from several calendars) keeps one text: the fullest
+  // In a thread, Gmail's messages are each their own; only an imported copy (another source's id, the same second, as
+  // sameEmails matches it) gives way to the fuller document.
   await t.query(`delete from turns d where d.role = 'doc' and d.session_id in (select distinct canonical from fold)
       and exists (select 1 from turns x where x.session_id = d.session_id and x.role = 'doc'
-        and (length(x.text), x.id) > (length(d.text), d.id))`);
+        and (length(x.text), x.id) > (length(d.text), d.id)
+        and (d.session_id not like 'email:%' or d.id not like 'email:%' and date_trunc('second', x.at) = date_trunc('second', d.at)))`);
+  await staleDrafts(t);
 }
+
+/**
+ * A draft followed by a later message the owner sent was sent or given up: the thread keeps what was said. A reply from
+ * the other side alone leaves it, since the owner may still be writing. This reconciles, never applies once: a draft only goes
+ * stale when a later message arrives, which always folds into its thread, and a re-derived draft lands back under its
+ * own message id, which its alias folds again, so this runs after every fold that could hold one. The owner's addresses
+ * are the owner's person row, which a rebuild keeps (derive.ts).
+ */
+const staleDrafts = (t: Sql) =>
+  t.query(`delete from turns d where d.session_id like 'email:%' and d.text like '${DRAFT}%'
+    and exists (select 1 from turns x where x.session_id = d.session_id and x.at > d.at and x.text not like '${DRAFT}%'
+      and exists (select 1 from person_ids pi join people p on p.id = pi.person_id
+        where p.me and pi.kind = 'email' and pi.value = trim(both '<> ' from regexp_replace(lower(split_part(x.text, E'\\n', 1)), '^from: (.*<)?', ''))))`); // "From: Name <addr>" or "From: addr"
 
 /** Fold every copy that still holds rows into its canonical session. Returns sessions folded. */
 export async function foldCopies(sql: Sql): Promise<number> {

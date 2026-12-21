@@ -27,24 +27,33 @@ function plainText(p: Part | undefined): string {
   return '';
 }
 
+/** Marks a draft's text: the reader of a thread must never take a draft for what was sent (copies.ts drops stale ones). */
+export const DRAFT = 'Draft, not sent';
+
+type Message = { threadId?: string; labelIds?: string[]; snippet?: string; payload?: Part; internalDate?: string };
+
 /**
  * Gmail API messages (format=full): one document per message, keyed by Gmail's message id, the same id an
- * imported copy may keep. Bulk mail (a List-Unsubscribe header, or an import's newsletter flag) is
- * "newsletter": still searchable, kept apart from mail people sent the owner.
+ * imported copy may keep; its thread key lets copies.ts fold a conversation into one record. Bulk mail (a
+ * List-Unsubscribe header, or an import's newsletter flag) is "newsletter": still searchable, kept apart from
+ * mail people sent the owner.
  */
 export function fromGmail(r: Stored): Derived {
-  const m = parse(r.body) as { threadId?: string; snippet?: string; payload?: Part; internalDate?: string } | null;
+  const m = parse(r.body) as Message | null;
   if (!m?.payload) return EMPTY;
   const h = Object.fromEntries((m.payload.headers ?? []).map((x) => [x.name.toLowerCase(), x.value]));
   const account = r.key.split(':')[0];
-  const text = `From: ${h.from ?? ''}\nTo: ${h.to ?? ''}\nSubject: ${h.subject ?? ''}\n\n${plainText(m.payload) || m.snippet || ''}`;
+  const draft = m.labelIds?.includes('DRAFT') ? `${DRAFT}\n` : '';
+  const text = `${draft}From: ${h.from ?? ''}\nTo: ${h.to ?? ''}\nSubject: ${h.subject ?? ''}\n\n${plainText(m.payload) || m.snippet || ''}`;
   const session = `email:${r.key.slice(account.length + 1)}`;
-  const ids = [
+  const ids: Ident[] = [
     ...emailsIn(h.from, session, 'sender'),
     ...emailsIn(h.to, session, 'to'),
     ...emailsIn(h.cc, session, 'cc'),
     ...messageId(h['message-id'], session),
   ];
+  // Thread ids are per mailbox, so the account is part of the key.
+  if (m.threadId) ids.push({ session, kind: 'thread', value: `${account}:${m.threadId}`, role: 'gmail' });
   return doc({
     session,
     provider: h['list-unsubscribe'] ? 'newsletter' : 'email',

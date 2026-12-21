@@ -68,6 +68,58 @@ test('when a later copy becomes the email, an id cited before still opens it and
   await sql.close();
 });
 
+test('a Gmail thread is one record: every reply in order, a draft gone once sent, any message id opens it', async () => {
+  const { sessionTurns } = await import('../../src/index/query.ts');
+  const h = makeHome();
+  const mail = (id: string, at: string, from: string, body: string, labelIds = ['INBOX']) => ({
+    source: 'gmail',
+    kind: 'json',
+    key: `me@x.example:${id}`,
+    at,
+    body: j({
+      threadId: 't1',
+      labelIds,
+      payload: {
+        mimeType: 'text/plain',
+        body: { data: Buffer.from(body).toString('base64url') },
+        headers: [
+          { name: 'From', value: from },
+          { name: 'Subject', value: 'Kiln intro' },
+        ],
+      },
+    }),
+  });
+  await appendRecords(h.archive, [
+    mail('m1', '2026-05-01T10:00:00Z', 'kit@x.example', 'Connecting you two.'),
+    mail('m2', '2026-05-01T11:00:00Z', 'me@x.example', 'thanks, movi', ['DRAFT']),
+  ]);
+  const sql = await openSql(h.pg);
+  await sql.query("insert into people (id, name, me) values ('p0', 'Rowan Vale', true)");
+  await sql.query("insert into person_ids values ('p0', 'email', 'me@x.example')");
+  await deriveInto(sql, h.archive, false, quiet);
+  const texts = async (id: string) => (await sessionTurns(sql, id)).turns.map((t) => t.text.split('\n').pop());
+  assert.deepEqual(await texts('email:m2'), ['Connecting you two.', 'thanks, movi'], 'an unsent draft shows');
+  await appendRecords(h.archive, [mail('m9', '2026-05-01T11:02:00Z', 'kit@x.example', 'Also, one more thing.')]);
+  await deriveInto(sql, h.archive, false, quiet);
+  assert.equal((await texts('email:m1')).length, 3, "the other side's reply leaves a draft the owner may still write");
+  await appendRecords(h.archive, [
+    mail('m3', '2026-05-01T11:05:00Z', 'me@x.example', 'thanks, to bcc. when works?', ['SENT']),
+    mail('m4', '2026-05-02T09:00:00Z', 'lena@x.example', 'Tuesday works.'),
+  ]);
+  await deriveInto(sql, h.archive, false, quiet);
+  assert.deepEqual(
+    (await sql.query<{ id: string }>("select id from sessions where provider = 'email'")).rows.map((r) => r.id),
+    ['email:m1'],
+  );
+  assert.deepEqual(await texts('email:m4'), [
+    'Connecting you two.',
+    'Also, one more thing.',
+    'thanks, to bcc. when works?',
+    'Tuesday works.',
+  ]);
+  await sql.close();
+});
+
 test("chats that are not the owner's (a harness's test runs, agent-to-agent briefs, by the owner's patterns) go; theirs stay", async () => {
   const { foldCopies } = await import('../../src/index/copies.ts');
   // The owner's settings name what is not theirs (owner().drop_chats): an invented harness and agent here.

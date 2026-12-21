@@ -51,7 +51,7 @@ export function buildServer(sql: Sql, p: P): McpServer {
   registerPrefTools(s, sql, p.archive);
   registerMemoryTools(s, { sql, archive: p.archive, home: p.home });
   registerGraphTools(s, sql, p.archive);
-  registerActTools(s, sql, p.home);
+  registerActTools(s, sql, p.home, p.archive);
   registerAppTools(s, sql, p.archive);
   for (const a of apps) a.tools?.(s, { sql, home: p.home });
   return s;
