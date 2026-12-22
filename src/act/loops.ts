@@ -25,6 +25,10 @@ const WAIT_DAYS = 2; // an ask unanswered this long is waited on
 const loopId = (...parts: string[]) => createHash('sha256').update(parts.join('|')).digest('hex').slice(0, 10);
 const iso = (v: string | Date) => new Date(v).toISOString(); // Postgres hands times back as dates
 const day = (v: string) => iso(v).slice(0, 10);
+// A loop is something to deliver: a promise to act, never one to refrain, a plan, a stance or a permission.
+const PROMISE = /^(?!.*\b(will not|won't|not to|will never)\b).*\b(will|(offered|agreed|promised|committed) to)\b/i;
+const HANDOFF = /\b(introduc(e|ing) you|loop(ing)? in|cc'?(ing)?|connect(ing)? you)\b/i; // handing the owner on to someone
+const VAGUE = /^(them|they|the|other|speaker|unknown|someone)\b/i; // a cleaning that could not name who said it
 
 async function ownerOf(sql: Sql): Promise<Owner> {
   const me = await sql.query<{ name: string }>( // the owner's name, its parts and every other name they go by
@@ -72,11 +76,11 @@ const PEOPLE_ON = `(select coalesce(array_agg(distinct pi.person_id), '{}') from
   (select string_agg(distinct coalesce(p.name, pi.person_id), ', ') from session_ids si join person_ids pi using (kind, value)
   join people p on p.id = pi.person_id where si.session_id = s.id and not p.me) who`;
 
-type Row = { session: string; provider: string; at: string; text: string; people: string[]; who: string | null };
+type Row = Record<'session' | 'provider' | 'at' | 'text' | 'title', string> & { people: string[]; who: string | null };
 // A loop's id is what stays put: a call's commitment by its quoted words (a rewording keeps it), a conversation's by the
 // id of its last message (a thread folding into another record keeps it).
 type Said = { yours: boolean; what: string; who?: string; key?: string };
-const loopOf = (r: Row, { yours, what, who = r.who ?? '', key = `${r.session}|${what}` }: Said): Loop => {
+const loopOf = (r: Row, { yours, what, who = r.who ?? r.title ?? '', key = `${r.session}|${what}` }: Said): Loop => {
   return { id: loopId(key), yours, who, what, at: iso(r.at), record: r.session, people: r.people };
 };
 
@@ -84,27 +88,28 @@ const loopOf = (r: Row, { yours, what, who = r.who ?? '', key = `${r.session}|${
 async function commitments(sql: Sql, o: Owner, days: number): Promise<Loop[]> {
   if (o.names.size < 2) return []; // no owner row yet: whose a commitment is cannot be told, so none is guessed
   const { rows } = await sql.query<Row>(
-    `select s.id session, s.provider, s.started_at at, m.text, ${PEOPLE_ON} from memories m join sessions s on m.subject = 'clean:' || s.id
+    `select s.id session, s.provider, s.started_at at, s.title, m.text, ${PEOPLE_ON} from memories m join sessions s on m.subject = 'clean:' || s.id
      where m.subject like 'clean:%' and s.started_at >= now() - make_interval(days => $1)`,
     [days],
   );
   return rows.flatMap((r) =>
     ((parse(r.text) as Clean | null)?.facts ?? [])
-      .filter((f) => f.kind === 'commitment')
+      .filter((f) => f.kind === 'commitment' && PROMISE.test(f.fact))
       .map((f) => {
         const yours = o.names.has(f.who.toLowerCase());
-        return loopOf(r, { yours, what: f.fact, who: yours ? undefined : f.who, key: `${r.session}|${f.quote}` });
+        const who = yours || VAGUE.test(f.who) ? undefined : f.who;
+        return loopOf(r, { yours, what: f.fact, who, key: `${r.session}|${f.quote}` });
       }),
   );
 }
 
 /**
- * Conversations whose last word is an open question: the owner's, unanswered for days (waited on), or theirs to the
- * owner in a conversation the owner is part of (the owner's move). Groups of more than three are left out.
+ * Conversations whose last word is open: the owner's question, unanswered for days (waited on), or theirs to the owner
+ * in a conversation the owner is part of, a question or an introduction (the owner's move). Groups of more than three are left out.
  */
 async function lastWords(sql: Sql, o: Owner, days: number): Promise<Loop[]> {
   const { rows } = await sql.query<Row & { turn: string; mine: boolean; wrote: boolean }>(
-    `select * from (select distinct on (s.id) s.id session, t.id turn, s.provider, t.at, t.text, ${PEOPLE_ON}, ${OWNER_SAID('t', '$2')} mine,
+    `select * from (select distinct on (s.id) s.id session, t.id turn, s.provider, s.title, t.at, t.text, ${PEOPLE_ON}, ${OWNER_SAID('t', '$2')} mine,
        exists (select 1 from turns u where u.session_id = s.id and u.id <> t.id and u.text not like '${DRAFT}%' and ${OWNER_SAID('u', '$2')}) wrote
      from sessions s join turns t on t.session_id = s.id and t.text not like '${DRAFT}%'
      where s.provider in ('email', 'imessage') and s.last_at >= now() - make_interval(days => $1)
@@ -114,7 +119,8 @@ async function lastWords(sql: Sql, o: Owner, days: number): Promise<Loop[]> {
   const waited = Date.now() - WAIT_DAYS * 86400_000;
   return rows.flatMap((r) => {
     const words = (r.provider === 'email' ? ownWords(r.text) : r.text.replace(/^[^:]*:/, '')).trim();
-    const open = words.includes('?') && (r.mine ? Date.parse(r.at) < waited : r.wrote);
+    const asked = words.includes('?') || (!r.mine && HANDOFF.test(words)); // an introduction needs no question mark
+    const open = asked && (r.mine ? Date.parse(r.at) < waited : r.wrote);
     return open ? [loopOf(r, { yours: !r.mine, what: words.slice(0, 200), key: r.turn })] : [];
   });
 }
@@ -125,7 +131,7 @@ export async function openLoops(sql: Sql, days = 45): Promise<Loop[]> {
   const closed = new Set(
     (await sql.query<{ id: string }>("select id from statement_facts where id like 'loop:%'")).rows.map((r) => r.id),
   );
-  const all = [...(await commitments(sql, o, days)), ...(await lastWords(sql, o, Math.min(days, 30)))];
+  const all = [...(await commitments(sql, o, days)), ...(await lastWords(sql, o, days))];
   const open = all.filter((l) => !closed.has(`loop:${l.id}`));
   return (await answered(sql, o, open)).sort((a, b) => b.at.localeCompare(a.at));
 }
@@ -137,8 +143,7 @@ export function loopsText(loops: Loop[]): string {
   const part = (head: string, ls: Loop[]) => (ls.length ? [`## ${head}`, ...ls.map(line)] : []);
   const open = loops.filter((l) => !l.done);
   const answered = loops.filter((l) => l.done).map((l) => ({ ...l, what: `${l.what} → ${l.done}` }));
-  const yours = open.filter((l) => l.yours);
-  const theirs = open.filter((l) => !l.yours);
+  const [yours, theirs] = [open.filter((l) => l.yours), open.filter((l) => !l.yours)];
   const out = [...part('Your move', yours), ...part('Waiting on them', theirs), ...part('Probably answered', answered)];
   return out.join('\n') || 'No open loops.';
 }
