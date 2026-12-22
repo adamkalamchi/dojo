@@ -3,6 +3,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { followupPack } from '../act/followup.ts';
+import { closeLoop, loopsText, openLoops } from '../act/loops.ts';
 import { draftEmail } from '../act/gmail.ts';
 import { readDrive } from '../act/drive.ts';
 import { relayCall } from '../act/relay.ts';
@@ -13,8 +14,9 @@ import { askWhich, resolveSubject } from '../memory/resolve.ts';
 import { owner } from '../config.ts';
 import { text, tools } from './format.ts';
 
-export function registerActTools(s: McpServer, sql: Sql, home: string) {
+export function registerActTools(s: McpServer, sql: Sql, home: string, archive: string) {
   registerContextTools(s, sql);
+  registerLoopTools(s, sql, archive);
   registerEmailTool(s);
   registerWebTools(s);
   registerGoogleTools(s);
@@ -46,6 +48,31 @@ function registerContextTools(s: McpServer, sql: Sql) {
           : await askWhich(sql, a.who, `No person or company matches "${a.who}".`, ', then call again with the id'),
       );
     },
+  );
+}
+
+/** What the owner owes and waits on, from commitments in calls and the last word in email and texts. */
+function registerLoopTools(s: McpServer, sql: Sql, archive: string) {
+  const tool = tools(s);
+  tool(
+    'open_loops',
+    'What is in the owner\'s court and what they wait on ("what do I owe", "what follow-ups are left"): commitments from calls and open questions left as the last word in email threads and texts, each with its record and loop id; later contact the right way round marks one probably answered. Read a record before calling a loop open or done.',
+    {
+      who: z.string().min(2).optional().describe('only loops with this person or company'),
+      days: z.number().int().min(1).max(120).optional(),
+    },
+    async (a) => {
+      const subj = a.who ? await resolveSubject(sql, a.who) : null;
+      if (a.who && subj?.kind !== 'person') return text(await askWhich(sql, a.who, `No person matches "${a.who}".`));
+      const loops = await openLoops(sql, a.days);
+      return text(loopsText(subj ? loops.filter((l) => l.people.includes(subj.key.slice('person:'.length))) : loops));
+    },
+  );
+  tool(
+    'close_loop',
+    'The owner says a loop is done or no longer theirs ("that call is already booked", "no longer relevant"): closes it by its loop id from open_loops, kept as their statement on the person.',
+    { id: z.string().min(6), note: z.string().optional().describe("the owner's words on why") },
+    async (a) => text(await closeLoop(sql, archive, a.id, a.note ?? '')),
   );
 }
 

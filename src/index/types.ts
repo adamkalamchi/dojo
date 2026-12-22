@@ -116,7 +116,7 @@ export type DojoEvent =
 /** An email address or phone number seen in a session, and how (sender, to, cc, attendee, handle). */
 export type Ident = {
   session: string;
-  kind: 'email' | 'phone' | 'place' | 'message-id' | 'event-key' | 'link';
+  kind: 'email' | 'phone' | 'place' | 'message-id' | 'event-key' | 'link' | 'thread';
   value: string;
   role: string;
   name?: string | null;
