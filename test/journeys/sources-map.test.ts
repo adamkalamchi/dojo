@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { appendRecords, withArchive } from '../../src/archive/serial.ts';
 import { captureGranola } from '../../src/collector/api.ts';
 import { captureGrokCli } from '../../src/sources/chat-stores.ts';
-import { openSql, type Sql } from '../../src/index/db.ts';
+import { openSql, save, state, type Sql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
 import { normalize } from '../../src/index/normalize/index.ts';
 import { makeHome } from '../fixtures.ts';
@@ -117,6 +117,30 @@ test('a Gmail thread is one record: every reply in order, a draft gone once sent
     'thanks, to bcc. when works?',
     'Tuesday works.',
   ]);
+  await sql.close();
+});
+
+test('mail that arrives while a new reader re-reads every segment is indexed first, not after the backlog', async () => {
+  const h = makeHome();
+  const mail = (id: string, subject: string) => ({
+    source: 'gmail',
+    kind: 'message',
+    key: `a@x.example:${id}`,
+    at: '2031-03-10T12:00:00Z',
+    body: j({ threadId: id, payload: { headers: [{ name: 'Subject', value: subject }], mimeType: 'text/plain' } }),
+  });
+  for (const id of ['old1', 'old2', 'old3']) await appendRecords(h.archive, [mail(id, `Kiln ${id}`)]);
+  const sql = await openSql(h.pg);
+  await deriveInto(sql, h.archive, false, quiet);
+  // The stored state a reader's version bump leaves: every mail segment to read again, the backlog not yet begun.
+  await save(sql, 'versions', { ...(await state<object>(sql, 'versions', {})), gmail: 0 });
+  await deriveInto(sql, h.archive, false, quiet, -1);
+  await appendRecords(h.archive, [mail('new1', 'Glaze order')]);
+  const order: string[] = [];
+  await deriveInto(sql, h.archive, false, (l: string) => order.push(l.split(' ')[1]));
+  const newest = await withArchive(h.archive, async (a) => a.segments().at(-1));
+  assert.equal(order.length, 4, 'the backlog is still read again');
+  assert.equal(order[0], newest, 'the new mail goes first');
   await sql.close();
 });
 

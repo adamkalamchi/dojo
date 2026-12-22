@@ -47,11 +47,8 @@ async function deriveSegment(sql: Sql, archiveRoot: string, seg: string, touched
 
 /** A normalizer whose version changed re-applies every segment holding its source (turn ids make it idempotent). */
 async function redoChangedSources(sql: Sql, a: Archive, full: boolean): Promise<number> {
-  const learned = new Map(
-    (await sql.query<{ source: string; spec: SourceSpec }>('select source, spec from source_specs')).rows.map(
-      (r) => [r.source, r.spec] as const,
-    ),
-  );
+  const specs = await sql.query<{ source: string; spec: SourceSpec }>('select source, spec from source_specs');
+  const learned = new Map(specs.rows.map((r) => [r.source, r.spec] as const));
   setSpecs(learned);
   // A learned source's version is its description: a new or corrected one re-reads it.
   const others = a.stats().filter((r) => learnable(r.source));
@@ -63,6 +60,8 @@ async function redoChangedSources(sql: Sql, a: Archive, full: boolean): Promise<
   };
   const seen = await state<Record<string, number | string>>(sql, 'versions', {});
   const changed = full ? [] : Object.keys(now).filter((s) => (seen[s] ?? 0) !== now[s]);
+  // Mail that arrives while they are read again goes first: a re-read must never hold up what is new.
+  if (changed.length) await save(sql, 'redo_upto', a.segments().at(-1) ?? '');
   if (changed.length) await sql.query('delete from derived_segments where name = any($1)', [a.segmentsOf(changed)]);
   const reread = changed.filter(learnable); // a new description replaces what the last one (or the generic reader) wrote
   if (reread.length)
@@ -82,10 +81,11 @@ async function deriveSegments(sql: Sql, archiveRoot: string, full: boolean, log:
   for (let pass = 0; pass < 2; pass++) {
     const a = openArchive(archiveRoot);
     const redo = await redoChangedSources(sql, a, full && pass === 0);
-    const done = new Set(
-      (await sql.query<{ name: string }>('select name from derived_segments')).rows.map((r) => r.name),
-    );
+    const names = await sql.query<{ name: string }>('select name from derived_segments');
+    const done = new Set(names.rows.map((r) => r.name));
+    const upto = await state(sql, 'redo_upto', '');
     const todo = a.segments().filter((s) => !done.has(s)); // pulled segments can sort before derived ones
+    todo.sort((x, y) => +(x <= upto) - +(y <= upto)); // sealed since a re-read began: before what it reads again
     a.close();
     if (pass && !redo) break;
     for (const seg of todo) {
