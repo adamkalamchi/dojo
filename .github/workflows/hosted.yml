@@ -81,7 +81,7 @@ jobs:
           echo "arn=${DEPLOY/dojo-deploy/dojo-terraform}" >> "$GITHUB_OUTPUT"
         env:
           DEPLOY: ${{ secrets.DOJO_DEPLOY_ROLE || vars.DOJO_DEPLOY_ROLE }}
-      - uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -160,7 +160,7 @@ jobs:
           infra/hosted/run-long.sh wait "$I" "$CID" 45 || [ $? = 2 ]
       - name: fresh credentials for the rest of the build
         if: inputs.action == 'image'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -173,7 +173,7 @@ jobs:
           echo "line=$(aws s3 cp "s3://$BUCKET/images/$SHA.json" - | jq -c . | tee /dev/stderr)" >> "$GITHUB_OUTPUT"
       - name: fresh credentials (the role's sessions last an hour)
         if: always()
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -221,7 +221,7 @@ jobs:
           done; exit 1
       - name: fresh credentials for the Mac's part
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -304,7 +304,7 @@ jobs:
           DOJO_HOME=$MACHOME nohup bash "$MACHOME/mac.sh" > "$MACHOME/answering.log" 2>&1 &
       - name: fresh credentials for the resize
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -361,7 +361,7 @@ jobs:
         run: infra/hosted/proof.sh "$C"
       - name: fresh credentials for the payment stop
         if: inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -377,7 +377,7 @@ jobs:
           $TF apply -input=false -auto-approve > /dev/null && echo "applied again: $(state)" && [ "$(state)" = stopped ]
       - name: fresh credentials for the teardown
         if: always() && inputs.action == 'trial'
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
@@ -443,7 +443,7 @@ jobs:
             sort_by(-.value.count)[] | "\(.value.count)x on \(.value.servers | length) server(s), first \(.value.first[0:13]), last \(.value.last[0:13]): \(.key | gsub("[^A-Za-z0-9 _.:/-]"; "") | .[0:160])" end' "$RUNNER_TEMP/q.json"
       - name: fresh credentials for the job's record
         if: always() && env.JOB
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+        uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           role-to-assume: ${{ steps.role.outputs.arn }}
           aws-region: us-east-1
