@@ -171,6 +171,10 @@ test('a place with more than fits sends its newest rules whole and asks for a me
     );
   await imported('Be plain. '.repeat(400));
   assert.doesNotMatch(await say('s4', 'hello'), /Be plain/, 'an import never pushes out a rule they saved');
+  const before = (await say('s4', 'hello')).match(/^- Rule/gm)?.length;
+  await imported('Be plain. '.repeat(90));
+  assert.equal((await say('s4', 'hello')).match(/^- Rule/gm)?.length, before, 'nor does a short one');
+  await imported('Be plain. '.repeat(400));
   await sql.query("update prefs set removed_at = now() where place = 'every' and id <> 'every29'");
   assert.match(
     await say('s4', 'hello'),
@@ -179,6 +183,11 @@ test('a place with more than fits sends its newest rules whole and asks for a me
   );
   await imported(`${'Be plain. '.repeat(200)}The end.`);
   assert.match(await say('s4', 'hello'), /The end\. \(style:profile\)[^]*Rule 29 /, 'whole when it fits');
+  await sql.query("insert into facts (id, topic, text, at) values ('old', 'me#profile', $1, now())", [
+    'y'.repeat(4_000),
+  ]);
+  assert.match(await say('s4', 'hello'), /Rule 29 /, 'nor does a long note from before rules had a place');
+  await sql.query("delete from facts where id = 'old'");
   await imported('Be plain. '.repeat(600));
   await sql.query("insert into memories (subject, text, sources, at) values ('style:agent-speech', $1, '{}', now())", [
     'Say it once. '.repeat(40),

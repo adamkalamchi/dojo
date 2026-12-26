@@ -10,11 +10,11 @@ import { MACHINE, typed } from './style.ts';
 
 export type Rule = { id: string; text: string; place: string };
 const PLACE_MAX = 3_000; // characters of rules one place sends: past it, the newest that fit, and a call to merge
-const RULE_MAX = 1_000; // a longer one is an old import, which can be cut
+const RULE_MAX = 1_000; // a longer one is an old import, which can be cut: a rule they save is 400 at most (add_preference)
 const TURN_MAX = 3_500; // of topic and work rules in one message, so a hook's limit holds the thread and memory too
 
-// An import comes under the rules they saved, however lately it was read in, and a long one under a short one.
-const RULES = `select id, text, place from rules where place = coalesce($1, place) order by id not like 'style:%', case when id like 'style:%' then -length(text) end, at, id`;
+// An old import comes under the rules saved since, however lately it was read in, the longest last.
+const RULES = `select id, text, place from rules where place = coalesce($1, place) order by case when id like 'style:%' or length(text) > ${RULE_MAX} then length(text) else 0 end desc, at, id`;
 export const listRules = async (sql: Sql, place: string | null = null) => (await sql.query<Rule>(RULES, [place])).rows;
 
 /** A rule as the agent reads it, whole; only an old import, a document saved as one rule, can be cut, to the room left. */

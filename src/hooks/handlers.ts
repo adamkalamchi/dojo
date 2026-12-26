@@ -23,8 +23,9 @@ export type { Ctx };
 export const HOOK_MAX = 9_500;
 
 /** The parts within HOOK_MAX: the ones named in `give` (in that order) are cut at a line end until it fits. The last cut
- * is from the end, so it never reaches a rule marked as sent: every hook puts the persona (1,500 characters) and the rules
- * first, and rules.ts holds those for every reply to 3,500 and a turn's others to 3,700, 8,700 of the 9,500 in all. */
+ * is from the end, and never reaches a rule marked as sent. rules.ts holds a message's rules to 7,200 (3,500 for every
+ * reply, 3,700 for the rest), so the persona, before them, keeps 2,300 at least: all of dojo's own 1,500, and a cut takes
+ * only the lines a user's settings add after it. */
 export function fit(parts: string[], give: number[], sep: string, max = HOOK_MAX): string {
   const p = [...parts];
   for (const i of give) {
@@ -63,7 +64,7 @@ export async function onSessionStart(c: Ctx, b: { session_id?: string; source?: 
       budgetNews(c.home),
       b.session_id ? `session_id=${b.session_id}` : '',
     ],
-    [7, 3, 4, 5],
+    [7, 3, 4, 5, 0],
     '\n\n',
   );
 }
@@ -102,7 +103,7 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
       thread,
       evidence,
     ],
-    [8, 7], // past the limit the evidence goes, then the cards
+    [8, 7, 0], // past the limit the evidence goes, then the cards, then the persona's own lines
     '\n',
   );
 }
