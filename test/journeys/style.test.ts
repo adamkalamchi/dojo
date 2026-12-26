@@ -108,7 +108,7 @@ test('a guide that does not match how they write is replaced in the thread where
   const client = new Client({ name: 'journey', version: '0' });
   await client.connect(b);
   const save = (args: Record<string, unknown>) => client.callTool({ name: 'save_guide', arguments: args });
-  const guide = `Long connected sentences, each idea leading to the next.${' More on that.'.repeat(200)} The end.`;
+  const guide = 'Long connected sentences, each idea leading to the next.';
   assert.ok((await save({ name: 'structure/memo', guide, samples: [] })).isError, 'never without their own texts');
   assert.ok((await save({ name: 'me', guide, samples: ['doc:kiln-memo'] })).isError, 'only a guide');
   assert.ok((await save({ name: 'structure/memo', guide, samples: ['no-such-record'] })).isError);
