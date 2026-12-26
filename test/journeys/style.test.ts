@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
-import { collect, liveSteps } from '../../src/collector/run.ts';
 import { onPrompt, onSessionStart } from '../../src/hooks/handlers.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
@@ -14,7 +13,7 @@ import { buildServer } from '../../src/mcp/server.ts';
 import { guidesFor, guideWrite, type Guide } from '../../src/persona/style.ts';
 import { styleViolations } from '../../src/persona/persona.ts';
 import { recordEvents } from '../../src/topics/events.ts';
-import { CLAUDE_SESSION, makeHome, tempDir } from '../fixtures.ts';
+import { makeHome, tempDir } from '../fixtures.ts';
 
 const quiet = () => {};
 
@@ -102,7 +101,6 @@ test('the rules every session starts from need no imported profile: a preference
 
 test('a guide that does not match how they write is replaced in the thread where they say so, and stays replaced', async () => {
   const h = makeHome();
-  await collect(h.archive, liveSteps(h.roots), quiet);
   await recordEvents(h.archive, guides('Answer first.', '2026-11-01T00:00:00Z'));
   const sql = await openSql(h.pg);
   const c = { sql, archive: h.archive, home: h.home };
@@ -122,11 +120,12 @@ test('a guide that does not match how they write is replaced in the thread where
     /Lead with the ask/,
     'no made-up sample',
   );
-  await save({ name: 'structure/memo', guide, samples: [CLAUDE_SESSION] });
+  await sql.query("insert into sessions (id, provider, title) values ('email:kiln1', 'email', 'Kiln memo')");
+  await save({ name: 'structure/memo', guide, samples: ['email:kiln1'] }); // an email they sent
   for (const rebuild of [false, true]) {
     await deriveInto(sql, h.archive, rebuild, quiet);
     const draft = await onPrompt(c, { session_id: 's1', prompt: 'draft a memo on the kiln' });
-    assert.match(draft, /Written from: 11111111-[^]*Long connected sentences/);
+    assert.match(draft, /Written from: email:kiln1[^]*Long connected sentences/);
     assert.doesNotMatch(draft, /Lead with the ask/);
   }
   await sql.close();

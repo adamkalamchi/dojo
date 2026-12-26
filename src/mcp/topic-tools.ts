@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { driveId, openDrive } from '../act/drive.ts';
 import type { Sql } from '../index/db.ts';
 import { GUIDE_NAME, guideWrite } from '../persona/style.ts';
+import { sessionTurns } from '../index/query.ts';
 import { commit } from '../topics/apply.ts';
 import { fileSession, newFact } from '../topics/events.ts';
 import { listTopics, resumeTopic } from '../topics/query.ts';
@@ -151,11 +152,10 @@ export function registerPrefTools(s: McpServer, sql: Sql, archive: string) {
 }
 
 /** Whether a sample opens, so no guide cites a text that is not there (that the user wrote it is the agent's to judge,
- * from reading it): a record dojo holds, or a file their Google accounts open
- * (openDrive asks for its details only, and answers null, never throws, when none can or Google cannot be reached). */
+ * from reading it): any record get_session reads (an email, a text thread, a document, a meeting, a chat, all kept as
+ * sessions), or a file their Google accounts open (its details only are asked; null, never a throw, when none can). */
 const exists = async (sql: Sql, ref: string) =>
-  (await sql.query('select 1 from sessions where id = $1', [ref])).rows.length > 0 ||
-  (!!driveId(ref) && !!(await openDrive(driveId(ref)!)));
+  !!(await sessionTurns(sql, ref, 0, 1)).session || (!!driveId(ref) && !!(await openDrive(driveId(ref)!)));
 
 /** How the user writes, corrected in the thread where they say it is off. */
 export function registerGuideTool(s: McpServer, sql: Sql, archive: string) {
@@ -169,7 +169,7 @@ export function registerGuideTool(s: McpServer, sql: Sql, archive: string) {
         .array(z.string().min(5).max(200))
         .min(1)
         .max(8)
-        .describe('links or record ids of the texts it was written from'),
+        .describe('the texts it was written from: Drive links or record ids'),
     },
     async (a) => {
       for (const ref of a.samples)
