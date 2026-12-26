@@ -100,7 +100,7 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
       thread,
       evidence,
     ],
-    [8, 7], // past the limit the evidence goes, then the cards, never a rule
+    [8, 7], // past the limit the evidence goes, then the cards; never a rule: persona and rules, first, take 8,700 at most
     '\n',
   );
 }

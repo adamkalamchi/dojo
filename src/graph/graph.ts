@@ -39,17 +39,18 @@ const RESOLVE = `create or replace view legacy_map as
   order by old, node`;
 
 /** The user's rules (persona/rules.ts), a retired topic's under the one it went into. Those saved before rules had a
- * place, and what an old import or note said of the user's ways, hold for every reply. */
+ * place hold for every reply, as do the documents every dojo kept before then: "profile" (how to reply) and "speech"
+ * (how to reply in voice, so marked), dojo's own facet and import names, the same for every user. */
 const RULES_VIEW = `create or replace view rules as
   with recursive went(topic, into_topic) as (
     select slug, retired_into from topics where retired_at is not null and retired_into is not null
     union select w.topic, t.retired_into from went w join topics t on t.slug = w.into_topic where t.retired_at is not null and t.retired_into is not null)
   select p.id, p.text, p.at, coalesce((select 'topic:' || w.into_topic from went w join topics t on t.slug = w.into_topic
     where 'topic:' || w.topic = p.place and t.retired_at is null limit 1), p.place, 'every') place from prefs p where p.removed_at is null
-  union all select id, text, at, 'every' from (
-    select id, text, at from statement_facts where node = 'me' and facet in ('profile', 'speech')
-    union all select id, text, at from facts where topic in ('me#profile', 'me#speech')
-    union all select subject, text, at from memories where subject in ('style:profile', 'style:agent-speech')
+  union all select id, spoken || text, at, 'every' from (
+    select id, text, at, case facet when 'speech' then 'In voice: ' else '' end spoken from statement_facts where node = 'me' and facet in ('profile', 'speech')
+    union all select id, text, at, case topic when 'me#speech' then 'In voice: ' else '' end from facts where topic in ('me#profile', 'me#speech')
+    union all select subject, text, at, case subject when 'style:agent-speech' then 'In voice: ' else '' end from memories where subject in ('style:profile', 'style:agent-speech')
   ) old where not exists (select 1 from prefs p where p.id = old.id)`;
 
 export const GRAPH_VIEWS = `${RESOLVE};

@@ -67,6 +67,7 @@ test('an imported profile holds for every reply; a new import wins after a rebui
   const c = { sql, archive: h.archive, home: h.home };
   await deriveInto(sql, h.archive, false, quiet);
   assert.match(await onSessionStart(c, { session_id: 's1' }), /Answer first\. No hedges\./);
+  assert.match(await onSessionStart(c, { session_id: 's1' }), /In voice: Spoken: one sentence/, 'speech rules say so');
   await recordEvents(h.archive, readStyleDir(styleDir('Answer first. Name the cause.'), '2026-11-02T00:00:00Z'));
   await deriveInto(sql, h.archive, true, quiet);
   const start = await onSessionStart(c, { session_id: 's2' });
