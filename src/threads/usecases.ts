@@ -24,7 +24,7 @@ export const USE_CASES = {
     is: 'writing something the user will send, in their voice',
     tools: ['about', 'search', 'draft_email'],
     rules:
-      'Read about("voice") before writing. Use what you know about the recipient as context. It goes where their rules say, else email goes to Gmail as a draft.',
+      'Read about("voice") and its guide for this kind of piece before writing or revising. Use what you know about the recipient as context. It goes where their rules say, else email goes to Gmail as a draft.',
   },
   recall: {
     is: 'catching up or recalling what happened, was said or was decided',

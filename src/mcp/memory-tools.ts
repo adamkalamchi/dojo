@@ -23,7 +23,7 @@ export function registerMemoryTools(s: McpServer, c: Ctx, model: () => MemoryMod
   registerCostTools(s, c.home);
   tool(
     'about',
-    'Anything in the owner\'s graph (a person, company, place, topic, a node of a type they defined, or "me"): its summary (cited), what they said about it, the latest timeline and its links. Start here for any "who/what is X" or "where are we on X". In the Claude app (chat or voice), call turn first instead: it returns this and more, and saves the chat. "dojo:" explains how dojo itself works, and "dojo:<part>" one part in full. "voice" is how the user writes, read before drafting anything they will send.',
+    'Anything in the owner\'s graph (a person, company, place, topic, a node of a type they defined, or "me"): its summary (cited), what they said about it, the latest timeline and its links. Start here for any "who/what is X" or "where are we on X". In the Claude app (chat or voice), call turn first instead: it returns this and more, and saves the chat. "dojo:" explains how dojo itself works, and "dojo:<part>" one part in full. "voice" is how the user writes, read before drafting or revising anything of theirs, with the guide it names for that kind of piece.',
     {
       subject: z.string().min(1).describe('a name, id (person:..., topic:...), email or domain'),
     },

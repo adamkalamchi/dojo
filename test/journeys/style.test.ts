@@ -37,14 +37,25 @@ test('the drafting guides are fetched when the agent decides a draft was asked f
   const sql = await openSql(h.pg);
   const c = { sql, archive: h.archive, home: h.home };
   await deriveInto(sql, h.archive, false, quiet);
-  for (const prompt of ['draft an email to Ann', 'never put words in my mouth unless I ask you to draft something'])
-    assert.doesNotMatch(await onPrompt(c, { session_id: 's1', prompt }), /Short paragraphs|Greeting, then/);
+  // A memo, feedback with no drafting word, "draft this" alone, then code: each message carries the instruction that
+  // holds the thread to its voice and format, and none pushes a guide the agent did not ask for.
+  for (const prompt of [
+    'write a memo on the kiln',
+    'is this written in my voice? make it an actual one',
+    'draft this',
+    'fix the parser test',
+  ]) {
+    const sent = await onPrompt(c, { session_id: 's1', prompt });
+    assert.match(sent, /change or judge a draft in this thread[^]*through every revision[^]*what the thread is about/);
+    assert.doesNotMatch(sent, /Short paragraphs|Lead with the ask/);
+  }
   const voice = await draftingGuide(sql, '');
   assert.match(
     voice,
     /Short paragraphs[^]*Drafts go in the chat[^]*Flag diminishers[^]*about\("voice:formatting\/email"\)/,
   );
   assert.doesNotMatch(voice, /internal|One line/, 'one kind of text is read by name');
+  assert.match(voice, /about\("voice:structure\/memo"\)/);
   assert.match(await draftingGuide(sql, 'formatting/email'), /Greeting, then the point/);
   await sql.close();
 });

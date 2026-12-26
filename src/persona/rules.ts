@@ -28,9 +28,8 @@ const list = (rules: Rule[]) => rules.map(line).join('\n');
 /** One place's rules as the agent reads them, or '' when it has none. */
 async function section(sql: Sql, place: string, title: string): Promise<string> {
   const rules = await listRules(sql, place);
-  let room = PLACE_MAX;
-  // Measured as sent: line() has already cut a long old import to RULE_MAX, so its opening always fits an empty place.
-  const fits = (r: Rule) => line(r).length < room && (room -= line(r).length + 1) >= 0;
+  let used = 0; // the newest always goes: line() keeps even a long old import under RULE_MAX, well within an empty place
+  const fits = (r: Rule, i: number) => (!i || used + line(r).length < PLACE_MAX) && !!(used += line(r).length + 1);
   const shown = rules.toReversed().filter(fits).reverse();
   const left = rules.length - shown.length;
   const merge = `\n(${left} older ones do not fit: read them with list_preferences, then merge them with add_preference and replaces.)`;
