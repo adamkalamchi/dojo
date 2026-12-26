@@ -44,7 +44,9 @@ export async function onSessionStart(c: Ctx, b: { session_id?: string; source?: 
   const current = b.session_id ? await sessionTopic(c.sql, b.session_id) : null;
   const me = (await c.sql.query<{ text: string }>("select text from memories where subject = 'me'")).rows[0]?.text;
   const news = [setupStep, resizeNews, offerNews, budgetNews].map((f) => f(c.home));
-  // Cut first, if it is too long: the topic's summary, what is known about the user, the thread's start, the topic names, the notices, the persona.
+  // Cut first, if it is too long: the topic's summary, what is known about the user, the thread's start, the topic names, the
+  // notices, the persona. Never the rules, on purpose: rules.ts holds them to 7,200, so beside dojo's own persona (1,500)
+  // some 800 stay for the session line and the notices, and most are said again at the next start.
   return withNewRules(c.sql, await threadOf(c, b.session_id ?? '', current), true, async (rules) =>
     fit(
       [

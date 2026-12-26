@@ -72,11 +72,13 @@ export async function withNewRules(sql: Sql, t: Thread, fresh: boolean, write: (
   return message;
 }
 
-// What the user said lately in each thread, as it arrives: a turn is indexed only after it ends, and a rule is saved in it.
+// What the user said lately in each thread, as it arrives, in Claude Code and the Claude app alike (both come through
+// onPrompt): a turn is indexed only after it ends, and a rule is saved in it. Marked pastes left out, and
+// each message to 40,000 characters, an hour of talking.
 const heard = new Map<string, { text: string; answered?: boolean }[]>();
 export function hear(session: string, text: string) {
   if (!session || MACHINE.test(text)) return;
-  const said = [...(heard.get(session) ?? []), { text }].slice(-10);
+  const said = [...(heard.get(session) ?? []), { text: typed(text).slice(0, 40_000) }].slice(-10);
   heard.delete(session); // the newest thread goes last, so the oldest is the one dropped
   heard.set(session, said);
   if (heard.size > 500) heard.delete(heard.keys().next().value!);
