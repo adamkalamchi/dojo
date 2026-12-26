@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { followupPack } from '../../src/act/followup.ts';
 import { mime } from '../../src/act/gmail.ts';
-import { googleCall, memoHtml } from '../../src/act/google.ts';
+import { baseFont, googleCall, memoHtml } from '../../src/act/google.ts';
 import { appendRecords } from '../../src/archive/serial.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
@@ -242,16 +242,27 @@ test('the owner edits a Google file from chat: only Google file APIs, never a de
   assert.match(del, /trash/);
 });
 
-test('a memo is plain Markdown by default; the print shape and the look are settings', async () => {
-  const md = '# Acme: Pilot\n\n## Why now\n\n- **Lead:** text\n\n---\n\n## Appendix';
-  assert.match(await memoHtml(md), /<h1>Acme: Pilot<\/h1>[^]*<hr>/);
-  process.env.DOJO_OWNER = JSON.stringify({ memo_css: '*{font-family:Kilnface}', memo_print: true });
-  const h = await memoHtml(md);
+test('a memo is plain Markdown by default; the printed one needs no restyling', () => {
+  const md =
+    '# Acme: Pilot\n\n**To:** Kiln\n\n## Why now\n\nText.\n\n- **Lead:** one\n\n- two\n\n| A | Long column |\n|---|---|\n| x | y |\n\n---\n\n## Appendix';
+  assert.match(memoHtml(md), /<h1>Acme: Pilot<\/h1>[^]*<hr>/);
+  process.env.DOJO_OWNER = JSON.stringify({ memo_css: '*{font-family:Kilnface;font-size:11pt}', memo_print: true });
+  const h = memoHtml(md).replaceAll('\n', '');
+  const font = JSON.stringify(baseFont());
   delete process.env.DOJO_OWNER;
-  assert.match(h, /font-family:Kilnface/);
-  assert.match(h, /<p style="text-align:center"><b>Acme: Pilot<\/b><\/p>/);
-  assert.match(h, /<p><b>Why now<\/b><\/p>/);
-  assert.match(h, /<li><strong>Lead:<\/strong> text<\/li>/);
-  assert.match(h, /page-break-before:always/);
-  assert.doesNotMatch(h, /<h\d/);
+  assert.match(h, /<style>\*\{font-family:Kilnface/);
+  assert.match(font, /NORMAL_TEXT.*"fontFamily":"Kilnface"/, 'set on the base style, so bold is kept');
+  assert.equal(baseFont(), undefined, 'no font in the look, none set');
+  const gap = '<p><br></p>';
+  const head = (t: string) => `<p style="page-break-after:avoid"><b>${t}</b></p>`;
+  assert.ok(
+    h.includes(`<p style="text-align:center"><b>Acme: Pilot</b></p>${gap}<p><strong>To:</strong> Kiln</p>${gap}`),
+  );
+  assert.ok(
+    h.includes(
+      `${head('Why now')}<p>Text.</p>${gap}<ul><li><p><strong>Lead:</strong> one</p></li><li><p>two</p></li></ul>${gap}`,
+    ),
+  );
+  assert.match(h, /<td style="width:27%"><b>A<\/b><\/td><td style="width:73%"><b>Long column/);
+  assert.ok(h.includes(`</table>${gap}<hr class="pb">${head('Appendix')}`), 'the rule is a page break Docs imports');
 });

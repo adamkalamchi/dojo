@@ -1,6 +1,6 @@
 // The owner's Google Docs, Sheets and Slides, changed on their word in any of their accounts: any call to the APIs or
 // Drive's, and a whole doc written in the memo style below. Drive's delete skips the trash, so it is refused.
-import { Marked } from 'marked';
+import { Marked, type Token, type Tokens } from 'marked';
 import { owner } from '../config.ts';
 import { cut } from '../mcp/format.ts';
 import { gcall } from '../sources/api/google.ts';
@@ -30,20 +30,56 @@ export async function googleCall(c: Call): Promise<string> {
   return `${a}: ${cut(t, PAGE, 'ask for fewer fields')}`;
 }
 
-// A memo is plain Markdown as HTML that Docs imports. The setting `memo_print: true` writes headers as strong text rather
-// than heading styles, with a centered title and a page break at each rule; `memo_css` sets its look.
+// A memo is plain Markdown as HTML that Docs imports; the setting `memo_css` sets its look. The setting
+// `memo_print: true` makes it a printed memo that no chat needs to restyle by hand: bold headers tight to their text, not
+// heading styles; a centered title; a real blank line after each block, none inside a list; table columns as wide as
+// their longest cell needs; and a page break at each rule, in the one form Docs imports.
 const plain = new Marked({ breaks: true });
 const print = new Marked({ breaks: true }).use({
   renderer: {
     heading({ tokens, depth }) {
-      return `<p${depth === 1 ? ' style="text-align:center"' : ''}><b>${this.parser.parseInline(tokens)}</b></p>`;
+      return `<p style="${depth === 1 ? 'text-align:center' : 'page-break-after:avoid'}"><b>${this.parser.parseInline(tokens)}</b></p>`;
     },
-    hr: () => '<p style="page-break-before:always"></p>',
+    tablecell({ tokens, header }) {
+      return `<td>${header ? '<b>' : ''}${this.parser.parseInline(tokens)}${header ? '</b>' : ''}</td>`;
+    },
+    hr: () => '<hr class="pb">',
   },
 });
 const STYLE = '*{font-size:11pt;line-height:1.15}p,ul,ol,table{margin:0 0 11pt}';
-export const memoHtml = async (md: string) =>
-  `<html><head><style>${(owner().memo_css as string) ?? STYLE}</style></head><body>${await (owner().memo_print === true ? print : plain).parse(md)}</body></html>`;
+const PRINT = 'p,ul,ol,li,table{margin:0}td,td b,td strong{font-size:10pt}td{padding:2.5pt 5pt}';
+const look = () => (owner().memo_css as string) ?? STYLE;
+
+/** The look's font, set on the doc's base style once imported: Docs keeps a font in the HTML only some of the time, and
+ * one set on the text itself clears its bold. */
+export function baseFont() {
+  const fontFamily = look().match(/font-family:\s*['"]?([\w ]+)/)?.[1];
+  const namedStyle = { namedStyleType: 'NORMAL_TEXT', textStyle: { weightedFontFamily: { fontFamily } } };
+  const fields = 'namedStyleType,textStyle.weightedFontFamily';
+  return fontFamily && { requests: [{ updateNamedStyle: { namedStyle, fields } }] };
+}
+
+/** One block of a printed memo, with the blank line after it. */
+function block(t: Token) {
+  if (t.type === 'space') return '';
+  const html = print.parser([t]);
+  if (t.type === 'hr' || (t.type === 'heading' && t.depth > 1)) return html;
+  return `${t.type === 'table' ? sized(html, t as Tokens.Table) : html}<p><br></p>`;
+}
+
+/** A table's columns share its width by their longest cell; Docs reads a width only on the cell. */
+function sized(html: string, { header, rows }: Tokens.Table) {
+  const need = header.map((_, i) => 5 + Math.max(...[header, ...rows].map((r) => r[i].text.length)));
+  const pct = 100 / need.reduce((a, b) => a + b);
+  let n = 0;
+  return html.replace(/<td>/g, () => `<td style="width:${Math.round(need[n++ % need.length] * pct)}%">`);
+}
+
+export const memoHtml = (md: string) => {
+  const printed = owner().memo_print === true;
+  const body = printed ? print.lexer(md).map(block).join('') : plain.parse(md);
+  return `<html><head><style>${look()}${printed ? PRINT : ''}</style></head><body>${body}</body></html>`;
+};
 
 /** A whole doc written from Markdown in the memo style: the doc given (Drive keeps its earlier version), else a new one. */
 export async function writeMemo(m: { markdown: string; ref?: string; title?: string; account?: string }) {
@@ -61,8 +97,12 @@ export async function writeMemo(m: { markdown: string; ref?: string; title?: str
     ).id;
   await gcall(a, `${DRIVE.replace('/drive', '/upload/drive')}/${id}?uploadType=media`, {
     method: 'PATCH',
-    body: await memoHtml(m.markdown),
+    body: memoHtml(m.markdown),
     type: 'text/html',
   });
-  return `Written as ${a}: https://docs.google.com/document/d/${id}/edit`;
+  const link = `Written as ${a}: https://docs.google.com/document/d/${id}/edit`;
+  const edit = `https://docs.googleapis.com/v1/documents/${id}:batchUpdate`;
+  const font = baseFont();
+  const failed = font && (await gcall(a, edit, json(font)).then(() => '', String)); // the doc is written: its link goes back either way
+  return failed ? `${link} (its font was not set: ${failed})` : link;
 }
