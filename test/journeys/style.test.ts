@@ -40,16 +40,16 @@ const GUIDES: Guide[] = [
 test('only a request for something sendable pulls the drafting guides', () => {
   const guidesOf = (p: string) => guidesFor(p, GUIDES);
   assert.deepEqual(guidesOf('draft an email to Ann about the memo'), [
-    'voice',
     'structure/memo',
     'formatting/email',
+    'voice',
     'check',
   ]);
-  assert.deepEqual(guidesOf('write a quick text to Bob'), ['voice', 'formatting/text', 'check']);
+  assert.deepEqual(guidesOf('write a quick text to the studio'), ['formatting/text', 'voice', 'check']);
   assert.deepEqual(guidesOf('write a test for the parser'), []);
   assert.deepEqual(guidesOf('write the commit message'), []);
   assert.deepEqual(guidesOf('what did Ann say in her email?'), []);
-  assert.deepEqual(guidesOf('write up glaze notes for the studio'), ['voice', 'structure/glaze-notes', 'check']);
+  assert.deepEqual(guidesOf('write up glaze notes for the studio'), ['structure/glaze-notes', 'voice', 'check']);
   assert.deepEqual(guidesOf('<task-notification> agent finished; write the report message </task-notification>'), []);
 });
 
@@ -101,7 +101,10 @@ test('the rules every session starts from need no imported profile: a preference
 
 test('a guide that does not match how they write is replaced in the thread where they say so, and stays replaced', async () => {
   const h = makeHome();
-  await recordEvents(h.archive, guides('Answer first.', '2026-11-01T00:00:00Z'));
+  await recordEvents(h.archive, [
+    ...guides('Answer first.', '2026-11-01T00:00:00Z'),
+    guideWrite('voice', 'General voice. '.repeat(600), ['doc:letters'], '2026-11-02T00:00:00Z'), // too long to fit beside it
+  ]);
   const sql = await openSql(h.pg);
   const c = { sql, archive: h.archive, home: h.home };
   await deriveInto(sql, h.archive, false, quiet);
@@ -111,7 +114,7 @@ test('a guide that does not match how they write is replaced in the thread where
   const client = new Client({ name: 'journey', version: '0' });
   await client.connect(b);
   const save = (args: Record<string, unknown>) => client.callTool({ name: 'save_guide', arguments: args });
-  const guide = 'Long connected sentences, each idea leading to the next.';
+  const guide = `Long connected sentences, each idea leading to the next.${' More on that.'.repeat(200)} The end.`;
   assert.ok((await save({ name: 'structure/memo', guide, samples: [] })).isError, 'never without their own texts');
   assert.ok((await save({ name: 'me', guide, samples: ['doc:kiln-memo'] })).isError, 'only a guide');
   assert.ok((await save({ name: 'structure/memo', guide, samples: ['no-such-record'] })).isError);
@@ -125,7 +128,7 @@ test('a guide that does not match how they write is replaced in the thread where
   for (const rebuild of [false, true]) {
     await deriveInto(sql, h.archive, rebuild, quiet);
     const draft = await onPrompt(c, { session_id: 's1', prompt: 'draft a memo on the kiln' });
-    assert.match(draft, /Written from: email:kiln1[^]*Long connected sentences/);
+    assert.match(draft, /Written from: email:kiln1[^]*Long connected sentences[^]*The end\./);
     assert.doesNotMatch(draft, /Lead with the ask/);
   }
   await sql.close();

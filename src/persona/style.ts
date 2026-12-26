@@ -87,7 +87,7 @@ const words = (s: string) => ` ${s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' '
 const fit = (prompt: string, g: Guide) =>
   Math.max(0, ...g.words.filter((w) => words(prompt).includes(words(w))).map((w) => w.length));
 
-/** The guides a prompt needs: none unless it asks for a draft; then the voice, its best kind and format, and the drift check (last: the first cut when context is full). */
+/** The guides a prompt needs: none unless it asks for a draft; then its best kind and format, the general voice and the drift check (cut from the end when context is full, so the closest guide arrives whole). */
 export function guidesFor(prompt: string, guides: Guide[]): string[] {
   if (MACHINE.test(prompt)) return [];
   const sendable = SENDABLE.test(prompt) || guides.some((g) => fit(prompt, g));
@@ -96,7 +96,7 @@ export function guidesFor(prompt: string, guides: Guide[]): string[] {
     guides
       .filter((g) => g.name.startsWith(`${group}/`) && fit(prompt, g))
       .sort((a, b) => fit(prompt, b) - fit(prompt, a))[0]?.name;
-  return ['voice', pick('structure'), pick('formatting'), 'check'].filter((x): x is string => !!x);
+  return [pick('structure'), pick('formatting'), 'voice', 'check'].filter((x): x is string => !!x);
 }
 
 /** A guide as the agent should read it: the compiled version once one exists, else the seed; citations dropped. */
