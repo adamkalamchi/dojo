@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { afterReply, onPrompt, onSessionStart, onSubagentStart } from '../../src/hooks/handlers.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
-import { listRules, saveRule } from '../../src/persona/rules.ts';
+import { listRules, saveRule, withNewRules } from '../../src/persona/rules.ts';
 import { applyEvents } from '../../src/topics/apply.ts';
 import { recordEvents } from '../../src/topics/events.ts';
 import { makeHome } from '../fixtures.ts';
@@ -167,6 +167,19 @@ test('a place with more than fits sends its newest rules whole and asks for a me
     /Rule 29 [^]*rules for topic:glaze[^]*Rule 29 [^]*do not fit[^]*\nsession_id=s1\n/,
     'every rule marked sent is there',
   );
+  const cut = { session: 's8', topic: 'glaze' };
+  await withNewRules(sql, cut, false, async (rules) => rules.slice(0, 500));
+  const again = await withNewRules(sql, cut, false, async (rules) => rules);
+  assert.match(again, /rules for topic:glaze/, 'rules cut from a message are not marked as sent');
+  assert.doesNotMatch(await withNewRules(sql, cut, false, async (rules) => rules), /topic:glaze/, 'whole ones are');
+  await sql.query("update prefs set removed_at = now() where place = 'topic:glaze'");
+  assert.match(
+    await withNewRules(sql, cut, true, async (rules) => rules),
+    /topic:glaze are withdrawn/,
+    'on a resume too',
+  );
+  assert.doesNotMatch(await withNewRules(sql, cut, true, async (rules) => rules), /withdrawn/, 'once');
+  await sql.query("update prefs set removed_at = null where place = 'topic:glaze'");
   writeFileSync(join(h.home, 'resize.json'), '{'); // a notice that cannot be read
   await sql.query("delete from thread_seen where session_id = 's1'");
   await assert.rejects(onSessionStart(c, { session_id: 's1' }));

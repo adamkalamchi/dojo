@@ -5,7 +5,7 @@ import { parse, textOf, type DojoEvent } from '../index/types.ts';
 import { now, owner, persona } from '../config.ts';
 import { apps } from '../apps.ts';
 import { styleViolations } from '../persona/persona.ts';
-import { everyRules, hear, newRules, threadRules, unsaved, type Thread } from '../persona/rules.ts';
+import { everyRules, hear, threadRules, unsaved, withNewRules, type Thread } from '../persona/rules.ts';
 import { MACHINE } from '../persona/style.ts';
 import { reconnectNeeded } from '../sources/api/google.ts';
 import { threadPrompt, threadStart } from '../threads/hooks.ts';
@@ -22,10 +22,7 @@ export type { Ctx };
 /** Claude Code shows a hook's added context whole only under 10,000 characters; past that, a 2,000-character preview. */
 export const HOOK_MAX = 9_500;
 
-/** The parts within HOOK_MAX: the ones named in `give` (in that order) are cut at a line end until it fits. The last cut
- * is from the end, and never reaches a rule marked as sent. rules.ts holds a message's rules to 7,200 (3,500 for every
- * reply, 3,700 for the rest), so the persona, before them, keeps 2,300 at least: all of dojo's own 1,500, and a cut takes
- * only the lines a user's settings add after it. */
+/** The parts within HOOK_MAX: the ones named in `give` (in that order) are cut at a line end until it fits. */
 export function fit(parts: string[], give: number[], sep: string, max = HOOK_MAX): string {
   const p = [...parts];
   for (const i of give) {
@@ -38,34 +35,32 @@ export function fit(parts: string[], give: number[], sep: string, max = HOOK_MAX
   return p.filter(Boolean).join(sep).slice(0, max);
 }
 
+const signIn = (a: string) =>
+  `Google stopped accepting ${a}'s token, so its mail and calendar are not being captured. Tell the user once and call connect_google("${a}"), which says how to sign in again.`;
+
 /** Session start: persona, the user's rules, and the topic names to route on. */
 export async function onSessionStart(c: Ctx, b: { session_id?: string; source?: string }) {
   const topics = [...new Set([...(await topicIndex(c.sql)).values()].map((t) => t.slug))].sort();
   const current = b.session_id ? await sessionTopic(c.sql, b.session_id) : null;
   const me = (await c.sql.query<{ text: string }>("select text from memories where subject = 'me'")).rows[0]?.text;
-  const start = await threadStart(c, b.session_id ?? '', b.source);
-  const doc = b.session_id ? await topicDoc(c.sql, b.session_id, current, b.source === 'compact') : '';
-  const signIns = reconnectNeeded().map(
-    (a) =>
-      `Google stopped accepting ${a}'s token, so its mail and calendar are not being captured. Tell the user once and call connect_google("${a}"), which says how to sign in again.`,
-  );
-  const notices = [...signIns, setupStep(c.home), resizeNews(c.home), offerNews(c.home), budgetNews(c.home)];
-  // Cut first, if it is too long: the topic's summary, what is known about the user, the thread's start, the topic names, the notices.
-  return fit(
-    [
-      persona(),
-      await everyRules(c.sql),
-      await newRules(c.sql, await threadOf(c, b.session_id ?? '', current), true), // last to run: they count as sent once read
-      b.session_id ? `session_id=${b.session_id}` : '',
-      me ? `What you know about the user (cited memory):\n${me}` : '',
-      start,
-      `Topics: ${topics.join(', ')}.`,
-      current ? `This session's topic: ${current}.` : '',
-      doc,
-      notices.filter(Boolean).join('\n\n'),
-    ],
-    [8, 4, 5, 6, 9, 0],
-    '\n\n',
+  const news = [setupStep, resizeNews, offerNews, budgetNews].map((f) => f(c.home));
+  // Cut first, if it is too long: the topic's summary, what is known about the user, the thread's start, the topic names, the notices, the persona.
+  return withNewRules(c.sql, await threadOf(c, b.session_id ?? '', current), true, async (rules) =>
+    fit(
+      [
+        persona(),
+        await everyRules(c.sql),
+        rules,
+        b.session_id ? `session_id=${b.session_id}${current ? `\nThis session's topic: ${current}.` : ''}` : '',
+        me ? `What you know about the user (cited memory):\n${me}` : '',
+        await threadStart(c, b.session_id ?? '', b.source),
+        `Topics: ${topics.join(', ')}.`,
+        b.session_id ? await topicDoc(c.sql, b.session_id, current, b.source === 'compact') : '',
+        [...reconnectNeeded().map(signIn), ...news].filter(Boolean).join('\n\n'),
+      ],
+      [7, 4, 5, 6, 8, 0],
+      '\n\n',
+    ),
   );
 }
 
@@ -88,23 +83,24 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
   const { topic, note } = await routeTopic(c, session, prompt, machine);
   const thread = await threadPrompt(c, session, prompt);
   const tags = await tagContext(c, session);
-  const evidence = await found(topic); // before the topic's rules, which count as sent once read
   const slip = slips.get(session) ?? '';
   slips.delete(session);
-  return fit(
-    [
-      persona(),
-      await everyRules(c.sql),
-      await newRules(c.sql, await threadOf(c, session, topic)),
-      `Topic: ${topic ?? 'none yet'}. session_id=${session}${tags && '\n' + tags}`,
-      now(),
-      note,
-      slip,
-      thread,
-      evidence,
-    ],
-    [8, 7, 0], // past the limit the evidence goes, then the cards, then the persona's own lines
-    '\n',
+  return withNewRules(c.sql, await threadOf(c, session, topic), false, async (rules) =>
+    fit(
+      [
+        persona(),
+        await everyRules(c.sql),
+        rules,
+        `Topic: ${topic ?? 'none yet'}. session_id=${session}${tags && '\n' + tags}`,
+        now(),
+        note,
+        slip,
+        thread,
+        await found(topic),
+      ],
+      [8, 7, 0], // past the limit the evidence goes, then the cards, then the persona
+      '\n',
+    ),
   );
 }
 

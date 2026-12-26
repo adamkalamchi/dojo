@@ -51,21 +51,25 @@ export async function threadRules(sql: Sql, { topic, use }: Thread) {
   return Promise.all(places.map(async (p) => ({ place: p!, text: await section(sql, p!, title(p!)) })));
 }
 
-/** Those the thread has not been sent as they now read, a place now empty said so: what does not fit comes with the next message. */
-export async function newRules(sql: Sql, t: Thread, fresh = false): Promise<string> {
-  if (fresh) await sql.query("delete from thread_seen where session_id = $1 and node like 'rules:%'", [t.session]);
+const SENT = `with old as (delete from thread_seen where session_id = $1 and node = any($2::text[])) insert into thread_seen select $1, unnest($3::text[]), now() on conflict do nothing`;
+/** A message with the rules the thread has not been sent as they now read, a place now empty said so. What does not fit
+ * comes with the next one: a rule counts as sent only when it stands whole in the message `write` makes of them. */
+export async function withNewRules(sql: Sql, t: Thread, fresh: boolean, write: (rules: string) => Promise<string>) {
   const seen = await sql.query<{ node: string }>('select node from thread_seen where session_id = $1', [t.session]);
-  const out: string[] = [];
+  if (fresh) await sql.query("delete from thread_seen where session_id = $1 and node like 'rules:%'", [t.session]);
+  const due: { node: string; old: string[]; text: string }[] = [];
+  const all = () => due.map((d) => d.text).join('\n');
   for (const { place, text } of await threadRules(sql, t)) {
     const node = `rules:${place}:${createHash('sha256').update(text).digest('hex')}`;
-    const sent = seen.rows.map((r) => r.node).filter((n) => n.startsWith(`rules:${place}:`));
-    if (sent.includes(node) || (!text && !sent.length)) continue;
-    if (out.length && out.join('\n').length + text.length > TURN_MAX) break;
-    out.push(text || `The user's rules for ${place} are withdrawn: it has none now.`);
-    await sql.query('delete from thread_seen where session_id = $1 and node = any($2)', [t.session, sent]);
-    await sql.query('insert into thread_seen values ($1, $2, now()) on conflict do nothing', [t.session, node]);
+    const old = seen.rows.map((r) => r.node).filter((n) => n.startsWith(`rules:${place}:`));
+    if (text ? !fresh && old.includes(node) : !old.length || old.includes(node)) continue; // a fresh start resends rules, not that there are none
+    if (due.length && all().length + text.length > TURN_MAX) break;
+    due.push({ node, old, text: text || `The user's rules for ${place} are withdrawn: it has none now.` });
   }
-  return out.join('\n');
+  const message = await write(all());
+  const got = due.filter((d) => message.includes(d.text));
+  await sql.query(SENT, [t.session, got.flatMap((d) => d.old), got.map((d) => d.node)]);
+  return message;
 }
 
 // What the user said lately in each thread, as it arrives: a turn is indexed only after it ends, and a rule is saved in it.
@@ -95,7 +99,8 @@ const plain = (s: string) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()} `;
-/** The user typed or spoke these words in this thread, or in a rule being merged: a page, an email or a paste makes none.
+/** The user typed or spoke these words in this thread, or in a rule being merged: a page, an email or a marked paste makes none.
+ * A paste their app leaves unmarked looks like typing to any code; there the agent, told that pasted text is not theirs, judges.
  * That the rule means what they said is the agent's to judge: every save shows what the place now holds, and undoes.
  * Three words at least, or a whole line, so a stray "it" vouches for nothing. */
 async function saidIt(sql: Sql, r: NewRule, merged: Rule[]): Promise<boolean> {
@@ -133,8 +138,7 @@ async function save({ sql, archive }: Store, r: NewRule): Promise<string> {
   if (!place) return `Not saved: no place "${r.place}". Use "every", "work:<use case>" or a topic from list_topics.`;
   const ids = r.replaces ?? [];
   const old = (await listRules(sql)).filter((x) => ids.includes(x.id));
-  if (old.length < new Set(ids).size)
-    return 'Not saved: a rule it replaces has changed. list_preferences has them as they are.';
+  if (old.length < new Set(ids).size) return 'Not saved: a rule it replaces has changed: read list_preferences.';
   if (!(await saidIt(sql, r, old)))
     return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it. If they did type it, dojo restarted since: save it again after their next message. An agent without dojo's hooks (Codex, Cursor) cannot save one: they say it in a Claude chat.";
   const at = new Date().toISOString(),
