@@ -100,7 +100,7 @@ const plain = (s: string) =>
 async function saidIt(sql: Sql, r: NewRule, merged: Rule[]): Promise<boolean> {
   const q = "select text from turns where session_id = $1 and role = 'user'";
   const turns = (await sql.query<{ text: string }>(q, [r.session_id])).rows.filter((t) => !MACHINE.test(t.text));
-  const own = [...(heard.get(r.session_id ?? '') ?? []), ...turns, ...merged].map((t) => typed(t.text));
+  const own = [...(heard.get(r.session_id) ?? []), ...turns, ...merged].map((t) => typed(t.text));
   const said = plain(r.said);
   const enough = said.split(' ').length > 4 || /(\p{Lo}.*){6}/u.test(said); // some scripts put no space between words
   const whole = own.flatMap((t) => [t, ...t.split('\n')]).some((t) => plain(t) === said);
@@ -115,7 +115,7 @@ async function placeOf(sql: Sql, name: string): Promise<string | null> {
   return topic ? `topic:${topic.slug}` : null;
 }
 
-export type NewRule = { preference: string; place: string; said: string; session_id?: string; replaces?: string[] };
+export type NewRule = { preference: string; place: string; said: string; session_id: string; replaces?: string[] };
 
 type Store = Pick<Ctx, 'sql' | 'archive'>;
 let saving: Promise<unknown> = Promise.resolve();
@@ -128,24 +128,20 @@ export function saveRule(c: Store, r: NewRule): Promise<string> {
 }
 
 async function save({ sql, archive }: Store, r: NewRule): Promise<string> {
-  const session = r.session_id ?? '';
   const place = await placeOf(sql, r.place);
   if (!place) return `Not saved: no place "${r.place}". Use "every", "work:<use case>" or a topic from list_topics.`;
   const ids = r.replaces ?? [];
   const old = (await listRules(sql)).filter((x) => ids.includes(x.id));
   if (old.length < new Set(ids).size)
     return 'Not saved: a rule it replaces has changed. list_preferences has them as they are.';
-  const said = await saidIt(sql, r, old);
-  if (!said && heard.has(session))
-    return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it.";
+  if (!(await saidIt(sql, r, old)))
+    return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it. An agent without dojo's hooks (Codex, Cursor) cannot save one: they say it in a Claude chat.";
   const at = new Date().toISOString(),
     id = randomUUID().slice(0, 8);
   const gone = old.map((o) => ({ type: 'pref.remove' as const, id: o.id, at, by: id }));
   await commit(sql, archive, { type: 'pref.add', id, text: r.preference.trim(), at, place, said: r.said }, ...gone);
-  settle(session);
+  settle(r.session_id);
   const now = list(await listRules(sql, place));
   const over = now.length > PLACE_MAX ? ` It is over its room (${now.length} of ${PLACE_MAX} characters): merge.` : '';
-  // A client without hooks (Codex, Cursor), or a server restarted mid-turn: nothing to check the words against.
-  const unheard = said ? '' : ' dojo did not hear them say it: tell the user in one line what you saved.';
-  return `Saved as ${id}, sent from the next message.${unheard} ${place} now holds:\n${now}\nIf two say the same or the opposite, save one that replaces both.${over}`;
+  return `Saved as ${id}, sent from the next message. ${place} now holds:\n${now}\nIf two say the same or the opposite, save one that replaces both.${over}`;
 }

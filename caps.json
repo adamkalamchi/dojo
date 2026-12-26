@@ -1,10 +1,10 @@
 {
-  "core_lines": 12616,
+  "core_lines": 12615,
   "file_lines": 300,
   "function_lines": 40,
   "owner_raise": [
     "How the caps move: core and apps count code lines (comments and blanks free, Prettier formats all code); files 300 and functions 40; inline imports and shape counts (ci/shape.ts) only go down. A raise for a feature is the owner's approval, sized as small as possible and won back by compaction.",
-    "2026-12-26: core 12531 -> 12616 (+85) for the user's rules kept where each applies (every reply, a topic, a kind of work), sent word for word, saved only from their own words and replacing what they repeat or contradict, net of the draft detector and the compiled profile and speech documents they retire, approved by the owner.",
+    "2026-12-26: core 12531 -> 12615 (+84 of +85 approved) for the user's rules kept where each applies (every reply, a topic, a kind of work), sent word for word, saved only from their own words and replacing what they repeat or contradict, net of the draft detector and the compiled profile and speech documents they retire, approved by the owner.",
     "2026-12-21: core 12361 -> 12532 (+171 of +175 approved, with main merged) for email as whole threads (+25: every message of a person's Gmail thread folds into one record in order, a draft is marked and goes once the owner sends a later message, any message's id still opens its thread) and the open-loops list (+146: commitments from cleaned calls and open questions left as the last word in email and texts, answered by later contact the right way round or closed by the owner as a statement), approved by the owner.",
     "2026-12-17: core 12291 -> 12361 (+70) for a dead-letter queue (dead-letter.ts): a Gmail message or a text to embed that fails on its own is set aside with its error (Gmail in its archive cursor, embedding in a file) and the pass goes on, tried again daily until it goes through; two failures with no clean batch between are the service and fail the step, set aside first; find_person by id; Granola and Plaud run only once connected. From the owner's approval of up to 100 lines (12261 -> 12361: all of it used).",
     "2026-12-17: core 12261 -> 12291 (+30) for Gmail read as fast as Gmail allows each account: by time, not a count of 400 a tick, several at once, one more each tick it never said slow down and half after it did, learned per account, in its own module (gmail.ts); from the owner's approval of up to 100 lines for speed.",

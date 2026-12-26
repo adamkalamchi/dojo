@@ -103,7 +103,7 @@ An app is a topic with its own data, such as a garden log or a reading list. It 
 2. Resume any topic cold and get the right state.
 3. Find a person and see the relevant history.
 4. A fact remembered on the laptop is retrieved from the phone.
-5. A correction made today changes tomorrow's behavior: about a fact, the next summary update takes the newest as the truth; about how to work, it becomes one rule where it applies, from the user's own words (checked where dojo hears them; an agent without its hooks tells them what it saved), replacing any it repeats or contradicts, in every thread it concerns from the next message.
+5. A correction made today changes tomorrow's behavior: about a fact, the next summary update takes the newest as the truth; about how to work, it becomes one rule where it applies, from the user's own words, replacing any it repeats or contradicts, in every thread it concerns from the next message.
 6. A rebuild from the archive costs near-zero embedding spend.
 7. Caps hold, and the PII scan is clean.
 

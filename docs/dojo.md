@@ -54,7 +54,8 @@ A preference is a standing rule for how Claude works with you ("never use bullet
 and Claude saves it with add_preference where it applies: every reply, one topic, or one kind of work (drafting,
 building). Say "global feedback" and it holds for every reply in every thread. Claude gets each rule word for word, from
 your next message on (Codex and Cursor get the ones for every reply, within the hour), and one that changes your mind
-replaces the old one. Each place has room for about fifteen; past that Claude merges the older ones. Ask to list, move, merge or retire them.
+replaces the old one. Each place has room for about fifteen; past that Claude merges the older ones. Say it in a Claude
+chat: dojo saves a rule only from words it heard you say. Ask to list, move, merge or retire them.
 
 ## environments
 

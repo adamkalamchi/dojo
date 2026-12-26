@@ -90,7 +90,7 @@ test('a rule comes from what the user said, never a paste or a page, and never o
     ['old1'],
   );
   const both = ['Be short.', 'Be long.'].map((preference) =>
-    saveRule(c, { preference, place: 'work:draft', said: 'Answer in the first line', replaces: ['old1'] }),
+    saveRule(c, { ...rule, preference, place: 'work:draft', said: 'Answer in the first line', replaces: ['old1'] }),
   );
   const [first, second] = await Promise.all(both);
   assert.match(second, /^Not saved: a rule it replaces/, 'two threads never both replace one rule');
@@ -110,8 +110,7 @@ test('a rule comes from what the user said, never a paste or a page, and never o
   idOf(await saveRule(c, { ...rule, preference: 'No tables.', said: '表を使わないでください' }));
   await say('s1', '<b>Never</b> use bold');
   idOf(await saveRule(c, { ...rule, preference: 'No bold.', said: '<b>Never</b> use bold' }));
-  const unheard = { preference: 'Use metric units.', place: 'every', said: 'use metric' };
-  assert.match(await saveRule(c, unheard), /did not hear them say it: tell the user/, 'an agent without hooks');
+  assert.match(await saveRule(c, { ...rule, said: 'Never use bold', session_id: 'unknown' }), /^Not saved: said/);
   await sql.close();
 });
 

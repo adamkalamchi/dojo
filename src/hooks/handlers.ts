@@ -193,7 +193,9 @@ export function afterReply(c: Ctx, s: string, reply: string) {
   if (!reply) return;
   const hits = styleViolations(reply, (owner().style_rules as [string, string][]) ?? []);
   const broke = `Your last reply broke a style rule: ${hits.join('; ')}. Don't repeat it; don't resend that reply.`;
-  slips.set(s, [hits.length ? broke : '', unsaved(s)].filter(Boolean).join('\n')); // '' after a clean one
+  const slip = [hits.length ? broke : '', unsaved(s)].filter(Boolean).join('\n');
+  if (slip) slips.set(s, slip);
+  else slips.delete(s);
 }
 
 /** A subagent starts with the user's rules and the thread's anchor, not a blank slate. */

@@ -127,7 +127,7 @@ export function registerPrefTools(s: McpServer, sql: Sql, archive: string) {
         .describe(
           "the user's own words it comes from, exactly as said in this thread, three or more or a whole line; to merge or move rules, words from one of them",
         ),
-      session_id: z.string().optional().describe('from your Topic line; leave it out if you have none'),
+      session_id: z.string().describe('from your Topic line'),
       replaces: z.array(z.string()).optional().describe('ids of the rules it replaces'),
     },
     async (a) => text(await saveRule({ sql, archive }, a)),
