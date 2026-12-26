@@ -1,7 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
+import { driveId, openDrive } from '../act/drive.ts';
 import type { Sql } from '../index/db.ts';
+import { GUIDE_NAME, guideWrite } from '../persona/style.ts';
 import { commit } from '../topics/apply.ts';
 import { fileSession, newFact } from '../topics/events.ts';
 import { listTopics, resumeTopic } from '../topics/query.ts';
@@ -144,6 +146,36 @@ export function registerPrefTools(s: McpServer, sql: Sql, archive: string) {
     async (a) => {
       await commit(sql, archive, { type: 'pref.remove', id: a.id, at: now() });
       return text(`Removed ${a.id}.`);
+    },
+  );
+}
+
+/** Whether a sample opens, so no guide cites a text that is not there (that the user wrote it is the agent's to judge,
+ * from reading it): a record dojo holds, or a file their Google accounts open
+ * (openDrive asks for its details only, and answers null, never throws, when none can or Google cannot be reached). */
+const exists = async (sql: Sql, ref: string) =>
+  (await sql.query('select 1 from sessions where id = $1', [ref])).rows.length > 0 ||
+  (!!driveId(ref) && !!(await openDrive(driveId(ref)!)));
+
+/** How the user writes, corrected in the thread where they say it is off. */
+export function registerGuideTool(s: McpServer, sql: Sql, archive: string) {
+  tools(s)(
+    'save_guide',
+    'Replace the guide for one kind of the user\'s writing, when they say a draft in it is off ("that is not how I write") or give you samples of it. Write it from texts they wrote themself, read in full and measured (sentence and paragraph length, how one idea leads to the next), never from an older guide or a summary; carry over what they said about it. It is used from the next draft on, in every session.',
+    {
+      name: z.string().regex(GUIDE_NAME).describe('"voice", "check", "structure/<kind>" or "formatting/<where>"'),
+      guide: z.string().min(40).max(16_000).describe('Markdown: how they write it, with short quotes from the samples'),
+      samples: z
+        .array(z.string().min(5).max(200))
+        .min(1)
+        .max(8)
+        .describe('links or record ids of the texts it was written from'),
+    },
+    async (a) => {
+      for (const ref of a.samples)
+        if (!(await exists(sql, ref))) throw new Error(`${ref} does not open, or Google is down`);
+      await commit(sql, archive, guideWrite(a.name, a.guide, a.samples, now()));
+      return text(`Saved ${a.name}. It is used from the next draft on.`);
     },
   );
 }

@@ -9,7 +9,7 @@ import { indexStats, recentSessions, sessionTurns } from '../index/query.ts';
 import { fmtHits, fmtSession, fmtSessions, text, tools } from './format.ts';
 import { cleanOf, showClean } from '../memory/clean.ts';
 import { registerMemoryTools } from './memory-tools.ts';
-import { registerPrefTools, registerTopicTools } from './topic-tools.ts';
+import { registerGuideTool, registerPrefTools, registerTopicTools } from './topic-tools.ts';
 import { registerGraphTools } from './graph-tools.ts';
 import { registerActTools } from './act-tools.ts';
 import { spendByJob, workSplit } from '../llm/budget.ts';
@@ -50,6 +50,7 @@ export function buildServer(sql: Sql, p: P, host = ''): McpServer {
   registerTopicTools(s, sql, p.archive, p.home);
   registerPeopleTools(s, sql, p.archive);
   registerPrefTools(s, sql, p.archive);
+  registerGuideTool(s, sql, p.archive);
   registerMemoryTools(s, { sql, archive: p.archive, home: p.home });
   registerGraphTools(s, sql, p.archive);
   registerActTools(s, sql, p.home, p.archive);

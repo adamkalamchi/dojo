@@ -1,6 +1,6 @@
 // The owner's voice, as memories the hooks send: a short profile with every session, and the
 // drafting guides (voice, drift checks, one structure, one destination format) only when a prompt
-// asks for a draft. Owner data: imported from a private folder into the archive, never the repo.
+// asks for a draft. Owner data: imported from a private folder into the archive, corrected in any session (save_guide), never in the repo.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -42,6 +42,21 @@ export function readStyleDir(
       .trim(),
   }));
 }
+
+/** The guides a session can correct: how the owner writes, what to check for, one per kind of text and destination.
+ * Never the profile or speech rules, which ride every session: those are written from their preferences (the
+ * `statements` view gives each one to me#profile and me#speech, with a seed or without), so add_preference sets them. */
+export const GUIDE_NAME = /^(voice|check|(structure|formatting)\/[a-z0-9-]+)$/;
+
+/** A guide as corrected in any session. Its samples lead it: a summary of someone's writing drifts from it, so the agent reads the writing
+ * itself, and that wins over the rules. */
+export const guideWrite = (name: string, text: string, samples: string[], at: string) => ({
+  type: 'memory.write' as const,
+  subject: subjectOf(name),
+  at,
+  sources: [subjectOf(name)],
+  text: `Written from: ${samples.join(', ')}. Read these in full before drafting; where they differ from a rule below, they win.\n\n${text.trim()}`,
+});
 
 /** "draft" alone, or a writing verb aimed at something sendable. "write a test" is not a draft. */
 const DRAFT = /\b(re)?draft\b/i;
