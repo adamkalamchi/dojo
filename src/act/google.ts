@@ -51,7 +51,9 @@ const PRINT = 'p,ul,ol,li,table{margin:0}td,td b,td strong{font-size:10pt}td{pad
 const look = () => (owner().memo_css as string) ?? STYLE;
 
 /** The look's font, set on the doc's base style once imported: Docs keeps a font in the HTML only some of the time, and
- * one set on the text itself clears its bold. */
+ * one set on the text itself clears its bold. The request is UpdateNamedStyleRequest in the Docs API's discovery
+ * document (docs.googleapis.com/$discovery/rest?version=v1), which wants the style's type in the mask; tried live
+ * 2026-12-26, it set the font and kept every bold run. */
 export function baseFont() {
   const fontFamily = look().match(/font-family:\s*['"]?([\w ]+)/)?.[1];
   const namedStyle = { namedStyleType: 'NORMAL_TEXT', textStyle: { weightedFontFamily: { fontFamily } } };
