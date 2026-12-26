@@ -4,9 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { onPrompt, onSessionStart } from '../../src/hooks/handlers.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
+import { buildServer } from '../../src/mcp/server.ts';
 import { draftingGuide, readStyleDir } from '../../src/persona/style.ts';
 import { styleViolations } from '../../src/persona/persona.ts';
 import { recordEvents } from '../../src/topics/events.ts';
@@ -73,6 +76,61 @@ test('an imported profile holds for every reply; a new import wins after a rebui
   const start = await onSessionStart(c, { session_id: 's2' });
   assert.match(start, /Name the cause/);
   assert.doesNotMatch(start, /No hedges/);
+  await sql.close();
+});
+
+test('the rules every session starts from need no imported profile: a preference sets and changes them', async () => {
+  const h = makeHome();
+  await recordEvents(h.archive, [{ type: 'pref.add', id: 'p1', text: 'Answer first.', at: '2026-11-01T00:00:00Z' }]);
+  const sql = await openSql(h.pg);
+  const c = { sql, archive: h.archive, home: h.home };
+  await deriveInto(sql, h.archive, false, quiet);
+  assert.match(await onSessionStart(c, { session_id: 's1' }), /Answer first\./);
+  await recordEvents(h.archive, [
+    { type: 'pref.remove', id: 'p1', at: '2026-11-02T00:00:00Z' },
+    { type: 'pref.add', id: 'p2', text: 'Name the cause.', at: '2026-11-02T00:00:00Z' },
+  ]);
+  await deriveInto(sql, h.archive, true, quiet);
+  const start = await onSessionStart(c, { session_id: 's2' });
+  assert.match(start, /Name the cause\./);
+  assert.doesNotMatch(start, /Answer first\.\n/);
+  await sql.close();
+});
+
+test('a guide that does not match how they write is replaced in the thread where they say so, and stays replaced', async () => {
+  const h = makeHome();
+  await recordEvents(h.archive, readStyleDir(styleDir('Answer first.'), '2026-11-01T00:00:00Z'));
+  const sql = await openSql(h.pg);
+  await deriveInto(sql, h.archive, false, quiet);
+  const server = buildServer(sql, { home: h.home, archive: h.archive, segments: '', index: '', pg: h.pg });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await server.connect(a);
+  const client = new Client({ name: 'journey', version: '0' });
+  await client.connect(b);
+  const save = (args: Record<string, unknown>) => client.callTool({ name: 'save_guide', arguments: args });
+  const guide = 'Long connected sentences, each idea leading to the next.';
+  assert.ok((await save({ name: 'structure/memo', guide, samples: [] })).isError, 'never without their own texts');
+  assert.ok((await save({ name: 'me', guide, samples: ['doc:kiln-memo'] })).isError, 'only a guide');
+  assert.ok((await save({ name: 'structure/memo', guide, samples: ['no-such-record'] })).isError);
+  assert.match(await draftingGuide(sql, 'structure/memo'), /Lead with the ask/, 'no made-up sample');
+  await sql.query("insert into sessions (id, provider, title) values ('email:kiln1', 'email', 'Kiln memo')");
+  await save({ name: 'structure/memo', guide, samples: ['email:kiln1'] }); // an email they sent
+  const compiled =
+    "insert into memories (subject, text, sources, at) values ('me#voice', 'Compiled voice.', '{}', '2027-11-05')";
+  await sql.query(compiled);
+  assert.match(await draftingGuide(sql, ''), /Compiled voice/, 'over the import');
+  await save({ name: 'voice', guide, samples: ['email:kiln1'] });
+  assert.match(
+    await draftingGuide(sql, ''),
+    /How they write\nWritten from[^]*Long connected/,
+    'a correction wins, however late a compile',
+  );
+  for (const rebuild of [false, true]) {
+    await deriveInto(sql, h.archive, rebuild, quiet);
+    const draft = await draftingGuide(sql, 'structure/memo');
+    assert.match(draft, /Written from: email:kiln1[^]*Long connected sentences/);
+    assert.doesNotMatch(draft, /Lead with the ask/);
+  }
   await sql.close();
 });
 

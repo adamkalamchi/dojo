@@ -1,6 +1,6 @@
 // The owner's voice: the drafting guides (voice, drift checks, structures, destination formats) an agent reads when
 // they ask for a draft (about "voice"). Whether they asked is the agent's to judge, from the whole conversation.
-// Owner data: imported from a private folder into the archive, never the repo.
+// Owner data: imported from a private folder into the archive, corrected in any session (save_guide), never in the repo.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -48,10 +48,25 @@ const PASTE = /<(pasted_content|system-reminder|ide_\w+)( id="[^"]*")?[^>]*>[^]*
 /** What the user typed or spoke in a message: no paste, editor selection or harness note in it. */
 export const typed = (text: string) => text.replace(PASTE, ' ').trim();
 
-/** A guide as the agent should read it: the voice as compiled from use once it is, else the user's own; no citations. */
+/** The guides a session can correct: how the owner writes, what to check for, one per kind of text and destination.
+ * Never the profile or speech rules, which hold for every reply: those are the user's rules (rules.ts, add_preference). */
+export const GUIDE_NAME = /^(voice|check|(structure|formatting)\/[a-z0-9-]+)$/;
+
+/** A guide as corrected in any session. Its samples lead it: a summary of someone's writing drifts from it, so the agent reads the writing
+ * itself, and that wins over the rules. */
+export const guideWrite = (name: string, text: string, samples: string[], at: string) => ({
+  type: 'memory.write' as const,
+  subject: subjectOf(name),
+  at,
+  sources: [subjectOf(name)],
+  text: `Written from: ${samples.join(', ')}. Read these in full before drafting; where they differ from a rule below, they win.\n\n${text.trim()}`,
+});
+
+/** A guide as the agent should read it, without citations. For the voice, one they corrected (guideWrite) holds for good;
+ * else the one compiled from use, over the import it started from. */
 async function guide(sql: Sql, name: string): Promise<string> {
   const q =
-    "select text from memories where subject = $1 or ($1 = 'style:voice' and subject = 'me#voice') order by subject";
+    "select text from memories where subject = $1 or ($1 = 'style:voice' and subject = 'me#voice') order by text like 'Written from: %' desc, subject";
   return uncited((await sql.query<{ text: string }>(q, [subjectOf(name)])).rows[0]?.text ?? '');
 }
 
