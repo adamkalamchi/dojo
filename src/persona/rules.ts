@@ -29,6 +29,7 @@ const list = (rules: Rule[]) => rules.map(line).join('\n');
 async function section(sql: Sql, place: string, title: string): Promise<string> {
   const rules = await listRules(sql, place);
   let room = PLACE_MAX;
+  // Measured as sent: line() has already cut a long old import to RULE_MAX, so its opening always fits an empty place.
   const fits = (r: Rule) => line(r).length < room && (room -= line(r).length + 1) >= 0;
   const shown = rules.toReversed().filter(fits).reverse();
   const left = rules.length - shown.length;
