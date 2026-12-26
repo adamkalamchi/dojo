@@ -96,6 +96,7 @@ const plain = (s: string) =>
     .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()} `;
 /** The user typed or spoke these words in this thread, or in a rule being merged: a page, an email or a paste makes none.
+ * That the rule means what they said is the agent's to judge: every save shows what the place now holds, and undoes.
  * Three words at least, or a whole line, so a stray "it" vouches for nothing. */
 async function saidIt(sql: Sql, r: NewRule, merged: Rule[]): Promise<boolean> {
   const q = "select text from turns where session_id = $1 and role = 'user'";
@@ -135,7 +136,7 @@ async function save({ sql, archive }: Store, r: NewRule): Promise<string> {
   if (old.length < new Set(ids).size)
     return 'Not saved: a rule it replaces has changed. list_preferences has them as they are.';
   if (!(await saidIt(sql, r, old)))
-    return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it. An agent without dojo's hooks (Codex, Cursor) cannot save one: they say it in a Claude chat.";
+    return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it. If they did type it, dojo restarted since: save it again after their next message. An agent without dojo's hooks (Codex, Cursor) cannot save one: they say it in a Claude chat.";
   const at = new Date().toISOString(),
     id = randomUUID().slice(0, 8);
   const gone = old.map((o) => ({ type: 'pref.remove' as const, id: o.id, at, by: id }));
