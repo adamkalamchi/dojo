@@ -63,24 +63,25 @@ export const guideWrite = (name: string, text: string, samples: string[], at: st
 });
 
 /** A guide as the agent should read it, without citations. For the voice, one they corrected (guideWrite) holds for good;
- * else the one compiled from use, over the import it started from. */
-async function guide(sql: Sql, name: string): Promise<string> {
+ * else the one compiled from use, over the import it started from. Exported, in the shape it has
+ * always had, as part of what apps load from core (docs/apps.md): one missing name there and the server does not start. */
+export async function guide(sql: Sql, name: string): Promise<{ text: string }> {
   const q =
     "select text from memories where subject = $1 or ($1 = 'style:voice' and subject = 'me#voice') order by text like 'Written from: %' desc, subject";
-  return uncited((await sql.query<{ text: string }>(q, [subjectOf(name)])).rows[0]?.text ?? '');
+  return { text: uncited((await sql.query<{ text: string }>(q, [subjectOf(name)])).rows[0]?.text ?? '') };
 }
 
 /** What an agent reads before drafting: how the user writes, their rules for drafts, what to check for and the names of
  * their structure and format guides; `which`: one of those in full. */
 export async function draftingGuide(sql: Sql, which: string): Promise<string> {
-  if (which) return (await guide(sql, which)) || `No guide "${which}".`;
+  if (which) return (await guide(sql, which)).text || `No guide "${which}".`;
   const q =
     "select 'about(\"voice:' || substr(subject, 7) || '\")' call from memories where subject ~ '^style:(structure|formatting)/' order by 1";
   const kinds = (await sql.query<{ call: string }>(q)).rows.map((r) => r.call).join(', ');
   const parts = [
-    ['How they write', await guide(sql, 'voice')],
+    ['How they write', (await guide(sql, 'voice')).text],
     ['Their rules for drafts', (await listRules(sql, 'work:draft')).map((r) => `- ${r.text}`).join('\n')],
-    ['Check the draft against', await guide(sql, 'check')],
+    ['Check the draft against', (await guide(sql, 'check')).text],
     ['Guides for one kind of text: read the one that fits', kinds],
   ].filter(([, t]) => t);
   return parts.map(([title, t]) => `## ${title}\n${t}`).join('\n\n') || 'No voice guide yet: write plainly.';
