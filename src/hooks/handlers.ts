@@ -22,7 +22,9 @@ export type { Ctx };
 /** Claude Code shows a hook's added context whole only under 10,000 characters; past that, a 2,000-character preview. */
 export const HOOK_MAX = 9_500;
 
-/** The parts within HOOK_MAX: the ones named in `give` (in that order) are cut at a line end until it fits. */
+/** The parts within HOOK_MAX: the ones named in `give` (in that order) are cut at a line end until it fits. The last cut
+ * is from the end, so it never reaches a rule marked as sent: every hook puts the persona (1,500 characters) and the rules
+ * first, and rules.ts holds those for every reply to 3,500 and a turn's others to 3,700, 8,700 of the 9,500 in all. */
 export function fit(parts: string[], give: number[], sep: string, max = HOOK_MAX): string {
   const p = [...parts];
   for (const i of give) {
@@ -100,7 +102,7 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
       thread,
       evidence,
     ],
-    [8, 7], // past the limit the evidence goes, then the cards; never a rule: persona and rules, first, take 8,700 at most
+    [8, 7], // past the limit the evidence goes, then the cards
     '\n',
   );
 }

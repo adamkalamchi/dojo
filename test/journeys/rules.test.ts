@@ -155,6 +155,12 @@ test('a place with more than fits sends its newest rules whole and asks for a me
   assert.equal(first.match(/^- Rule/gm)?.length, first.match(/ends\. \(/g)?.length, 'none cut short');
   assert.match(first, /Topic: glaze/, 'the thread is still there');
   assert.match(await say('s1', 'and?'), /rules for topic:studio/, 'the next place comes with the next message');
+  await sql.query("insert into memories (subject, text, sources, at) values ('me', $1, '{}', now())", [
+    'x'.repeat(9_000),
+  ]);
+  const start = await onSessionStart(c, { session_id: 's1', source: 'compact' });
+  assert.ok(start.length <= 9_500);
+  assert.match(start, /Rule 29 [^]*rules for topic:glaze[^]*Rule 29 [^]*do not fit/, 'every rule marked sent is there');
   const sub = await onSubagentStart(c, { session_id: 's1' });
   assert.ok(sub.length <= 9_500);
   assert.match(sub, /for every reply[^]*rules for topic:glaze/);
