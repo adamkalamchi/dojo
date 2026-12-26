@@ -425,12 +425,12 @@ test('summaries of people that no longer exist leave the index; others stay', as
   const h = makeHome();
   const sql = await openSql(h.pg);
   await sql.query("insert into people (id, name) values ('p-live', 'Rowan')");
-  for (const s of ['person:p-live', 'person:p-gone', 'profile', 'me#profile'])
+  for (const s of ['person:p-live', 'person:p-gone', 'profile', 'me#profile', 'me#voice'])
     await sql.query("insert into memories values ($1, 'x', now(), '{}')", [s]);
-  assert.equal(await dropOrphanSummaries(sql), 2);
+  assert.equal(await dropOrphanSummaries(sql), 3);
   assert.deepEqual(
     (await sql.query<{ subject: string }>('select subject from memories order by 1')).rows.map((r) => r.subject),
-    ['me#profile', 'person:p-live'],
+    ['me#voice', 'person:p-live'],
   );
   await sql.close();
 });

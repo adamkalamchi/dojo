@@ -1,7 +1,7 @@
-// Journey: the owner's profile rides every session, and the drafting guides arrive on their own
-// only when a prompt asks for a draft. A guide saved later replaces the earlier one, through a rebuild.
+// Journey: an imported profile rides every session as rules, and the drafting guides are one look-up away for an
+// agent asked for a draft. A later import replaces the earlier one, through a rebuild.
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -10,70 +10,68 @@ import { onPrompt, onSessionStart } from '../../src/hooks/handlers.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
 import { buildServer } from '../../src/mcp/server.ts';
-import { guidesFor, guideWrite, type Guide } from '../../src/persona/style.ts';
+import { draftingGuide, readStyleDir } from '../../src/persona/style.ts';
 import { styleViolations } from '../../src/persona/persona.ts';
 import { recordEvents } from '../../src/topics/events.ts';
 import { makeHome, tempDir } from '../fixtures.ts';
 
 const quiet = () => {};
 
-/** The owner's guides as a session saves them. */
-const guides = (profile: string, at: string) =>
-  Object.entries({
-    profile,
-    'agent-speech': 'Spoken: one sentence, no lists.',
-    voice: 'Short paragraphs. State the read.',
-    check: 'Flag diminishers like "just".',
-    'structure/memo': 'Lead with the ask.',
-    'formatting/email': 'Greeting, then the point.',
-    'formatting/text': 'One line.',
-  }).map(([name, text]) => guideWrite(name, text, ['doc:kiln-memo'], at));
+function styleDir(profile: string) {
+  const d = tempDir();
+  mkdirSync(join(d, 'structure'));
+  mkdirSync(join(d, 'formatting'));
+  writeFileSync(join(d, 'profile.md'), profile);
+  writeFileSync(join(d, 'agent-speech.md'), 'Spoken: one sentence, no lists.');
+  writeFileSync(join(d, 'voice.md'), '<!-- internal -->\nShort paragraphs. State the read.');
+  writeFileSync(join(d, 'check.md'), 'Flag diminishers like "just".');
+  writeFileSync(join(d, 'structure', 'memo.md'), 'Lead with the ask.');
+  writeFileSync(join(d, 'formatting', 'email.md'), 'Greeting, then the point.');
+  writeFileSync(join(d, 'formatting', 'text.md'), 'One line.');
+  return d;
+}
 
-const GUIDES: Guide[] = [
-  { name: 'structure/essay', words: ['essay'] },
-  { name: 'structure/glaze-notes', words: ['glaze notes', 'firing recap'] }, // a name of the owner's, and their own words for it
-  { name: 'structure/memo', words: ['memo'] },
-  { name: 'formatting/email', words: ['email'] },
-  { name: 'formatting/text', words: ['text'] },
-];
-
-test('only a request for something sendable pulls the drafting guides', () => {
-  const guidesOf = (p: string) => guidesFor(p, GUIDES);
-  assert.deepEqual(guidesOf('draft an email to Ann about the memo'), [
-    'structure/memo',
-    'formatting/email',
-    'voice',
-    'check',
+test('the drafting guides are fetched when the agent decides a draft was asked for, never pushed by a word', async () => {
+  const h = makeHome();
+  await recordEvents(h.archive, [
+    ...readStyleDir(styleDir('Answer first. No hedges.'), '2026-11-01T00:00:00Z'),
+    { type: 'pref.add', id: 'd1', text: 'Drafts go in the chat.', at: '2026-11-01T00:00:00Z', place: 'work:draft' },
   ]);
-  assert.deepEqual(guidesOf('write a quick text to the studio'), ['formatting/text', 'voice', 'check']);
-  assert.deepEqual(guidesOf('write a test for the parser'), []);
-  assert.deepEqual(guidesOf('write the commit message'), []);
-  assert.deepEqual(guidesOf('what did Ann say in her email?'), []);
-  assert.deepEqual(guidesOf('write up glaze notes for the studio'), ['structure/glaze-notes', 'voice', 'check']);
-  assert.deepEqual(guidesOf('<task-notification> agent finished; write the report message </task-notification>'), []);
+  const sql = await openSql(h.pg);
+  const c = { sql, archive: h.archive, home: h.home };
+  await deriveInto(sql, h.archive, false, quiet);
+  // A memo, feedback with no drafting word, "draft this" alone, then code: each message carries the instruction that
+  // holds the thread to its voice and format, and none pushes a guide the agent did not ask for.
+  for (const prompt of [
+    'write a memo on the kiln',
+    'is this written in my voice? make it an actual one',
+    'draft this',
+    'fix the parser test',
+  ]) {
+    const sent = await onPrompt(c, { session_id: 's1', prompt });
+    assert.match(sent, /change or judge a draft in this thread[^]*through every revision[^]*what the thread is about/);
+    assert.doesNotMatch(sent, /Short paragraphs|Lead with the ask/);
+  }
+  const voice = await draftingGuide(sql, '');
+  assert.match(
+    voice,
+    /Short paragraphs[^]*Drafts go in the chat[^]*Flag diminishers[^]*about\("voice:formatting\/email"\)/,
+  );
+  assert.doesNotMatch(voice, /internal|One line/, 'one kind of text is read by name');
+  assert.match(voice, /about\("voice:structure\/memo"\)/);
+  assert.match(await draftingGuide(sql, 'formatting/email'), /Greeting, then the point/);
+  await sql.close();
 });
 
-test('the profile rides every session; guides come with drafts; a later one wins after a rebuild', async () => {
+test('an imported profile holds for every reply; a new import wins after a rebuild', async () => {
   const h = makeHome();
-  await recordEvents(h.archive, guides('Answer first. No hedges.', '2026-11-01T00:00:00Z'));
+  await recordEvents(h.archive, readStyleDir(styleDir('Answer first. No hedges.'), '2026-11-01T00:00:00Z'));
   const sql = await openSql(h.pg);
   const c = { sql, archive: h.archive, home: h.home };
   await deriveInto(sql, h.archive, false, quiet);
   assert.match(await onSessionStart(c, { session_id: 's1' }), /Answer first\. No hedges\./);
-  const draft = await onPrompt(c, { session_id: 's1', prompt: 'draft an email to Ann' });
-  assert.match(
-    draft,
-    /voice guide\nWritten from: doc:kiln-memo\. Read these in full[^]*they win\.\n\nShort paragraphs/,
-  );
-  assert.match(draft, /formatting\/email guide\n[^]*Greeting/);
-  assert.doesNotMatch(draft, /One line/);
-  assert.doesNotMatch(await onPrompt(c, { session_id: 's1', prompt: 'how is the build going?' }), /guide/);
-  assert.doesNotMatch(await onSessionStart(c, { session_id: 's1' }), /Spoken:/);
-  assert.match(
-    await onSessionStart(c, { session_id: 's1', modality: 'speech' }),
-    /Answer first[\s\S]*Spoken: one sentence/,
-  );
-  await recordEvents(h.archive, guides('Answer first. Name the cause.', '2026-11-02T00:00:00Z'));
+  assert.match(await onSessionStart(c, { session_id: 's1' }), /In voice: Spoken: one sentence/, 'speech rules say so');
+  await recordEvents(h.archive, readStyleDir(styleDir('Answer first. Name the cause.'), '2026-11-02T00:00:00Z'));
   await deriveInto(sql, h.archive, true, quiet);
   const start = await onSessionStart(c, { session_id: 's2' });
   assert.match(start, /Name the cause/);
@@ -101,12 +99,8 @@ test('the rules every session starts from need no imported profile: a preference
 
 test('a guide that does not match how they write is replaced in the thread where they say so, and stays replaced', async () => {
   const h = makeHome();
-  await recordEvents(h.archive, [
-    ...guides('Answer first.', '2026-11-01T00:00:00Z'),
-    guideWrite('voice', 'General voice. '.repeat(600), ['doc:letters'], '2026-11-02T00:00:00Z'), // too long to fit beside it
-  ]);
+  await recordEvents(h.archive, readStyleDir(styleDir('Answer first.'), '2026-11-01T00:00:00Z'));
   const sql = await openSql(h.pg);
-  const c = { sql, archive: h.archive, home: h.home };
   await deriveInto(sql, h.archive, false, quiet);
   const server = buildServer(sql, { home: h.home, archive: h.archive, segments: '', index: '', pg: h.pg });
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -118,17 +112,23 @@ test('a guide that does not match how they write is replaced in the thread where
   assert.ok((await save({ name: 'structure/memo', guide, samples: [] })).isError, 'never without their own texts');
   assert.ok((await save({ name: 'me', guide, samples: ['doc:kiln-memo'] })).isError, 'only a guide');
   assert.ok((await save({ name: 'structure/memo', guide, samples: ['no-such-record'] })).isError);
-  assert.match(
-    await onPrompt(c, { session_id: 's1', prompt: 'draft a memo' }),
-    /Lead with the ask/,
-    'no made-up sample',
-  );
+  assert.match(await draftingGuide(sql, 'structure/memo'), /Lead with the ask/, 'no made-up sample');
   await sql.query("insert into sessions (id, provider, title) values ('email:kiln1', 'email', 'Kiln memo')");
   await save({ name: 'structure/memo', guide, samples: ['email:kiln1'] }); // an email they sent
+  const compiled =
+    "insert into memories (subject, text, sources, at) values ('me#voice', 'Compiled voice.', '{}', '2027-11-05')";
+  await sql.query(compiled);
+  assert.match(await draftingGuide(sql, ''), /Compiled voice/, 'over the import');
+  await save({ name: 'voice', guide, samples: ['email:kiln1'] });
+  assert.match(
+    await draftingGuide(sql, ''),
+    /How they write\nWritten from[^]*Long connected/,
+    'a correction wins, however late a compile',
+  );
   for (const rebuild of [false, true]) {
     await deriveInto(sql, h.archive, rebuild, quiet);
-    const draft = await onPrompt(c, { session_id: 's1', prompt: 'draft a memo on the kiln' });
-    assert.match(draft, /Written from: email:kiln1[^]*Long connected sentences[^]*The end\./);
+    const draft = await draftingGuide(sql, 'structure/memo');
+    assert.match(draft, /Written from: email:kiln1[^]*Long connected sentences/);
     assert.doesNotMatch(draft, /Lead with the ask/);
   }
   await sql.close();

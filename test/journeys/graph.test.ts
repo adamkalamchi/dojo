@@ -1,6 +1,6 @@
 // Journey: one graph over everything. Every table has a declared role; a new way of organizing is a
 // node type defined in chat, and its nodes compound like people and topics; an imported system's links
-// land on today's people; a correction is folded into the owner's profile and leaves the loose list.
+// land on today's people.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -59,7 +59,7 @@ test('every table has a declared role, and every node, edge and statement table 
   );
   const views = (
     await sql.query<{ d: string }>(
-      "select string_agg(definition, ' ') d from pg_views where viewname in ('nodes', 'edges', 'statements', 'legacy_map')",
+      "select string_agg(definition, ' ') d from pg_views where viewname in ('nodes', 'edges', 'statements', 'rules', 'legacy_map')",
     )
   ).rows[0].d;
   const feeds = Object.entries(CATALOG).filter(
@@ -237,39 +237,6 @@ test("an imported system's relations land on today's people through a shared ema
   await sql.close();
 });
 
-test('a correction is folded into the profile, then leaves the loose list; a new one makes it stale again', async () => {
-  const { refreshMemories } = await import('../../src/memory/engine.ts');
-  const { sql, c } = await setup();
-  await recordEvents(c.archive, [{ type: 'pref.add', id: 'p1', text: 'Never call a mug a cup.', at: AT }]);
-  await deriveInto(sql, c.archive, false, quiet);
-  assert.match(
-    await onSessionStart(c, { session_id: 'before' }),
-    /Answer first[\s\S]*New corrections[\s\S]*call a mug a cup/,
-  );
-  const seen: MemoryInput[] = [];
-  await refreshMemories({ sql, archive: c.archive, home: c.home }, model(seen), { log: quiet });
-  assert.match(
-    seen.find((i) => i.facet.seed === 'style:profile')!.extra ?? '',
-    /baseline:\nAnswer first[\s\S]*call a mug a cup/,
-  );
-  const start = await onSessionStart(c, { session_id: 'after' });
-  assert.match(start, /Act on reversible work without asking\.\n/, 'the compiled profile, without citations');
-  assert.doesNotMatch(start, /New corrections/, 'absorbed corrections are not re-sent');
-  seen.length = 0;
-  await refreshMemories({ sql, archive: c.archive, home: c.home }, model(seen), { log: quiet });
-  assert.ok(!seen.some((i) => i.facet.seed === 'style:profile'), 'nothing new: no paid rewrite');
-  await recordEvents(c.archive, [
-    { type: 'pref.add', id: 'p2', text: 'Quote firing times in hours.', at: new Date().toISOString() },
-  ]);
-  await deriveInto(sql, c.archive, false, quiet);
-  await refreshMemories({ sql, archive: c.archive, home: c.home }, model(seen), { log: quiet });
-  assert.ok(
-    seen.some((i) => i.facet.seed === 'style:profile'),
-    'a new correction makes the profile stale',
-  );
-  await sql.close();
-});
-
 test('replay order never changes the outcome: removals, re-definitions and late adds', async () => {
   const { sql, c } = await setup();
   const ev = (o: object) => o as never;
@@ -359,12 +326,6 @@ test('a note binds any node and facet, and an old review event in the archive is
   await deriveInto(sql, c.archive, false, quiet);
   const voice = { id: 'me#voice', kind: 'owner', key: 'me', name: 'Me', facet: 'voice' };
   assert.match((await standing(sql, voice)) ?? '', /Never sign off with "Glazed regards,"/);
-  const profile = { id: 'me#profile', kind: 'owner', key: 'me', name: 'Me', facet: 'profile' };
-  assert.doesNotMatch(
-    (await standing(sql, profile)) ?? '',
-    /Quote firing times in hours/,
-    'an old review event adds nothing',
-  );
   await recordEvents(c.archive, [
     { type: 'review.resolve', id: 'r1', accepted: true, at: AT },
     {
@@ -372,12 +333,14 @@ test('a note binds any node and facet, and an old review event in the archive is
       id: 's2',
       node: 'me',
       facet: 'profile',
-      text: 'Quote firing times in hours.',
+      text: 'Quote kiln times in hours.',
       by: 'owner',
       at: AT,
     },
   ]);
   await deriveInto(sql, c.archive, false, quiet);
-  assert.match((await standing(sql, profile)) ?? '', /Quote firing times in hours/);
+  const every = await onSessionStart(c, { session_id: 'old-notes' });
+  assert.match(every, /Quote kiln times in hours/, 'a note on the old profile is a rule for every reply');
+  assert.doesNotMatch(every, /Quote firing times/, 'an old review event adds nothing');
   await sql.close();
 });

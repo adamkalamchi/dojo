@@ -38,5 +38,6 @@ smixs/agent-second-brain, itechmeat/open-second-brain, jessepinkman9900/claude-s
    a thread anchor (goal + standing entities); no separate running state: the thread is its own record.
 2. Node documents: compiled summary over a dated timeline; versions by supersession; derivation inputs.
 3. Edge provenance: origin record, validity window, closed vocabulary with `contradicts`.
-4. Corrections are read from the threads, newest wins, rather than kept in a separate rule lifecycle.
+4. Corrections of fact are read from the threads, newest wins. Rules for how to work are kept whole, one set where each
+   applies, and a newer one replaces what it repeats or contradicts (`src/persona/rules.ts`).
 5. Ambiguity refusal in the resolver; nightly health pass; retrieval feedback.

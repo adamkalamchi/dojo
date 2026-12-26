@@ -241,11 +241,11 @@ async function saveReview(sql: Sql, review: Pair[], personOf: Map<string, string
 
 /**
  * Summaries of people, companies and places that no longer exist (merged without a summary to move, or gone
- * once the index held primary data only) leave the index; the archive keeps them. Also a stray
- * "profile" document an import left, now me#profile.
+ * once the index held primary data only) leave the index; the archive keeps them. Also the
+ * profile and speech documents, which the user's rules replaced (persona/rules.ts).
  */
 export async function dropOrphanSummaries(sql: Sql): Promise<number> {
-  const gone = `(subject = 'profile' or (subject ~ '^(person|company|place):' and not exists (select 1 from nodes n where n.id = split_part(subject, '#', 1))))`;
+  const gone = `(subject in ('profile', 'me#profile', 'me#speech') or (subject ~ '^(person|company|place):' and not exists (select 1 from nodes n where n.id = split_part(subject, '#', 1))))`;
   for (const table of ['memory_covered', 'memory_versions']) await sql.query(`delete from ${table} where ${gone}`);
   return count(sql, `with d as (delete from memories where ${gone} returning 1) select count(*)::int n from d`);
 }

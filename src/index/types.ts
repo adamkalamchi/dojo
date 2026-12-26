@@ -48,8 +48,9 @@ export type DojoEvent =
   | { type: 'topic.refile'; sessions: string[]; at: string }
   | { type: 'session.file'; session: string; topic: string; how: 'explicit' | 'import' | 'rule'; at?: string | null }
   | { type: 'fact.add'; id: string; topic: string; text: string; session?: string | null; at: string }
-  | { type: 'pref.add'; id: string; text: string; at: string }
-  | { type: 'pref.remove'; id: string; at: string }
+  // place: where the rule applies ("every", "topic:<slug>", "work:<use case>"); said: the user's own words it came from
+  | { type: 'pref.add'; id: string; text: string; at: string; place?: string; said?: string }
+  | { type: 'pref.remove'; id: string; at: string; by?: string } // by: the rule that replaced it
   // review.*: history only, from an approval queue that is gone (the newest correction wins)
   | { type: 'review.add'; id: string; topic: string; text: string; why: string; at: string }
   | { type: 'review.resolve'; id: string; accepted: boolean; at: string }

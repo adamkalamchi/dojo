@@ -35,15 +35,6 @@ export const FACETS: Record<string, Record<string, Facet>> = {
       limit: 1,
       ask: 'who they are now: role, current priorities and focus, the projects and people that matter most, and life facts an assistant should know',
     },
-    profile: {
-      words: 700,
-      model: O,
-      effort: 'medium',
-      rels: ['in'],
-      limit: 1,
-      seed: 'style:profile',
-      ask: 'the rules an AI agent must follow when working with them, as short imperative lines grouped under "How to talk to them", "Before acting" and "How to build for them": merge duplicates, newest wins on conflict, keep specifics (names, paths, thresholds), drop nothing the standing statements require',
-    },
     voice: {
       words: 900,
       model: O,
@@ -52,15 +43,6 @@ export const FACETS: Record<string, Record<string, Facet>> = {
       limit: 1,
       seed: 'style:voice',
       ask: 'how they write when they send something themself: structure, tone, sentence cadence, what makes it distinct, and the drift to avoid; written as guidance for drafting in their voice',
-    },
-    speech: {
-      words: 300,
-      model: H,
-      effort: 'high',
-      rels: ['spoke_in'],
-      limit: 1,
-      seed: 'style:agent-speech',
-      ask: 'how an agent should talk with them out loud: length, pacing, what never to read aloud, and every spoken-mode correction they gave',
     },
   },
   topic: {
@@ -125,7 +107,7 @@ async function allFacets(sql: Sql): Promise<Record<string, Record<string, Facet>
   return out;
 }
 
-/** A facet's document id: the node id for "about", else node#facet ("me#profile"). */
+/** A facet's document id: the node id for "about", else node#facet ("me#voice"). */
 export const docId = (node: string, facet: string) => (facet === 'about' ? node : `${node}#${facet}`);
 export const rels = (f: Facet) => `'{${f.rels.filter((r) => /^[a-z_]+$/.test(r)).join(',')}}'::text[]`;
 

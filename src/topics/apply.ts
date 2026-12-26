@@ -79,8 +79,8 @@ export async function applyEvents(sql: Sql, events: DojoEvent[]) {
       await insertNew(sql, 'facts', [e.id, e.topic, e.text, e.session ?? null, e.at], '(id)');
     } else if (e.type === 'pref.add') {
       await sql.query(
-        "insert into prefs values ($1, $2, $3, null) on conflict (id) do update set text = $2 where prefs.text = ''",
-        [e.id, e.text, e.at],
+        "insert into prefs values ($1, $2, $3, null, $4) on conflict (id) do update set text = $2 where prefs.text = ''",
+        [e.id, e.text, e.at, e.place ?? null],
       );
     } else if (e.type === 'pref.remove') {
       // A tombstone: a removal replayed before its add still holds.
