@@ -158,13 +158,25 @@ test('a place with more than fits sends its newest rules whole and asks for a me
   const sub = await onSubagentStart(c, { session_id: 's1' });
   assert.ok(sub.length <= 9_500);
   assert.match(sub, /for every reply[^]*rules for topic:glaze/);
-  await sql.query("insert into memories (subject, text, sources, at) values ('style:profile', $1, '{}', now())", [
-    'Be plain. '.repeat(400),
-  ]);
+  const imported = (text: string) =>
+    sql.query(
+      "insert into memories (subject, text, sources, at) values ('style:profile', $1, '{}', now()) on conflict (subject) do update set text = $1",
+      [text],
+    );
+  await imported('Be plain. '.repeat(400));
+  assert.doesNotMatch(await say('s4', 'hello'), /Be plain/, 'an import never pushes out a rule they saved');
+  await sql.query("update prefs set removed_at = now() where place = 'every' and id <> 'every29'");
   assert.match(
     await say('s4', 'hello'),
-    /Be plain\. Be plain[^]*the rest: list_preferences/,
-    'a long old import is not lost',
+    /(Be plain\. ){200}[^]*cut here: read the rest[^]*Rule 29 /,
+    'it takes the room they leave, and says it goes on',
   );
+  await imported(`${'Be plain. '.repeat(200)}The end.`);
+  assert.match(await say('s4', 'hello'), /The end\. \(style:profile\)[^]*Rule 29 /, 'whole when it fits');
+  await imported('Be plain. '.repeat(600));
+  await sql.query("insert into memories (subject, text, sources, at) values ('style:agent-speech', $1, '{}', now())", [
+    'Say it once. '.repeat(40),
+  ]);
+  assert.match(await say('s4', 'hello'), /Be plain[^]*cut here[^]*In voice: Say it once/, 'a long import leaves room');
   await sql.close();
 });

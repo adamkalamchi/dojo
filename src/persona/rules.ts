@@ -10,30 +10,30 @@ import { MACHINE, typed } from './style.ts';
 
 export type Rule = { id: string; text: string; place: string };
 const PLACE_MAX = 3_000; // characters of rules one place sends: past it, the newest that fit, and a call to merge
-const RULE_MAX = 1_000;
+const RULE_MAX = 1_000; // a longer one is an old import, which can be cut
 const TURN_MAX = 3_500; // of topic and work rules in one message, so a hook's limit holds the thread and memory too
 
-export const listRules = async (sql: Sql, place: string | null = null) =>
-  (
-    await sql.query<Rule>('select id, text, place from rules where place = coalesce($1, place) order by at, id', [
-      place,
-    ])
-  ).rows;
+// An import comes under the rules they saved, however lately it was read in, and a long one under a short one.
+const RULES = `select id, text, place from rules where place = coalesce($1, place) order by id not like 'style:%', case when id like 'style:%' then -length(text) end, at, id`;
+export const listRules = async (sql: Sql, place: string | null = null) => (await sql.query<Rule>(RULES, [place])).rows;
 
-/** A rule as the agent reads it, whole; only an old import, a document saved as one rule, can be longer than its part. */
-const line = ({ id, text }: Rule) =>
-  `- ${text.length > RULE_MAX ? `${text.slice(0, RULE_MAX)}… (the rest: list_preferences)` : text} (${id})`;
-const list = (rules: Rule[]) => rules.map(line).join('\n');
+/** A rule as the agent reads it, whole; only an old import, a document saved as one rule, can be cut, to the room left. */
+const line = ({ id, text }: Rule, room = PLACE_MAX) =>
+  `- ${text.length > RULE_MAX && text.length + 99 > room ? `${text.slice(0, Math.max(0, room - 199))}… (cut here: read the rest with list_preferences, unless it is still in this conversation)` : text} (${id})`;
 
 /** One place's rules as the agent reads them, or '' when it has none. */
 async function section(sql: Sql, place: string, title: string): Promise<string> {
   const rules = await listRules(sql, place);
-  let used = 0; // the newest always goes: line() keeps even a long old import under RULE_MAX, well within an empty place
-  const fits = (r: Rule, i: number) => (!i || used + line(r).length < PLACE_MAX) && !!(used += line(r).length + 1);
-  const shown = rules.toReversed().filter(fits).reverse();
+  let room = PLACE_MAX;
+  const shown = rules.toReversed().flatMap((r) => {
+    const l = line(r, room);
+    if (l.length > room) return [];
+    room -= l.length + 1;
+    return [l];
+  });
   const left = rules.length - shown.length;
-  const merge = `\n(${left} older ones do not fit: read them with list_preferences, then merge them with add_preference and replaces.)`;
-  return rules.length ? `${title}\n${list(shown)}${left ? merge : ''}` : '';
+  const merge = `\n(${left} do not fit: read them with list_preferences, unless they are still in this conversation, and merge older ones they saved with add_preference and replaces; a style: import stays.)`;
+  return rules.length ? `${title}\n${shown.reverse().join('\n')}${left ? merge : ''}` : '';
 }
 
 const EVERY =
@@ -142,7 +142,8 @@ async function save({ sql, archive }: Store, r: NewRule): Promise<string> {
   const gone = old.map((o) => ({ type: 'pref.remove' as const, id: o.id, at, by: id }));
   await commit(sql, archive, { type: 'pref.add', id, text: r.preference.trim(), at, place, said: r.said }, ...gone);
   settle(r.session_id);
-  const now = list(await listRules(sql, place));
+  const saved = (await listRules(sql, place)).filter((x) => !x.id.startsWith('style:')); // an import is not theirs to merge
+  const now = saved.map((x) => line(x)).join('\n');
   const over = now.length > PLACE_MAX ? ` It is over its room (${now.length} of ${PLACE_MAX} characters): merge.` : '';
   return `Saved as ${id}, sent from the next message. ${place} now holds:\n${now}\nIf two say the same or the opposite, save one that replaces both.${over}`;
 }
