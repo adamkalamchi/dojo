@@ -1,6 +1,8 @@
 // Journey: a correction becomes one rule where it applies, reaches every thread it applies to word for word, replaces
 // what it repeats or contradicts, comes only from the user's own words, and survives a rebuild.
 import assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { afterReply, onPrompt, onSessionStart, onSubagentStart } from '../../src/hooks/handlers.ts';
 import { openSql } from '../../src/index/db.ts';
@@ -160,7 +162,16 @@ test('a place with more than fits sends its newest rules whole and asks for a me
   ]);
   const start = await onSessionStart(c, { session_id: 's1', source: 'compact' });
   assert.ok(start.length <= 9_500);
-  assert.match(start, /Rule 29 [^]*rules for topic:glaze[^]*Rule 29 [^]*do not fit/, 'every rule marked sent is there');
+  assert.match(
+    start,
+    /Rule 29 [^]*rules for topic:glaze[^]*Rule 29 [^]*do not fit[^]*\nsession_id=s1\n/,
+    'every rule marked sent is there',
+  );
+  writeFileSync(join(h.home, 'resize.json'), '{'); // a notice that cannot be read
+  await sql.query("delete from thread_seen where session_id = 's1'");
+  await assert.rejects(onSessionStart(c, { session_id: 's1' }));
+  rmSync(join(h.home, 'resize.json'));
+  assert.match(await say('s1', 'and?'), /rules for topic:glaze/, 'a start that failed marked nothing as sent');
   const sub = await onSubagentStart(c, { session_id: 's1' });
   assert.ok(sub.length <= 9_500);
   assert.match(sub, /for every reply[^]*rules for topic:glaze/);

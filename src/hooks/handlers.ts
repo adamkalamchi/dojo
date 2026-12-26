@@ -43,28 +43,28 @@ export async function onSessionStart(c: Ctx, b: { session_id?: string; source?: 
   const topics = [...new Set([...(await topicIndex(c.sql)).values()].map((t) => t.slug))].sort();
   const current = b.session_id ? await sessionTopic(c.sql, b.session_id) : null;
   const me = (await c.sql.query<{ text: string }>("select text from memories where subject = 'me'")).rows[0]?.text;
-  // Cut first, if it is too long: the topic's summary, then what is known about the user, then the thread's start, then the topic names.
+  const start = await threadStart(c, b.session_id ?? '', b.source);
+  const doc = b.session_id ? await topicDoc(c.sql, b.session_id, current, b.source === 'compact') : '';
+  const signIns = reconnectNeeded().map(
+    (a) =>
+      `Google stopped accepting ${a}'s token, so its mail and calendar are not being captured. Tell the user once and call connect_google("${a}"), which says how to sign in again.`,
+  );
+  const notices = [...signIns, setupStep(c.home), resizeNews(c.home), offerNews(c.home), budgetNews(c.home)];
+  // Cut first, if it is too long: the topic's summary, what is known about the user, the thread's start, the topic names, the notices.
   return fit(
     [
       persona(),
       await everyRules(c.sql),
-      await newRules(c.sql, await threadOf(c, b.session_id ?? '', current), true),
+      await newRules(c.sql, await threadOf(c, b.session_id ?? '', current), true), // last to run: they count as sent once read
+      b.session_id ? `session_id=${b.session_id}` : '',
       me ? `What you know about the user (cited memory):\n${me}` : '',
-      await threadStart(c, b.session_id ?? '', b.source),
+      start,
       `Topics: ${topics.join(', ')}.`,
       current ? `This session's topic: ${current}.` : '',
-      b.session_id ? await topicDoc(c.sql, b.session_id, current, b.source === 'compact') : '',
-      ...reconnectNeeded().map(
-        (a) =>
-          `Google stopped accepting ${a}'s token, so its mail and calendar are not being captured. Tell the user once and call connect_google("${a}"), which says how to sign in again.`,
-      ),
-      setupStep(c.home),
-      resizeNews(c.home),
-      offerNews(c.home),
-      budgetNews(c.home),
-      b.session_id ? `session_id=${b.session_id}` : '',
+      doc,
+      notices.filter(Boolean).join('\n\n'),
     ],
-    [7, 3, 4, 5, 0],
+    [8, 4, 5, 6, 9, 0],
     '\n\n',
   );
 }

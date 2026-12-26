@@ -118,6 +118,10 @@ test('the goal and the topic summary survive compaction and reach subagents; no 
     await onSubagentStart(c, { session_id: S }),
     /Answer first\.[\s\S]*Thread goal \(set by the user\): glaze the spring mugs[\s\S]*Topic memory, Work/,
   );
+  await sql.query("delete from thread_seen where session_id = $1 and node like 'topic:%'", [S]);
+  await onSubagentStart(c, { session_id: S });
+  const next = await onPrompt(c, { session_id: S, prompt: 'and the rims of the mugs?' });
+  assert.match(next, /Topic memory, Work/, "a subagent's reading is not the thread's");
   await sql.close();
 });
 
