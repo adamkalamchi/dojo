@@ -57,7 +57,7 @@ A personal memory service in the cloud, served over MCP to Claude Code on laptop
 5. Size caps (`caps.json`, `ci/caps.ts`; see Size below). The caps only ratchet down.
 6. Code writes every row. The LLM judges only ambiguous identity matches.
 7. Learning rewrites fixed-budget documents nightly. Clear changes apply automatically; questionable ones go to the owner.
-8. One graph, compounding through use. Everything with an identity is a node (the owner, people, companies, places, topics, and any type the owner defines in chat); every relationship is a typed, dated edge, including edges to the records that are evidence. What the owner said that must hold is a statement on a node. Each node carries documents (facets: "about", and for the owner also profile, voice and speech) rewritten from the records its edges reach plus its statements, only when either is newer. Raw data is the only thing appended. Every table declares its role in `src/graph/catalog.ts` and feeds the nodes, edges or statements view; CI fails on a table that doesn't.
+8. One graph, compounding through use. Everything with an identity is a node (the owner, people, companies, places, topics, and any type the owner defines in chat); every relationship is a typed, dated edge, including edges to the records that are evidence. What the owner said that must hold is a statement on a node; how they want an agent to work is a rule, a statement kept where it applies (every reply, a topic, a kind of work) and sent word for word, never through a summary. Each node carries documents (facets: "about", and for the owner also voice) rewritten from the records its edges reach plus its statements, only when either is newer. Raw data is the only thing appended. Every table declares its role in `src/graph/catalog.ts` and feeds the nodes, edges or statements view; CI fails on a table that doesn't.
 
 ## Size
 
@@ -91,10 +91,10 @@ An app is a topic with its own data, such as a garden log or a reading list. It 
 
 - **Server** (one AWS instance): `archive/`, `index/`, `graph/`, `memory/`, `threads/`, `topics/`, `mcp/`.
 - **Collector** (laptop): `sources/` for Claude Code transcripts, iMessage, Notes, Contacts, Calls, Gmail and Calendar. Pushes raw records to the archive.
-- **Hooks** (Claude Code): session start sends the persona, the compiled profile, who the owner is, the thread anchor and the topic; each message re-sends the persona and the thread's goal and state, routes the topic, and adds memory cards for what it names; subagents and post-compaction restarts get the anchor; each reply is checked against the measurable style rules. Hook writes spool locally and never wait on the archive.
+- **Hooks** (Claude Code): session start sends the persona, the user's rules, who the owner is, the thread anchor and the topic; each message re-sends the persona, the rules for every reply and the thread's goal and state, sends its topic's and kind of work's rules when they start or change, routes the topic, and adds memory cards for what it names; subagents and post-compaction restarts get the rules and the anchor; each reply is checked against the measurable style rules. Hook writes spool locally and never wait on the archive.
 - **Home repo** (private, config only): `.claude/settings.json` hooks and `.mcp.json`. Phone cloud sessions open it, so they get the same persona, routing and capture as the laptop.
 - **Chat capture** (every provider): a per-turn hook where the client has one (Claude Code Stop, Cursor stop, Codex notify). The collector also tails local transcript stores as a backstop. Records are deduplicated by hash, and each turn is tagged with its provider and model.
-- **Persona**: Miyagi is the product's agent and ships in the repo. The user's profile (preferences, voice) is user data.
+- **Persona**: Miyagi is the product's agent and ships in the repo. The user's rules and voice are user data.
 - **AWS**: a standalone account. S3 (versioned, object lock), one EC2 r7g.large with local Postgres and pgvector, SSM for secrets and the token, auto-recovery and daily snapshots. The install's monthly cap across infrastructure and model jobs is its configuration (budgets.json).
 
 ## Done = journeys pass in CI
@@ -103,7 +103,7 @@ An app is a topic with its own data, such as a garden log or a reading list. It 
 2. Resume any topic cold and get the right state.
 3. Find a person and see the relevant history.
 4. A fact remembered on the laptop is retrieved from the phone.
-5. A correction made today changes tomorrow's behavior: it stays in the thread where it was made, and the next summary update takes the newest correction as the truth (no separate rules layer).
+5. A correction made today changes tomorrow's behavior: about a fact, the next summary update takes the newest as the truth; about how to work, it becomes one rule where it applies, from the user's own words (checked where dojo hears them; an agent without its hooks tells them what it saved), replacing any it repeats or contradicts, in every thread it concerns from the next message.
 6. A rebuild from the archive costs near-zero embedding spend.
 7. Caps hold, and the PII scan is clean.
 

@@ -23,7 +23,8 @@ export const USE_CASES = {
   draft: {
     is: 'writing something the user will send, in their voice',
     tools: ['about', 'search', 'draft_email'],
-    rules: 'Use what you know about the recipient as context. Email goes to Gmail as a draft for the user to send.',
+    rules:
+      'Read about("voice") before writing. Use what you know about the recipient as context. It goes where their rules say, else email goes to Gmail as a draft.',
   },
   recall: {
     is: 'catching up or recalling what happened, was said or was decided',
@@ -62,6 +63,6 @@ export const useCaseChoices = () => `Use cases: ${USE_CASE_NAMES.join(', ')}.`;
 
 /** set_goal's description: shown once per session with the tool list, so it carries what each use case is. */
 export const SET_GOAL_DESCRIPTION =
-  'Record this conversation\'s goal in one sentence, in the user\'s terms, and which use case it is: once it is clear (usually after a turn or two), when the user sharpens it ("refine"), or when they move to a different goal ("new"). Every later turn then carries that use case\'s tools. Say the goal in one line in your reply too. The session_id is in your context. Use cases: ' +
+  'Record this conversation\'s goal in one sentence, in the user\'s terms, and which use case it is: once it is clear (usually after a turn or two), when the user sharpens it ("refine"), or when they move to a different goal ("new"). Every later turn then carries that use case\'s tools. The session_id is in your context. Use cases: ' +
   USE_CASE_NAMES.map((n) => `${n} (${USE_CASES[n].is})`).join('; ') +
   '.';

@@ -95,7 +95,10 @@ test('a correction made today changes tomorrow’s behavior, and survives a rebu
     { type: 'pref.add', id: 'p1', text: 'Never use bullet lists for short answers.', at: '2026-02-01T00:00:00Z' },
   ]);
   await deriveInto(sql, c.archive, true, quiet);
-  assert.match(await onSessionStart(c, { session_id: 'tomorrow' }), /corrections[\s\S]*Never use bullet lists/);
+  assert.match(
+    await onSessionStart(c, { session_id: 'tomorrow' }),
+    /rules for every reply[\s\S]*Never use bullet lists/,
+  );
   await recordEvents(c.archive, [{ type: 'pref.remove', id: 'p1', at: '2026-02-02T00:00:00Z' }]);
   await deriveInto(sql, c.archive, false, quiet);
   assert.doesNotMatch(await onSessionStart(c, { session_id: 'later' }), /bullet lists/);

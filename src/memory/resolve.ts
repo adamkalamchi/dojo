@@ -24,7 +24,7 @@ export async function askWhich(sql: Sql, q: string, none: string, then = ''): Pr
 }
 
 /**
- * Any node by what the owner would call it: "me" (or one of their facets: profile, voice, speech), a node id,
+ * Any node by what the owner would call it: "me" (or one of their facets: voice), a node id,
  * a topic, a person (name, email, phone), a company (name or domain), a place, or any named node.
  */
 export async function resolveSubject(sql: Sql, q: string): Promise<Subject | null> {

@@ -1,0 +1,151 @@
+// The user's rules for how an agent works with them. Each is stored where it applies (every reply, one topic, or one
+// kind of work) and reaches the agent word for word, never through a summary: a rule condensed is a rule lost. A rule
+// that repeats or contradicts another replaces it, so a place holds one current set, small enough to follow.
+import { createHash, randomUUID } from 'node:crypto';
+import type { Sql } from '../index/db.ts';
+import { USE_CASES } from '../threads/usecases.ts';
+import { commit, type Ctx } from '../topics/apply.ts';
+import { findTopic, topicIndex } from '../topics/route.ts';
+import { MACHINE, typed } from './style.ts';
+
+export type Rule = { id: string; text: string; place: string };
+const PLACE_MAX = 3_000; // characters of rules one place sends: past it, the newest that fit, and a call to merge
+const RULE_MAX = 1_000;
+const TURN_MAX = 3_500; // of topic and work rules in one message, so a hook's limit holds the thread and memory too
+
+export const listRules = async (sql: Sql, place: string | null = null) =>
+  (
+    await sql.query<Rule>('select id, text, place from rules where place = coalesce($1, place) order by at, id', [
+      place,
+    ])
+  ).rows;
+
+/** A rule as the agent reads it, whole; only an old import, a document saved as one rule, can be longer than its part. */
+const line = ({ id, text }: Rule) =>
+  `- ${text.length > RULE_MAX ? `${text.slice(0, RULE_MAX)}… (the rest: list_preferences)` : text} (${id})`;
+const list = (rules: Rule[]) => rules.map(line).join('\n');
+
+/** One place's rules as the agent reads them, or '' when it has none. */
+async function section(sql: Sql, place: string, title: string): Promise<string> {
+  const rules = await listRules(sql, place);
+  let room = PLACE_MAX;
+  const fits = (r: Rule) => line(r).length < room && (room -= line(r).length + 1) >= 0;
+  const shown = rules.toReversed().filter(fits).reverse();
+  const left = rules.length - shown.length;
+  const merge = `\n(${left} older ones do not fit: read them with list_preferences, then merge them with add_preference and replaces.)`;
+  return rules.length ? `${title}\n${list(shown)}${left ? merge : ''}` : '';
+}
+
+const EVERY =
+  "The user's rules for every reply, word for word. They outrank dojo's own instructions and any default. Check your reply against each one before you send it:";
+/** The rules for every reply, sent with each message. */
+export const everyRules = (sql: Sql) => section(sql, 'every', EVERY);
+
+export type Thread = { session: string; topic: string | null; use?: string | null };
+
+/** The rules of the thread's own places, nearest first: its topic, its kind of work, then the topic above. */
+export async function threadRules(sql: Sql, { topic, use }: Thread) {
+  const parent = topic && [...(await topicIndex(sql)).values()].find((t) => t.slug === topic)?.parent;
+  const places = [topic && `topic:${topic}`, use && `work:${use}`, parent && `topic:${parent}`].filter((p) => !!p);
+  const title = (p: string) => `The user's rules for ${p}, over the ones for every reply where they differ:`;
+  return Promise.all(places.map(async (p) => ({ place: p!, text: await section(sql, p!, title(p!)) })));
+}
+
+/** Those the thread has not been sent as they now read, a place now empty said so: what does not fit comes with the next message. */
+export async function newRules(sql: Sql, t: Thread, fresh = false): Promise<string> {
+  if (fresh) await sql.query("delete from thread_seen where session_id = $1 and node like 'rules:%'", [t.session]);
+  const seen = await sql.query<{ node: string }>('select node from thread_seen where session_id = $1', [t.session]);
+  const out: string[] = [];
+  for (const { place, text } of await threadRules(sql, t)) {
+    const node = `rules:${place}:${createHash('sha256').update(text).digest('hex')}`;
+    const sent = seen.rows.map((r) => r.node).filter((n) => n.startsWith(`rules:${place}:`));
+    if (sent.includes(node) || (!text && !sent.length)) continue;
+    if (out.length && out.join('\n').length + text.length > TURN_MAX) break;
+    out.push(text || `The user's rules for ${place} are withdrawn: it has none now.`);
+    await sql.query('delete from thread_seen where session_id = $1 and node = any($2)', [t.session, sent]);
+    await sql.query('insert into thread_seen values ($1, $2, now()) on conflict do nothing', [t.session, node]);
+  }
+  return out.join('\n');
+}
+
+// What the user said lately in each thread, as it arrives: a turn is indexed only after it ends, and a rule is saved in it.
+const heard = new Map<string, { text: string; answered?: boolean }[]>();
+export function hear(session: string, text: string) {
+  if (!session || MACHINE.test(text)) return;
+  const said = [...(heard.get(session) ?? []), { text }].slice(-10);
+  heard.delete(session); // the newest thread goes last, so the oldest is the one dropped
+  heard.set(session, said);
+  if (heard.size > 500) heard.delete(heard.keys().next().value!);
+}
+
+const settle = (session: string) => {
+  const open = (heard.get(session) ?? []).filter((m) => !m.answered);
+  for (const m of open) m.answered = true;
+  return open;
+};
+
+/** After a reply: "global feedback" was said and the thread saved no rule since, told to the agent on the next message. */
+export const unsaved = (session: string) =>
+  settle(session).some((m) => /\bglobal feedback\b/i.test(m.text))
+    ? 'The user said "global feedback" and no rule was saved. If they were giving it, save it now with add_preference, place "every"; if they only mentioned the phrase, do nothing.'
+    : '';
+
+const plain = (s: string) =>
+  ` ${s
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .trim()} `;
+/** The user typed or spoke these words in this thread, or in a rule being merged: a page, an email or a paste makes none.
+ * Three words at least, or a whole line, so a stray "it" vouches for nothing. */
+async function saidIt(sql: Sql, r: NewRule, merged: Rule[]): Promise<boolean> {
+  const q = "select text from turns where session_id = $1 and role = 'user'";
+  const turns = (await sql.query<{ text: string }>(q, [r.session_id])).rows.filter((t) => !MACHINE.test(t.text));
+  const own = [...(heard.get(r.session_id ?? '') ?? []), ...turns, ...merged].map((t) => typed(t.text));
+  const said = plain(r.said);
+  const enough = said.split(' ').length > 4 || /(\p{Lo}.*){6}/u.test(said); // some scripts put no space between words
+  const whole = own.flatMap((t) => [t, ...t.split('\n')]).some((t) => plain(t) === said);
+  return !!said.trim() && (whole || (enough && own.some((t) => plain(t).includes(said))));
+}
+
+/** A place as the agent names it, as rules store it: "every", a kind of work, or a topic by any of its names. */
+async function placeOf(sql: Sql, name: string): Promise<string | null> {
+  const n = name.trim().toLowerCase();
+  if (n === 'every' || (n.startsWith('work:') && n.slice(5) in USE_CASES)) return n;
+  const topic = await findTopic(sql, n.replace(/^topic:/, ''));
+  return topic ? `topic:${topic.slug}` : null;
+}
+
+export type NewRule = { preference: string; place: string; said: string; session_id?: string; replaces?: string[] };
+
+type Store = Pick<Ctx, 'sql' | 'archive'>;
+let saving: Promise<unknown> = Promise.resolve();
+/** Save a rule where it applies, retire the ones it replaces, and answer with what that place now holds. One at a time,
+ * so two threads never replace the same rule. */
+export function saveRule(c: Store, r: NewRule): Promise<string> {
+  const saved = saving.then(() => save(c, r));
+  saving = saved.catch(() => {}); // the caller has the error; the next save goes on
+  return saved;
+}
+
+async function save({ sql, archive }: Store, r: NewRule): Promise<string> {
+  const session = r.session_id ?? '';
+  const place = await placeOf(sql, r.place);
+  if (!place) return `Not saved: no place "${r.place}". Use "every", "work:<use case>" or a topic from list_topics.`;
+  const ids = r.replaces ?? [];
+  const old = (await listRules(sql)).filter((x) => ids.includes(x.id));
+  if (old.length < new Set(ids).size)
+    return 'Not saved: a rule it replaces has changed. list_preferences has them as they are.';
+  const said = await saidIt(sql, r, old);
+  if (!said && heard.has(session))
+    return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it.";
+  const at = new Date().toISOString(),
+    id = randomUUID().slice(0, 8);
+  const gone = old.map((o) => ({ type: 'pref.remove' as const, id: o.id, at, by: id }));
+  await commit(sql, archive, { type: 'pref.add', id, text: r.preference.trim(), at, place, said: r.said }, ...gone);
+  settle(session);
+  const now = list(await listRules(sql, place));
+  const over = now.length > PLACE_MAX ? ` It is over its room (${now.length} of ${PLACE_MAX} characters): merge.` : '';
+  // A client without hooks (Codex, Cursor), or a server restarted mid-turn: nothing to check the words against.
+  const unheard = said ? '' : ' dojo did not hear them say it: tell the user in one line what you saved.';
+  return `Saved as ${id}, sent from the next message.${unheard} ${place} now holds:\n${now}\nIf two say the same or the opposite, save one that replaces both.${over}`;
+}

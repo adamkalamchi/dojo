@@ -171,7 +171,7 @@ Mac (collector) ──push──▶ S3 archive (versioned, Object Lock, no delet
   with its goal. Each conversation carries its goal in the owner's words.
 - **MCP** (`src/mcp`): search, nodes, links, types, topics, people, preferences, goals.
   `MAP.md` lists every tool.
-- **Hooks** (`hooks/dojo-hook.mjs`): persona, profile, the thread's goal, its topic's summary (once),
+- **Hooks** (`hooks/dojo-hook.mjs`): persona, the user's rules, the thread's goal, its topic's summary (once),
   memory cards and cited evidence on every message; capture and a style check at every stop; the goal
   and summary again for subagents and after compaction. Cloud sessions get the same hooks from their environment's
   setup script (`dojo-hook.mjs install-cloud`).

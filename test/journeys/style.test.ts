@@ -1,5 +1,5 @@
-// Journey: the owner's profile rides every session, and the drafting guides arrive on their own
-// only when a prompt asks for a draft. A later import replaces the earlier one, through a rebuild.
+// Journey: an imported profile rides every session as rules, and the drafting guides are one look-up away for an
+// agent asked for a draft. A later import replaces the earlier one, through a rebuild.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { onPrompt, onSessionStart } from '../../src/hooks/handlers.ts';
 import { openSql } from '../../src/index/db.ts';
 import { deriveInto } from '../../src/index/derive.ts';
-import { guidesFor, readStyleDir, type Guide } from '../../src/persona/style.ts';
+import { draftingGuide, readStyleDir } from '../../src/persona/style.ts';
 import { styleViolations } from '../../src/persona/persona.ts';
 import { recordEvents } from '../../src/topics/events.ts';
 import { makeHome, tempDir } from '../fixtures.ts';
@@ -28,47 +28,34 @@ function styleDir(profile: string) {
   return d;
 }
 
-const GUIDES: Guide[] = [
-  { name: 'structure/essay', words: ['essay'] },
-  { name: 'structure/glaze-notes', words: ['glaze notes', 'firing recap'] }, // a name of the owner's, and their own words for it
-  { name: 'structure/memo', words: ['memo'] },
-  { name: 'formatting/email', words: ['email'] },
-  { name: 'formatting/text', words: ['text'] },
-];
-
-test('only a request for something sendable pulls the drafting guides', () => {
-  const guidesOf = (p: string) => guidesFor(p, GUIDES);
-  assert.deepEqual(guidesOf('draft an email to Ann about the memo'), [
-    'voice',
-    'structure/memo',
-    'formatting/email',
-    'check',
+test('the drafting guides are fetched when the agent decides a draft was asked for, never pushed by a word', async () => {
+  const h = makeHome();
+  await recordEvents(h.archive, [
+    ...readStyleDir(styleDir('Answer first. No hedges.'), '2026-11-01T00:00:00Z'),
+    { type: 'pref.add', id: 'd1', text: 'Drafts go in the chat.', at: '2026-11-01T00:00:00Z', place: 'work:draft' },
   ]);
-  assert.deepEqual(guidesOf('write a quick text to Bob'), ['voice', 'formatting/text', 'check']);
-  assert.deepEqual(guidesOf('write a test for the parser'), []);
-  assert.deepEqual(guidesOf('write the commit message'), []);
-  assert.deepEqual(guidesOf('what did Ann say in her email?'), []);
-  assert.deepEqual(guidesOf('write up glaze notes for the studio'), ['voice', 'structure/glaze-notes', 'check']);
-  assert.deepEqual(guidesOf('<task-notification> agent finished; write the report message </task-notification>'), []);
+  const sql = await openSql(h.pg);
+  const c = { sql, archive: h.archive, home: h.home };
+  await deriveInto(sql, h.archive, false, quiet);
+  for (const prompt of ['draft an email to Ann', 'never put words in my mouth unless I ask you to draft something'])
+    assert.doesNotMatch(await onPrompt(c, { session_id: 's1', prompt }), /Short paragraphs|Greeting, then/);
+  const voice = await draftingGuide(sql, '');
+  assert.match(
+    voice,
+    /Short paragraphs[^]*Drafts go in the chat[^]*Flag diminishers[^]*about\("voice:formatting\/email"\)/,
+  );
+  assert.doesNotMatch(voice, /internal|One line/, 'one kind of text is read by name');
+  assert.match(await draftingGuide(sql, 'formatting/email'), /Greeting, then the point/);
+  await sql.close();
 });
 
-test('the profile rides every session; guides come with drafts; a new import wins after a rebuild', async () => {
+test('an imported profile holds for every reply; a new import wins after a rebuild', async () => {
   const h = makeHome();
   await recordEvents(h.archive, readStyleDir(styleDir('Answer first. No hedges.'), '2026-11-01T00:00:00Z'));
   const sql = await openSql(h.pg);
   const c = { sql, archive: h.archive, home: h.home };
   await deriveInto(sql, h.archive, false, quiet);
   assert.match(await onSessionStart(c, { session_id: 's1' }), /Answer first\. No hedges\./);
-  const draft = await onPrompt(c, { session_id: 's1', prompt: 'draft an email to Ann' });
-  assert.match(draft, /voice guide\nShort paragraphs/);
-  assert.match(draft, /formatting\/email guide\nGreeting/);
-  assert.doesNotMatch(draft, /internal|One line/);
-  assert.doesNotMatch(await onPrompt(c, { session_id: 's1', prompt: 'how is the build going?' }), /guide/);
-  assert.doesNotMatch(await onSessionStart(c, { session_id: 's1' }), /Spoken:/);
-  assert.match(
-    await onSessionStart(c, { session_id: 's1', modality: 'speech' }),
-    /Answer first[\s\S]*Spoken: one sentence/,
-  );
   await recordEvents(h.archive, readStyleDir(styleDir('Answer first. Name the cause.'), '2026-11-02T00:00:00Z'));
   await deriveInto(sql, h.archive, true, quiet);
   const start = await onSessionStart(c, { session_id: 's2' });

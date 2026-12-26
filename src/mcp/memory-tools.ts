@@ -13,6 +13,7 @@ import { evidence } from '../memory/evidence.ts';
 import { anthropicMemoryModel, type MemoryModel } from '../memory/model.ts';
 import { askWhich, resolveSubject } from '../memory/resolve.ts';
 import type { Subject } from '../memory/facets.ts';
+import { draftingGuide } from '../persona/style.ts';
 import { EVIDENCE } from '../graph/vocab.ts';
 import { day, text, tools } from './format.ts';
 
@@ -22,7 +23,7 @@ export function registerMemoryTools(s: McpServer, c: Ctx, model: () => MemoryMod
   registerCostTools(s, c.home);
   tool(
     'about',
-    'Anything in the owner\'s graph (a person, company, place, topic, a node of a type they defined, or "me"): its summary (cited), what they said about it, the latest timeline and its links. Start here for any "who/what is X" or "where are we on X". In the Claude app (chat or voice), call turn first instead: it returns this and more, and saves the chat. "dojo:" explains how dojo itself works, and "dojo:<part>" one part in full.',
+    'Anything in the owner\'s graph (a person, company, place, topic, a node of a type they defined, or "me"): its summary (cited), what they said about it, the latest timeline and its links. Start here for any "who/what is X" or "where are we on X". In the Claude app (chat or voice), call turn first instead: it returns this and more, and saves the chat. "dojo:" explains how dojo itself works, and "dojo:<part>" one part in full. "voice" is how the user writes, read before drafting anything they will send.',
     {
       subject: z.string().min(1).describe('a name, id (person:..., topic:...), email or domain'),
     },
@@ -41,6 +42,7 @@ export function registerMemoryTools(s: McpServer, c: Ctx, model: () => MemoryMod
  * for only when nothing is written yet (the long tail is written on demand, within the budget). */
 async function aboutOf({ sql, archive, home }: Ctx, model: () => MemoryModel, subject: string) {
   if (subject.startsWith('dojo:')) return guide(subject.slice(5).trim().toLowerCase());
+  if (/^voice(:|$)/i.test(subject.trim())) return draftingGuide(sql, subject.trim().slice(6));
   const subj = await resolveSubject(sql, subject);
   if (!subj) return askWhich(sql, subject, `Nothing found for "${subject}". Try search.`);
   await sql.query(SEEN, [subj.key]);

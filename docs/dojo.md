@@ -50,13 +50,15 @@ All of these are events in the archive: a rebuild keeps them, and a newer decisi
 
 ## preferences
 
-A preference is a standing correction to how Claude works with you ("never use bullet points", "explain as we go").
-Say it and Claude saves it with add_preference; it applies in every session on every device. Ask to list them, and to
-retire one.
+A preference is a standing rule for how Claude works with you ("never use bullet points", "explain as we go"). Say it
+and Claude saves it with add_preference where it applies: every reply, one topic, or one kind of work (drafting,
+building). Say "global feedback" and it holds for every reply in every thread. Claude gets each rule word for word, from
+your next message on (Codex and Cursor get the ones for every reply, within the hour), and one that changes your mind
+replaces the old one. Each place has room for about fifteen; past that Claude merges the older ones. Ask to list, move, merge or retire them.
 
 ## environments
 
-Claude Code on your Mac gets dojo through hooks installed with dojo: each session starts with your profile and the
+Claude Code on your Mac gets dojo through hooks installed with dojo: each session starts with your rules and the
 next open setup step, and each message brings its memory. Claude Code's cloud sessions get the same hooks from the
 cloud environment's setup script and a network secret carrying your dojo key, so every cloud session has your memory
 in any repository. The Claude apps get it through the connector, plus one line in Claude's Settings, Your Claude, Instructions that

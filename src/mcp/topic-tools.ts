@@ -1,7 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import type { Sql } from '../index/db.ts';
+import { listRules, saveRule } from '../persona/rules.ts';
 import { commit } from '../topics/apply.ts';
 import { fileSession, newFact } from '../topics/events.ts';
 import { listTopics, resumeTopic } from '../topics/query.ts';
@@ -108,38 +108,36 @@ function fmtResume(r: Awaited<ReturnType<typeof resumeTopic>>): string {
   return out.join('\n');
 }
 
-/** The owner's standing corrections, oldest first, sent at the start of every session; with `since`, only those added after it (what a compiled profile has not absorbed). */
-export async function activePrefs(sql: Sql, since: string | null = null) {
-  return (
-    await sql.query<{ id: string; text: string }>(
-      'select id, text from prefs where removed_at is null and ($1::timestamptz is null or at > $1) order by at',
-      [since],
-    )
-  ).rows;
-}
-
 export function registerPrefTools(s: McpServer, sql: Sql, archive: string) {
   const tool = tools(s);
   tool(
     'add_preference',
-    'Save a standing correction or preference from the user ("don\'t do X", "always Y"). It applies to every future session on every device. One short imperative sentence.',
-    { preference: z.string().min(5).max(400) },
-    async (a) => {
-      await commit(sql, archive, {
-        type: 'pref.add',
-        id: randomUUID().slice(0, 8),
-        text: a.preference.trim(),
-        at: now(),
-      });
-      return text('Saved. It applies from the next message on.');
+    'Save a standing rule when the user corrects how you work and means it to last ("don\'t do X", "always Y"); a remark about this reply alone is not one. State the general rule their words mean, not only the instance. Look first at the rules already in your context: one that repeats, sharpens or contradicts another replaces it, never sits beside it.',
+    {
+      preference: z.string().min(5).max(400).describe('the rule, short and imperative, in their wording where you can'),
+      place: z
+        .string()
+        .describe(
+          'where it applies: "every" (any reply whatever the subject, or they said "global feedback"), "work:<use case>" (a kind of work), or a topic\'s name; when unsure, the narrower',
+        ),
+      said: z
+        .string()
+        .min(2)
+        .max(400)
+        .describe(
+          "the user's own words it comes from, exactly as said in this thread, three or more or a whole line; to merge or move rules, words from one of them",
+        ),
+      session_id: z.string().optional().describe('from your Topic line; leave it out if you have none'),
+      replaces: z.array(z.string()).optional().describe('ids of the rules it replaces'),
     },
+    async (a) => text(await saveRule({ sql, archive }, a)),
   );
-  tool('list_preferences', "List the user's standing preferences with their ids.", {}, async () =>
-    text((await activePrefs(sql)).map((p) => `${p.id}: ${p.text}`).join('\n') || 'None yet.'),
+  tool('list_preferences', "List the user's standing rules with their ids and where each applies.", {}, async () =>
+    text((await listRules(sql)).map((r) => `${r.id} [${r.place}]: ${r.text}`).join('\n') || 'None yet.'),
   );
   tool(
     'remove_preference',
-    'Retire a standing preference by id (it stays in the archive as history).',
+    'Retire a standing rule by id (it stays in the archive as history).',
     { id: z.string() },
     async (a) => {
       await commit(sql, archive, { type: 'pref.remove', id: a.id, at: now() });

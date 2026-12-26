@@ -4,9 +4,9 @@ import { deriveInto } from '../index/derive.ts';
 import { parse, textOf, type DojoEvent } from '../index/types.ts';
 import { now, owner, persona } from '../config.ts';
 import { apps } from '../apps.ts';
-import { activePrefs } from '../mcp/topic-tools.ts';
 import { styleViolations } from '../persona/persona.ts';
-import { guide, MACHINE, modalityContext, styleContext } from '../persona/style.ts';
+import { everyRules, hear, newRules, threadRules, unsaved, type Thread } from '../persona/rules.ts';
+import { MACHINE } from '../persona/style.ts';
 import { reconnectNeeded } from '../sources/api/google.ts';
 import { threadPrompt, threadStart } from '../threads/hooks.ts';
 import { applyEvents, type Ctx } from '../topics/apply.ts';
@@ -35,24 +35,19 @@ export function fit(parts: string[], give: number[], sep: string, max = HOOK_MAX
   return p.filter(Boolean).join(sep).slice(0, max);
 }
 
-/** Session start: persona, the owner's profile, and the topic names to route on. */
-export async function onSessionStart(c: Ctx, b: { session_id?: string; modality?: string; source?: string }) {
+/** Session start: persona, the user's rules, and the topic names to route on. */
+export async function onSessionStart(c: Ctx, b: { session_id?: string; source?: string }) {
   const topics = [...new Set([...(await topicIndex(c.sql)).values()].map((t) => t.slug))].sort();
   const current = b.session_id ? await sessionTopic(c.sql, b.session_id) : null;
-  const prof = await guide(c.sql, 'profile');
-  const prefs = await activePrefs(c.sql, prof.compiled ? prof.at : null); // only corrections the profile has not absorbed yet
   const me = (await c.sql.query<{ text: string }>("select text from memories where subject = 'me'")).rows[0]?.text;
-  // Cut first, if it is too long: the topic's summary, then what is known about the user, then the thread's start.
+  // Cut first, if it is too long: the topic's summary, then what is known about the user, then the thread's start, then the topic names.
   return fit(
     [
       persona(),
-      prof.text,
-      await modalityContext(c.sql, b.modality),
+      await everyRules(c.sql),
+      await newRules(c.sql, await threadOf(c, b.session_id ?? '', current), true),
       me ? `What you know about the user (cited memory):\n${me}` : '',
       await threadStart(c, b.session_id ?? '', b.source),
-      prefs.length
-        ? `New corrections since the profile was last rewritten (follow them):\n${prefs.map((p) => `- ${p.text}`).join('\n')}`
-        : '',
       `Topics: ${topics.join(', ')}.`,
       current ? `This session's topic: ${current}.` : '',
       b.session_id ? await topicDoc(c.sql, b.session_id, current, b.source === 'compact') : '',
@@ -66,7 +61,7 @@ export async function onSessionStart(c: Ctx, b: { session_id?: string; modality?
       budgetNews(c.home),
       b.session_id ? `session_id=${b.session_id}` : '',
     ],
-    [8, 3, 4],
+    [7, 3, 4, 5],
     '\n\n',
   );
 }
@@ -83,29 +78,39 @@ export async function onPrompt(c: Ctx, b: { session_id?: string; prompt?: string
     prompt = b.prompt ?? '',
     machine = MACHINE.test(prompt);
   // The search starts now, alongside routing: it is most of a new question's wait. A machine message searches nothing.
+  hear(session, prompt);
   const goal = currentGoal(c.sql, session).then((g) => g?.goal ?? null);
   const found = enrich(c.sql, session, machine ? '' : prompt, goal);
   for (const a of apps) await a.prompt?.(c, session, prompt);
   const { topic, note } = await routeTopic(c, session, prompt, machine);
-  const [style, thread] = await Promise.all([styleContext(c.sql, prompt), threadPrompt(c, session, prompt)]);
+  const thread = await threadPrompt(c, session, prompt);
   const tags = await tagContext(c, session);
+  const evidence = await found(topic); // before the topic's rules, which count as sent once read
   const slip = slips.get(session) ?? '';
   slips.delete(session);
   return fit(
     [
       persona(),
+      await everyRules(c.sql),
+      await newRules(c.sql, await threadOf(c, session, topic)),
       `Topic: ${topic ?? 'none yet'}. session_id=${session}${tags && '\n' + tags}`,
       now(),
       note,
       slip,
       thread,
-      await found(topic),
-      style,
+      evidence,
     ],
-    [5, 6], // past the limit, the evidence goes before the drafting guides a draft asked for
+    [8, 7], // past the limit the evidence goes, then the cards, never a rule
     '\n',
   );
 }
+
+/** What decides which rules a thread gets (persona/rules.ts): its topic and its kind of work. */
+const threadOf = async (c: Ctx, session: string, topic: string | null): Promise<Thread> => ({
+  session,
+  topic,
+  use: (await currentGoal(c.sql, session))?.use_case,
+});
 
 /** The session's topic after this message: a topic named in its first words files it there; else a model files an unfiled one. */
 async function routeTopic(c: Ctx, session: string, prompt: string, machine: boolean) {
@@ -185,27 +190,21 @@ export async function onStop(c: Ctx, b: Lines & { session_id?: string }) {
 
 /** Every reply, from a hook or a Claude app chat: its style is checked; a slip is said next turn. */
 export function afterReply(c: Ctx, s: string, reply: string) {
-  const hits = styleViolations(reply, (owner().style_rules as [string, string][]) ?? []); // a clean later reply clears a slip
-  if (reply)
-    hits.length
-      ? slips.set(
-          s,
-          `Your last reply broke a style rule: ${hits.join('; ')}. Don't repeat it; don't resend that reply.`,
-        )
-      : slips.delete(s);
+  if (!reply) return;
+  const hits = styleViolations(reply, (owner().style_rules as [string, string][]) ?? []);
+  const broke = `Your last reply broke a style rule: ${hits.join('; ')}. Don't repeat it; don't resend that reply.`;
+  slips.set(s, [hits.length ? broke : '', unsaved(s)].filter(Boolean).join('\n')); // '' after a clean one
 }
 
-/** A subagent starts with the owner's profile and the thread's anchor, not a blank slate. */
+/** A subagent starts with the user's rules and the thread's anchor, not a blank slate. */
 export async function onSubagentStart(c: Ctx, b: { session_id?: string }) {
   const session = b.session_id ?? '';
   const topic = session ? await sessionTopic(c.sql, session) : null;
-  return [
-    (await guide(c.sql, 'profile')).text,
-    await threadStart(c, session),
-    await topicDoc(c.sql, session, topic, true),
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const rules = await threadRules(c.sql, await threadOf(c, session, topic));
+  const own = rules.map((r) => r.text).filter(Boolean);
+  const doc = await topicDoc(c.sql, session, topic, true);
+  // Cut first, if it is too long: the topic's summary, then the anchor, then the rules farthest from the thread.
+  return fit([await everyRules(c.sql), own.join('\n\n'), await threadStart(c, session), doc], [3, 2, 1], '\n\n');
 }
 
 /** Owner setting `tags` (reply label → tool-name regex): once a session calls a connector that keeps what it is sent, every reply is flagged. */

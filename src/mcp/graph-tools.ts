@@ -139,15 +139,16 @@ function registerNoteTool(s: McpServer, sql: Sql, archive: string) {
   const tool = tools(s);
   tool(
     'note',
-    'Only when the owner states something that should hold about a person, company, place, topic or any node ("Ann prefers mornings", "this project is on hold"), or about themselves ("profile", "voice"): record it on that node. It binds the node\'s memory from the next rewrite on.',
+    'Only when the owner states something that should hold about a person, company, place, topic or any node ("Ann prefers mornings", "this project is on hold"), or a fact about themselves ("me"): record it on that node. It binds the node\'s memory from the next rewrite on. How they want you to work is a rule: add_preference.',
     {
-      about: z.string().describe('a name, id, "me", "profile" or "voice"'),
+      about: z.string().describe('a name, id or "me"'),
       text: z.string().min(3).max(2000),
     },
     async (a) => {
       const subj = await resolveSubject(sql, a.about);
       if (!subj)
         return text(await askWhich(sql, a.about, `Nothing in the graph matches "${a.about}". Use add_node first.`));
+      if (subj.facet !== 'about') return text('That is a rule for how you work: save it with add_preference.');
       await commit(sql, archive, {
         type: 'statement.add',
         id: randomUUID(),
@@ -157,7 +158,7 @@ function registerNoteTool(s: McpServer, sql: Sql, archive: string) {
         by: 'owner',
         at: now(),
       });
-      return text(`Noted on ${subj.name} (${subj.kind}${subj.facet === 'about' ? '' : `, ${subj.facet}`}).`);
+      return text(`Noted on ${subj.name} (${subj.kind}).`);
     },
   );
 }

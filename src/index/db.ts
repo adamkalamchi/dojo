@@ -60,6 +60,7 @@ create table if not exists memories (subject text primary key, text text not nul
 create table if not exists memory_covered (subject text not null, session_id text not null, upto timestamptz not null, primary key (subject, session_id));
 create table if not exists inferred (session_id text primary key, model text not null, topic text, confident boolean not null, at timestamptz not null);
 create table if not exists prefs (id text primary key, text text not null, at timestamptz not null, removed_at timestamptz);
+alter table prefs add column if not exists place text;
 create table if not exists topics (
   slug text primary key, name text not null, parent text,
   aliases text[] not null default '{}', paths text[] not null default '{}');

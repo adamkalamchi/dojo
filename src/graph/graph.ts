@@ -38,7 +38,22 @@ const RESOLVE = `create or replace view legacy_map as
     union all select 'person:' || old, 'person:' || new from person_redirects) m
   order by old, node`;
 
+/** The user's rules (persona/rules.ts), a retired topic's under the one it went into. Those saved before rules had a
+ * place, and what an old import or note said of the user's ways, hold for every reply. */
+const RULES_VIEW = `create or replace view rules as
+  with recursive went(topic, into_topic) as (
+    select slug, retired_into from topics where retired_at is not null and retired_into is not null
+    union select w.topic, t.retired_into from went w join topics t on t.slug = w.into_topic where t.retired_at is not null and t.retired_into is not null)
+  select p.id, p.text, p.at, coalesce((select 'topic:' || w.into_topic from went w join topics t on t.slug = w.into_topic
+    where 'topic:' || w.topic = p.place and t.retired_at is null limit 1), p.place, 'every') place from prefs p where p.removed_at is null
+  union all select id, text, at, 'every' from (
+    select id, text, at from statement_facts where node = 'me' and facet in ('profile', 'speech')
+    union all select id, text, at from facts where topic in ('me#profile', 'me#speech')
+    union all select subject, text, at from memories where subject in ('style:profile', 'style:agent-speech')
+  ) old where not exists (select 1 from prefs p where p.id = old.id)`;
+
 export const GRAPH_VIEWS = `${RESOLVE};
+${RULES_VIEW};
 create or replace view nodes as
   select 'me'::text id, 'person'::text type, coalesce((select name from people where me and name is not null limit 1), 'Me')::text name -- the owner is a person; only their extra documents differ
   union all select 'person:' || id, 'person', coalesce(name, id) from people where not me
@@ -67,9 +82,7 @@ create or replace view edges as
   union all select coalesce(a.node, f.src), f.rel, coalesce(b.node, f.dst) from edge_facts f
     left join legacy_map a on a.old = f.src left join legacy_map b on b.old = f.dst where f.removed_at is null;
 create or replace view statements as
-  select 'me'::text node, 'profile'::text facet, text, at from prefs where removed_at is null
-  union all select 'me', 'voice', text, at from prefs where removed_at is null and text ~* '\\m(voice|draft|email|write|writing|tone|wording|style)'
-  union all select 'me', 'speech', text, at from prefs where removed_at is null and text ~* '\\m(speech|spoken|voice mode|out loud|talk)'
+  select 'me'::text node, 'rules'::text facet, text, at from rules
   union all select case when topic = 'me' or topic ~ '[:#]' then split_part(topic, '#', 1) else 'topic:' || topic end,
     case when topic ~ '#' then split_part(topic, '#', 2) else 'about' end, text || coalesce(' [replaced ' || r.by_at::date || ']', ''), at
     from facts left join fact_replaced r using (id) -- a topic slug, or a node's document id from an accepted review; a replaced decision says so
