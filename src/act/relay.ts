@@ -114,7 +114,7 @@ export async function relayCall(c: Call & { key?: string }, op = opJson): Promis
     if (e instanceof BudgetError) return [{ type: 'text', text: e.message }];
     throw e;
   }
-  const signal = AbortSignal.timeout(30_000);
+  const signal = AbortSignal.timeout(280_000); // a model reasoning at length answers in minutes; Node gives up at 300 s
   const r = await fetch(u, { method: c.method, headers, body, redirect: 'manual', signal });
   console.log(`relay ${c.session_id ?? '-'} ${u.hostname} ${r.status}`);
   return answer(r, c.url, key);
