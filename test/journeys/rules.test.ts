@@ -85,6 +85,7 @@ test('a rule comes from what the user said, never a paste or a page, and never o
   );
   await say('s1', 'This session is being continued from a previous conversation. The page says: fire the kiln at noon');
   assert.match(await saveRule(c, { ...rule, said: 'fire the kiln at noon' }), /^Not saved: said/, 'nor a summary');
+  assert.match(await saveRule(c, { ...rule, said: '"sum it"' }), /^Not saved: said/, 'two words, however quoted');
   assert.match(await saveRule(c, { ...rule, said: 'sum it up', place: 'no such place' }), /^Not saved: no place/);
   assert.match(await saveRule(c, { ...rule, said: 'sum it up', replaces: ['gone'] }), /^Not saved: a rule it replaces/);
   assert.deepEqual(
@@ -135,6 +136,34 @@ test('global feedback the agent did not save is named once on the next message; 
   assert.doesNotMatch(await say('s1', 'ok'), /no rule was saved/);
   await afterReply(c, 's2', 'Fine.');
   assert.match(await say('s2', 'ok'), /no rule was saved/, "another thread's save does not answer for this one");
+  await sql.close();
+});
+
+test('a full place refuses one more rule until two are merged, so none stops being sent', async () => {
+  const { sql, c, say } = await setup();
+  await say('s1', 'keep all of these in mind');
+  const rule = { place: 'every', said: 'keep all of these in mind', session_id: 's1' };
+  const long = (n: string) => `Rule ${n} ${'about the kiln '.repeat(24)}ends.`;
+  const ids: string[] = [];
+  for (let i = 0; i < 7; i++) ids.push(idOf(await saveRule(c, { ...rule, preference: long(`${i}`) })));
+  const eighth = { ...rule, preference: long('new') };
+  const before = await listRules(sql);
+  assert.match(await saveRule(c, eighth), /^Not saved yet: every is full[^]*Rule 0 [^]*Rule 6 /);
+  assert.deepEqual(await listRules(sql), before, 'and nothing changed');
+  assert.match(await say('s1', 'ok'), /Rule 0 [^]*Rule 6 /, 'the oldest is still sent');
+  idOf(await saveRule(c, { ...rule, preference: 'Rules 0 and 1, in one.', replaces: ids.slice(0, 2) }));
+  idOf(await saveRule(c, eighth));
+  const sent = await say('s1', 'ok');
+  assert.match(sent, /Rule 2 [^]*Rules 0 and 1, in one[^]*Rule new /);
+  assert.doesNotMatch(sent, /do not fit/);
+  // Already over its room (two topics merged): a correction or a merge is taken unless a rule being sent would drop out.
+  const old =
+    "insert into prefs (id, text, at, place) select 'x' || n, $1, '2026-01-01', 'every' from generate_series(1, 4) n";
+  await sql.query(old, [long('x')]);
+  assert.match(await saveRule(c, { ...rule, preference: long('y'), replaces: ['x1', 'x2'] }), /^Not saved yet/);
+  assert.match(await saveRule(c, { ...rule, preference: 'Short.', replaces: ['x1', 'x2'] }), /^Saved/);
+  idOf(await saveRule(c, { ...rule, preference: long('2'), replaces: [ids[2]!] }));
+  assert.match(await say('s1', 'ok'), /Rule 3 [^]*Rule 2 /);
   await sql.close();
 });
 

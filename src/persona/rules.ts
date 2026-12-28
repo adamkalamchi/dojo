@@ -21,16 +21,21 @@ export const listRules = async (sql: Sql, place: string | null = null) => (await
 const line = ({ id, text }: Rule, room = PLACE_MAX) =>
   `- ${text.length > RULE_MAX && text.length + 99 > room ? `${text.slice(0, Math.max(0, room - 199))}… (cut here: read the rest with list_preferences, unless it is still in this conversation)` : text} (${id})`;
 
-/** One place's rules as the agent reads them, or '' when it has none. */
-async function section(sql: Sql, place: string, title: string): Promise<string> {
-  const rules = await listRules(sql, place);
+/** The rules of one place that a message has room for, the newest first. */
+function fit(rules: Rule[]) {
   let room = PLACE_MAX;
-  const shown = rules.toReversed().flatMap((r) => {
+  return rules.toReversed().flatMap((r) => {
     const l = line(r, room);
     if (l.length > room) return [];
     room -= l.length + 1;
     return [l];
   });
+}
+
+/** One place's rules as the agent reads them, or '' when it has none. */
+async function section(sql: Sql, place: string, title: string): Promise<string> {
+  const rules = await listRules(sql, place);
+  const shown = fit(rules);
   const left = rules.length - shown.length;
   const merge = `\n(${left} do not fit: read them with list_preferences, unless they are still in this conversation, and merge older ones they saved with add_preference and replaces; a style: import stays.)`;
   return rules.length ? `${title}\n${shown.reverse().join('\n')}${left ? merge : ''}` : '';
@@ -84,11 +89,8 @@ export function hear(session: string, text: string) {
   if (heard.size > 500) heard.delete(heard.keys().next().value!);
 }
 
-const settle = (session: string) => {
-  const open = (heard.get(session) ?? []).filter((m) => !m.answered);
-  for (const m of open) m.answered = true;
-  return open;
-};
+/** The messages a thread has not had an answer to, each named once: asking marks it answered. */
+const settle = (session: string) => (heard.get(session) ?? []).filter((m) => !m.answered && (m.answered = true));
 
 /** After a reply: "global feedback" was said and the thread saved no rule since, told to the agent on the next message. */
 export const unsaved = (session: string) =>
@@ -96,11 +98,8 @@ export const unsaved = (session: string) =>
     ? 'The user said "global feedback" and no rule was saved. If they were giving it, save it now with add_preference, place "every"; if they only mentioned the phrase, do nothing.'
     : '';
 
-const plain = (s: string) =>
-  ` ${s
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()} `;
+// The words alone, one space around each: the padding and any punctuation or space beside it fold into that one.
+const plain = (s: string) => ` ${s} `.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ');
 /** The user typed or spoke these words in this thread, or in a rule being merged: a page, an email or a marked paste makes none.
  * A paste their app leaves unmarked looks like typing to any code; there the agent, told that pasted text is not theirs, judges.
  * That the rule means what they said is the agent's to judge: every save shows what the place now holds, and undoes.
@@ -143,13 +142,17 @@ async function save({ sql, archive }: Store, r: NewRule): Promise<string> {
   if (old.length < new Set(ids).size) return 'Not saved: a rule it replaces has changed: read list_preferences.';
   if (!(await saidIt(sql, r, old)))
     return "Not saved: said must be the user's own words in this thread, exactly, three or more or a whole line. An answer picked in a question box is not one: ask them to type it. If they did type it, dojo restarted since: save it again after their next message. An agent without dojo's hooks (Codex, Cursor) cannot save one: they say it in a Claude chat.";
-  const at = new Date().toISOString(),
-    id = randomUUID().slice(0, 8);
+  const [at, id, text] = [new Date().toISOString(), randomUUID().slice(0, 8), r.preference.trim()];
+  // The room is worked out as section() does, over all the place holds. Only the rules they saved are kept from dropping
+  // out and offered to merge: an old import sorts below them (RULES) and gets the room they leave.
+  const theirs = (x: Rule) => !x.id.startsWith('style:') && x.text.length <= RULE_MAX;
+  const list = (rules: Rule[]) => rules.flatMap((x) => (theirs(x) ? line(x) : [])).join('\n');
+  const was = await listRules(sql, place);
+  const now = [...was.filter((x) => !ids.includes(x.id)), { id, text, place }];
+  if (now.some((x) => theirs(x) && fit(was).includes(line(x)) && !fit(now).includes(line(x))))
+    return `Not saved yet: ${place} is full, and an older rule would stop being sent. First merge the closest two below into one shorter rule that keeps what both say, or move one to the narrower place it is about (add_preference with replaces, said from one of them), then save this again. It holds:\n${list(was)}`;
   const gone = old.map((o) => ({ type: 'pref.remove' as const, id: o.id, at, by: id }));
-  await commit(sql, archive, { type: 'pref.add', id, text: r.preference.trim(), at, place, said: r.said }, ...gone);
+  await commit(sql, archive, { type: 'pref.add', id, text, at, place, said: r.said }, ...gone);
   settle(r.session_id);
-  const saved = (await listRules(sql, place)).filter((x) => !x.id.startsWith('style:')); // an import is not theirs to merge
-  const now = saved.map((x) => line(x)).join('\n');
-  const over = now.length > PLACE_MAX ? ` It is over its room (${now.length} of ${PLACE_MAX} characters): merge.` : '';
-  return `Saved as ${id}, sent from the next message. ${place} now holds:\n${now}\nIf two say the same or the opposite, save one that replaces both.${over}`;
+  return `Saved as ${id}, sent from the next message. ${place} now holds:\n${list(now)}\nIf two say the same or the opposite, save one that replaces both.`;
 }
