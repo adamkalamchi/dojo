@@ -209,6 +209,8 @@ export async function tick(sql: Sql | null, p: P, log = console.log) {
   }
 }
 
+let listedAll = 0; // when the pull last listed the whole archive
+
 /** Push our sealed segments offsite; a collector then drops its uploaded copies, the server pulls other machines'. Failures are reported every tick. */
 async function syncOffsite(p: P): Promise<string> {
   const o = s3Offsite();
@@ -216,7 +218,11 @@ async function syncOffsite(p: P): Promise<string> {
   return withArchive(p.archive, async (a) => {
     try {
       // Pull first: a push that fails (a restore drill's read-only role) must not stop the pull.
-      const pulled = !COLLECTOR ? await pullSegments(a, o, () => {}) : 0;
+      // Each tick looks in today's folder; once an hour in all, for what a Mac sealed earlier and uploaded late.
+      const all = Date.now() - listedAll > 3600_000;
+      const day = all ? '' : stamp().slice(0, 10).replaceAll('-', '/');
+      const pulled = COLLECTOR ? 0 : await pullSegments(a, o, () => {}, day);
+      if (all) listedAll = Date.now();
       const pushed = await pushSegments(a, o, () => {}, COLLECTOR);
       if (COLLECTOR) await dropUploaded(a, o);
       const config = !COLLECTOR ? await backupConfig(o, p.home) : 0;

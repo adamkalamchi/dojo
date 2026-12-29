@@ -29,7 +29,7 @@ export function forgetOffsite(a: Archive, seg: string, into: string | null) {
 const confirm = (a: Archive, seg: string, sha: string) =>
   a.db.prepare('insert or replace into offsite values (?, ?, ?)').run(seg, sha, new Date().toISOString());
 
-export type PushResult = { uploaded: number; already: number; pending: number };
+export type PushResult = { uploaded: number; pending: number };
 
 /**
  * Upload every sealed segment not yet confirmed offsite. An object already there counts only
@@ -38,7 +38,7 @@ export type PushResult = { uploaded: number; already: number; pending: number };
 export async function pushSegments(a: Archive, o: Offsite, log = console.log, dropLocal = false): Promise<PushResult> {
   const done = new Set([...segs(a, 'offsite'), ...prunedSegments(a)]);
   const todo = a.segments().filter((s) => !done.has(s));
-  const r: PushResult = { uploaded: 0, already: 0, pending: todo.length };
+  const r: PushResult = { uploaded: 0, pending: todo.length };
   for (const seg of todo) {
     const body = readFileSync(join(a.segDir, seg));
     const sha = createHash('sha256').update(body).digest('base64');
@@ -52,10 +52,7 @@ export async function pushSegments(a: Archive, o: Offsite, log = console.log, dr
         log(`OFFSITE MISMATCH ${key}: remote ${remote}, local ${sha}; left unconfirmed, continuing`);
         continue;
       }
-      r.already++;
-    } else {
-      r.uploaded++;
-    }
+    } else r.uploaded++;
     confirm(a, seg, sha);
     if (dropLocal) unlinkSync(join(a.segDir, seg)); // a capture-only Mac: the checked cloud copy is the only one
     r.pending--;
@@ -67,12 +64,8 @@ export async function pushSegments(a: Archive, o: Offsite, log = console.log, dr
 /** A capture-only Mac's copies uploaded before it dropped them on upload: each goes once the cloud copy still checks out. */
 export async function dropUploaded(a: Archive, o: Offsite): Promise<number> {
   a.db.exec(SCHEMA);
-  const sha = new Map(
-    (a.db.prepare('select segment, sha256 from offsite').all() as { segment: string; sha256: string }[]).map((r) => [
-      r.segment,
-      r.sha256,
-    ]),
-  );
+  const rows = a.db.prepare('select segment, sha256 from offsite').all() as { segment: string; sha256: string }[];
+  const sha = new Map(rows.map((r) => [r.segment, r.sha256]));
   let n = 0;
   for (const seg of a.segments().filter((s) => sha.has(s))) {
     if ((await o.checksum(`segments/${seg}`)) === sha.get(seg)) {
@@ -100,12 +93,13 @@ export function offsiteLag(a: Archive): number {
 
 /**
  * Download segments other nodes wrote (e.g. the cloud server's phone captures) and index
- * them. Segments are immutable, so sync is a plain union with no conflicts.
+ * them. Segments are immutable, so sync is a plain union with no conflicts. `day` (yyyy/mm/dd) looks in that day's
+ * folder alone: S3 bills each 1,000 keys listed, so a look every minute must not list the whole archive.
  */
-export async function pullSegments(a: Archive, o: Offsite, log = console.log): Promise<number> {
+export async function pullSegments(a: Archive, o: Offsite, log = console.log, day = ''): Promise<number> {
   const local = new Set([...a.segments(), ...prunedSegments(a)]);
   let n = 0;
-  for (const key of await o.list('segments/')) {
+  for (const key of await o.list(`segments/${day}`)) {
     const seg = key.slice('segments/'.length);
     if (!seg.endsWith('.jsonl.gz') || local.has(seg)) continue;
     const dest = join(a.segDir, seg);

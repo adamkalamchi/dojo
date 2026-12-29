@@ -45,3 +45,18 @@ test('laptop chats and phone facts meet through the archive', async () => {
   assert.equal((await resumeTopic(sql, 'garden')).facts[0]?.text, 'Compost the beds in October.');
   await sql.close();
 });
+
+test('a look in one day pulls that day alone, and the whole look pulls what came late', async () => {
+  const { o } = memoryOffsite();
+  const laptop = makeHome();
+  await recordEvents(laptop.archive, [{ type: 'topic.define', slug: 'garden', name: 'Garden' }]);
+  await sync(laptop.archive, o);
+  const today = (await o.list('segments/'))[0].split('/').slice(1, 4).join('/');
+  const cloud = openArchive(join(laptop.home, 'cloud', 'archive'));
+  assert.equal(await pullSegments(cloud, o, quiet, '2001/01/01'), 0);
+  assert.equal(await pullSegments(cloud, o, quiet, today), 1);
+  cloud.close();
+  const late = openArchive(join(laptop.home, 'late', 'archive'));
+  assert.equal(await pullSegments(late, o, quiet), 1);
+  late.close();
+});

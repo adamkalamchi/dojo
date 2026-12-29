@@ -14,6 +14,7 @@ function opToken(): string | undefined {
 }
 
 const ssm = new Map<string, string>();
+const loaded = new Map<string, number>(); // when each parameter's loaded value was written
 const ssmClient = async () => {
   const m = await import('@aws-sdk/client-ssm'); // AWS SDK: only the cloud reads Parameter Store
   return { m, c: new m.SSMClient({ region: process.env.AWS_REGION ?? 'us-east-1' }) };
@@ -44,18 +45,22 @@ export async function putSsmSecret(title: string, value: string) {
 /** SSM parameter names allow [A-Za-z0-9_.-/]; vault titles map onto that. */
 export const ssmName = (title: string) => '/dojo/secret/' + title.replace(/[^A-Za-z0-9_.-]+/g, '_');
 
-/** Cloud: load every /dojo/secret/* parameter once at startup (the server never sees the vault). */
+/** Cloud: load the /dojo/secret/* parameters when one was written since the last load (the server never sees the
+ * vault). Every tick asks and each decryption is billed, so the dates written are compared first, decrypting nothing. */
 export async function loadSsmSecrets() {
   if (hosted()) return 0;
   const { m, c } = await ssmClient();
-  let NextToken: string | undefined;
-  do {
-    const r = await c.send(
-      new m.GetParametersByPathCommand({ Path: '/dojo/secret/', Recursive: true, WithDecryption: true, NextToken }),
+  const read = async (WithDecryption: boolean) => {
+    const all = { Path: '/dojo/secret/', Recursive: true, WithDecryption };
+    return (await Array.fromAsync(m.paginateGetParametersByPath({ client: c }, all))).flatMap(
+      (r) => r.Parameters ?? [],
     );
-    for (const p of r.Parameters ?? []) if (p.Name && p.Value) ssm.set(p.Name, p.Value.trim());
-    NextToken = r.NextToken;
-  } while (NextToken);
+  };
+  if ((await read(false)).every((p) => loaded.get(p.Name!) === +p.LastModifiedDate!)) return ssm.size;
+  for (const p of await read(true)) {
+    ssm.set(p.Name!, p.Value!.trim());
+    loaded.set(p.Name!, +p.LastModifiedDate!);
+  }
   return ssm.size;
 }
 
