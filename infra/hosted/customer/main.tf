@@ -140,11 +140,13 @@ resource "aws_instance" "server" {
   })
 }
 
-# A server stopped for payment stays stopped through an apply, a new release's replacement included.
+# A server stopped for payment stays stopped through an apply, a new release's replacement included. It stops only once
+# its disk is attached: AWS refuses to attach a disk to a server that is stopping.
 resource "aws_ec2_instance_state" "suspended" {
   count       = var.suspended ? 1 : 0
   instance_id = aws_instance.server.id
   state       = "stopped"
+  depends_on  = [aws_volume_attachment.data]
 }
 
 data "aws_ec2_instance_type_offerings" "here" {
