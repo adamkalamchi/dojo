@@ -39,6 +39,18 @@ done
 P=$(aws ssm describe-parameters --parameter-filters "Key=Name,Option=BeginsWith,Values=/dojo/hosted/$C/" --query 'Parameters[].Name' --output text)
 [ -z "$P" ] || aws ssm delete-parameters --names $P > /dev/null
 
+# Last, once their data is gone, so no failure here keeps any: what an interrupted apply made outside Terraform's state,
+# which it cannot remove: their alarms, address and DNS record.
+A=$(aws cloudwatch describe-alarms --alarm-names "dojo-$C-recover" "dojo-$C-reboot" --query 'MetricAlarms[].AlarmName' --output text)
+[ -z "$A" ] || aws cloudwatch delete-alarms --alarm-names $A
+for a in $(aws ec2 describe-addresses --filters "Name=tag:dojo-customer,Values=$C" --query 'Addresses[].AllocationId' --output text); do
+  aws ec2 release-address --allocation-id "$a"
+done
+dns() { curl -fsS -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$@"; }
+Z="https://api.cloudflare.com/client/v4/zones/$TF_VAR_cloudflare_zone_id/dns_records"
+R=$(dns "$Z?type=A&name=$C.$TF_VAR_zone" | jq -r '.result[].id') # on its own line, so a lookup that fails fails the run
+for r in $R; do dns -X DELETE "$Z/$r" > /dev/null; done
+
 LEFT=$(aws s3api list-object-versions --bucket "$B" --prefix "customers/$C/" --output json | jq '[.Versions[]?, .DeleteMarkers[]?] | length')
 echo "objects left in their place in the bucket, every version counted: $LEFT"
 [ -z "$K" ] || echo "their key: $(aws kms describe-key --key-id "$K" --query KeyMetadata.KeyState --output text)"

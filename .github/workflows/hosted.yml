@@ -36,7 +36,24 @@ on:
     inputs:
       action:
         type: choice
-        options: [dispatch, image, apply, resize, leave, trial, mac, reboot, rebuild, drop, console, proof, names, list, errors]
+        options:
+          [
+            dispatch,
+            image,
+            apply,
+            resize,
+            leave,
+            trial,
+            mac,
+            reboot,
+            rebuild,
+            drop,
+            console,
+            proof,
+            names,
+            list,
+            errors,
+          ]
       customer:
         default: c-test1
       size:
@@ -130,7 +147,9 @@ jobs:
       - name: apply
         if: inputs.action == 'image' || inputs.action == 'apply'
         run: |
+          set -o pipefail # an apply that failed fails the run, and nothing is pruned after it
           $TF apply -input=false -auto-approve -lock-timeout=60m | sed -E "$AWS_IDS" # a leave may hold the state's lock meanwhile
+          infra/hosted/prune.sh
       - name: build the image on a throwaway builder
         if: inputs.action == 'image'
         run: |

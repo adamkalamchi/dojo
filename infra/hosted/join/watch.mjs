@@ -108,7 +108,8 @@ export async function newestRelease() {
 async function rollout(list, now) {
   const { newest, at } = await newestRelease();
   const old = ago(now, at) > 24 * HOUR;
-  const behind = list.filter((c) => !c.suspended && c.release !== newest.version);
+  const running = list.filter((c) => !c.suspended);
+  const behind = running.filter((c) => c.release !== newest.version);
   const ready = async (c) => {
     const [use, mac] = await Promise.all(
       ['active', 'mac-answering'].map((n) => read(`customers/${c.id}/telemetry/${n}.json`)),
@@ -120,7 +121,7 @@ async function rollout(list, now) {
     await editList((l) => l.map((c) => (due.includes(c.id) ? { ...c, release: newest.version } : c)));
     return dispatch();
   }
-  if (behind.length) return;
+  if (behind.length || !running.length) return; // no server runs: a build would only cost; the next one to start gets it
   const changed = await github(`/compare/${newest.commit}...stable`, 'GET'); // a release from a commit gone from history: build
   if (changed.ok && !(await changed.json()).files?.some((f) => SERVER_CODE.test(f.filename))) return;
   const runs = await json('/actions/workflows/hosted.yml/runs?per_page=20');

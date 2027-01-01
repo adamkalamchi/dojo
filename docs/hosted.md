@@ -109,7 +109,7 @@ it decides (`infra/hosted/resize.sh`):
 - **No run is lost.** Each run the join service starts is a job in the bucket (`jobs/`), marked started and finished
   by the run. Runs that change Terraform's customers (apply, leave, rebuild, drop, image) wait their turn in one lane, so
   a leave never deletes a disk an apply is attaching; a resize waits in its customer's own; none cancels another. A
-  leave also ends any server an interrupted apply left outside Terraform's state.
+  leave also removes any server, alarm, address or DNS record an interrupted apply left outside Terraform's state.
   A run GitHub dropped anyway (not started in 20 minutes) is dispatched again, up to three times; one that failed,
   never started or never finished reaches the owner on Telegram (`join/jobs.mjs`).
 - **Payment stops, the server stops** (`join/billing.mjs`). Each hour the watch reads each paying customer's Stripe
@@ -118,7 +118,8 @@ it decides (`infra/hosted/resize.sh`):
   apply keeps and a resize refuses; paying again
   starts it; after 30 days stopped, everything is deleted (`leave`). dojo sends no email of its own; Stripe emails
   them about the payment. Owner-invited test users have no subscription and are never stopped.
-- **Bounded costs.** The bucket keeps an overwritten object's old versions 30 days and the job records 30 days. Each
+- **Bounded costs.** Each apply removes the images older than the two approved releases, with their snapshots
+  (`prune.sh`), and the watch builds no image while no customer's server runs. The bucket keeps an overwritten object's old versions 30 days and the job records 30 days. Each
   customer's place is held to 200 GB (the owner hears past it, once a day), and the watch gives each customer at most
   40 seconds and a bounded number of objects, so one cannot stall the others.
 
