@@ -117,7 +117,9 @@ it decides (`infra/hosted/resize.sh`):
   data, and their agent tells them at their next session (their Mac reads `telemetry/billing.json`); the stop is `suspended` in their customers.json entry, which every
   apply keeps and a resize refuses; paying again
   starts it; after 30 days stopped, everything is deleted (`leave`). dojo sends no email of its own; Stripe emails
-  them about the payment. Owner-invited test users have no subscription and are never stopped.
+  them about the payment. Owner-invited test users have no subscription and are never stopped. One the owner
+  pauses (`suspended` set by hand) also gives up its address and alarms, which bill while stopped; to bring it back,
+  take `suspended` off, apply, then start the server.
 - **Bounded costs.** Each apply removes the images older than the two approved releases, with their snapshots
   (`prune.sh`), and the watch builds no image while no customer's server runs. The bucket keeps an overwritten object's old versions 30 days and the job records 30 days. Each
   customer's place is held to 200 GB (the owner hears past it, once a day), and the watch gives each customer at most

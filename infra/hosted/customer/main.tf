@@ -32,6 +32,10 @@ variable "suspended" {
   type    = bool
   default = false # stopped for payment (join/billing.mjs): every apply keeps it stopped until they pay again
 }
+variable "paused" {
+  type    = bool
+  default = false # suspended by the owner, with no end set (no subscription): no address or alarms either
+}
 variable "budget_usd" {
   type = number # the operator's alert_usd_month (operator.sh): above what a server, its disk and address cost
 }
@@ -86,7 +90,7 @@ resource "aws_kms_key" "share" {
         Principal = { AWS = "arn:aws:iam::${var.account}:root" }
         NotAction = ["kms:Decrypt", "kms:GenerateDataKey*", "kms:ReEncrypt*", "kms:CreateGrant", "kms:Encrypt"]
         Resource  = "*"
-      }], [for r in var.releases : {
+        }], [for r in var.releases : {
         Sid       = "Release${r.version}"
         Effect    = "Allow"
         Principal = { AWS = aws_iam_role.server.arn }
@@ -178,7 +182,10 @@ resource "aws_volume_attachment" "data" {
   stop_instance_before_detaching = true # a replaced server lets go of the disk cleanly
 }
 
+# AWS bills an address and alarms while the server is stopped too, so a server the owner paused has none. To bring it
+# back: take `suspended` off its customers.json entry, apply (a new address, the same name), then start it.
 resource "aws_eip" "server" {
+  count    = var.paused ? 0 : 1
   instance = aws_instance.server.id
   domain   = "vpc"
   tags     = local.tags
@@ -187,7 +194,7 @@ resource "aws_eip" "server" {
 # As the owner's server: AWS moves it to healthy hardware when the host fails and reboots it when it hangs; either
 # way the Mac unlocks it again.
 resource "aws_cloudwatch_metric_alarm" "status" {
-  for_each            = { recover = "StatusCheckFailed_System", reboot = "StatusCheckFailed_Instance" }
+  for_each            = var.paused ? {} : { recover = "StatusCheckFailed_System", reboot = "StatusCheckFailed_Instance" }
   alarm_name          = "${local.name}-${each.key}"
   namespace           = "AWS/EC2"
   metric_name         = each.value
@@ -221,10 +228,11 @@ resource "aws_budgets_budget" "cost" {
 }
 
 resource "cloudflare_dns_record" "server" {
+  count   = var.paused ? 0 : 1
   zone_id = var.zone_id
   name    = local.domain
   type    = "A"
-  content = aws_eip.server.public_ip
+  content = aws_eip.server[0].public_ip
   ttl     = 300
   proxied = false
 }
@@ -256,4 +264,15 @@ resource "aws_iam_user_policy" "mac" {
 
 output "server" {
   value = { instance = aws_instance.server.id, disk = aws_ebs_volume.data.id, domain = local.domain, kms_key = aws_kms_key.share.key_id, mac_user = aws_iam_user.mac.name }
+}
+
+# These had no count before: the live ones are kept, not remade.
+moved {
+  from = aws_eip.server
+  to   = aws_eip.server[0]
+}
+
+moved {
+  from = cloudflare_dns_record.server
+  to   = cloudflare_dns_record.server[0]
 }

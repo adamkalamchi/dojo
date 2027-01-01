@@ -168,6 +168,7 @@ module "customer" {
   type        = try(each.value.type, null)
   disk_gb     = try(each.value.disk_gb, null)
   suspended   = try(each.value.suspended, null) != null
+  paused      = try(each.value.suspended, null) != null && try(each.value.subscription, null) == null
   alert_email = var.alert_email
   budget_usd  = var.alert_usd
 }
