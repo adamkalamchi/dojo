@@ -138,8 +138,8 @@ resource "aws_instance" "server" {
   root_block_device {
     volume_size = 200
     volume_type = "gp3"
-    iops        = 6000
-    throughput  = 250
+    iops        = 3000 # what gp3 includes: only the nightly rewrite and the minutes after a restart ever reach it
+    throughput  = 125
     encrypted   = true
   }
   metadata_options {

@@ -1,5 +1,6 @@
 # Insurance for a single server, for a few dollars a month: AWS moves the box to healthy hardware when the
-# host fails and reboots it when it hangs; the disk is snapshotted daily (7 kept). The down alert
+# host fails and reboots it when it hangs; the disk is snapshotted daily (3 kept: the record itself is in the
+# archive bucket). The down alert
 # lives outside AWS, on the collector Mac (src/notify/digest.ts), because a dead server can't report itself.
 
 resource "aws_cloudwatch_metric_alarm" "recover" {
@@ -42,7 +43,7 @@ resource "aws_iam_role_policy_attachment" "dlm" {
 }
 
 resource "aws_dlm_lifecycle_policy" "daily" {
-  description        = "dojo server disk daily 7 kept"
+  description        = "dojo server disk daily 3 kept"
   execution_role_arn = aws_iam_role.dlm.arn
   state              = "ENABLED"
   policy_details {
@@ -55,7 +56,7 @@ resource "aws_dlm_lifecycle_policy" "daily" {
         interval_unit = "HOURS"
         times         = ["09:30"] # UTC, after the nightly rewrite
       }
-      retain_rule { count = 7 }
+      retain_rule { count = 3 }
       copy_tags = true
     }
   }

@@ -52,6 +52,9 @@ if [ $RESTART = 1 ]; then
   for i in \$(seq 1 300); do curl -fsS http://127.0.0.1:4370/health >/dev/null 2>&1 && break; sleep 1; done
   curl -fsS http://127.0.0.1:4370/health >/dev/null || { echo "dojo did not answer within 5 minutes" >&2; exit 1; }
   echo "host: \$(hostname), answering \$SECONDS s after the restart began"
+  # Each release carries its packages (200 MB): the live one, never listed here, and the two before it stay.
+  cd /opt/dojo/releases && ls -t | { grep -vxF "\$(basename "\$(readlink /opt/dojo/current)")" || true; } | tail -n +3 | xargs -r rm -rf --
+  echo "releases kept: \$(ls | wc -l); disk: \$(df -h --output=used,pcent / | tail -1)"
 else echo staged; fi
 REMOTE
 )
